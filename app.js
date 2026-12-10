@@ -1,5 +1,7 @@
 'use strict';
 const CONFIG=window.HICORE_CONFIG;
+const POLL_MS=Math.max(250,Number(CONFIG.intervalMs)||500);
+const HISTORY_MS=5000, PREDICTION_MS=5000;
 const $=id=>document.getElementById(id);
 const fmt=(v,d=1)=>Number.isFinite(v)?v.toFixed(d):'—';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -18,7 +20,7 @@ const fields=[
  ['filter_drop_bar','Filter differential pressure','bar',4],
  ['pump_rise_bar','Pump pressure rise','bar',4]
 ];
-let machine='sim-01',activePage='overview',running=true,history=[],predictions=[],telemetryError='',predictionError='',generation=0,busy=false,refreshQueued=false;
+let machine='sim-01',activePage='overview',running=true,history=[],predictions=[],telemetryError='',predictionError='',generation=0;
 const timeLabel=t=>Number.isFinite(Date.parse(t))?new Date(t).toLocaleString():'—';
 const latest=()=>history.at(-1);
 const latestPrediction=()=>predictions.at(-1);
@@ -59,16 +61,59 @@ function renderPredictions(){const p=latestPrediction(),d=latest();const keys=[.
  $('forecasts').innerHTML=`<div class="card chart-card"><div class="chart-head"><div><h3>Model class scores (%)</h3><p>Stored XGBoost outputs</p></div></div>${series.length?chart(predictions,series,true):'<p class="note">Awaiting predictions from AWS.</p>'}</div>`+(m?`<div class="card chart-card"><h3>Component fault scores (%)</h3>${chart(predictions,[{name:'Pump',color:colors[0],value:r=>componentScore(r,'pump')},{name:'Filter',color:colors[1],value:r=>componentScore(r,'filter')}],true)}</div>`:'<div class="card"><h3>Component score mapping</h3><p class="note">Set classMap in config.js using the verified four mutually exclusive model labels to enable separate pump and filter scores.</p></div>');
  $('prediction-details').innerHTML=predictionError?`<p class="muted">${esc(predictionError)}</p>`:!p?'<p class="muted">No prediction records yet.</p>':`<h2>${esc(p.predicted_condition??'Unclassified')}</h2><p class="note">Input timestamp: ${esc(timeLabel(p.timestamp))}<br>Inference timestamp: ${esc(timeLabel(p.prediction_timestamp))}<br>${d&&p.timestamp===d.timestamp&&!stale(d)&&!telemetryError&&d.data_quality==='basic_validation_passed'?'Matches current telemetry':'Historical / delayed result — not current health'}</p>${keys.map(k=>`<div class="event-row"><strong>${esc(k)}</strong><span class="event-time">${score(p,k)===null?'—':fmt(score(p,k),1)+'%'}</span></div>`).join('')}`;
 }
-function render(){const d=latest();$('machine-label').textContent=machine.toUpperCase();document.querySelectorAll('[data-stamp]').forEach(e=>e.textContent=d?`Reading ${timeLabel(d.timestamp)}${stale(d)?' · stale':''}`:'Awaiting telemetry');$('scenario-note').textContent=telemetryError||'AWS telemetry · Updates every 5 seconds';if(activePage==='overview')renderOverview();if(activePage==='parameters')renderParameters();if(activePage==='predictions')renderPredictions();syncLive();}
+function render(){const d=latest();$('machine-label').textContent=machine.toUpperCase();document.querySelectorAll('[data-stamp]').forEach(e=>e.textContent=d?`Reading ${timeLabel(d.timestamp)}${stale(d)?' · stale':''}`:'Awaiting telemetry');$('scenario-note').textContent=telemetryError||`AWS telemetry · Checks every ${POLL_MS/1000}s`;if(activePage==='overview')renderOverview();if(activePage==='parameters')renderParameters();if(activePage==='predictions')renderPredictions();syncLive();}
 function setPage(page){activePage=page;document.querySelectorAll('.page').forEach(e=>e.classList.toggle('active',e.id===page));document.querySelectorAll('.nav button').forEach(b=>{const active=b.dataset.page===page;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});if(page==='maintenance')renderRecords();render();}
 function syncLive(){const label=!running?'Cloud paused':telemetryError?'Cloud unavailable':!latest()?'Awaiting telemetry':stale(latest())?'Telemetry stale':'Cloud connected';$('live').innerHTML='<span class="dot"></span>'+label;$('live').style.color=running&&!telemetryError&&!stale(latest())?'var(--accent)':'var(--muted)';$('pause').innerHTML=icon(running?'pause':'play')+(running?'Pause':'Resume');$('pause').setAttribute('aria-label',running?'Pause updates':'Resume updates');}
-async function get(path){const base=CONFIG.apiUrl.replace(/\/+$/,'');if(!base.startsWith('https://'))throw Error('Configure API URL in config.js');const headers={};if(CONFIG.getAccessToken){const token=await CONFIG.getAccessToken();if(!token)throw Error('Sign in required');headers.Authorization='Bearer '+token;}const r=await fetch(base+path,{headers,cache:'no-store',signal:AbortSignal.timeout(8000)});if(!r.ok)throw Error('HTTP '+r.status);const data=await r.json();if(!Array.isArray(data))throw Error('Unexpected API response');return data;}
-function sorted(rows,id){return rows.filter(r=>r.machine_id===id&&Number.isFinite(Date.parse(r.timestamp))).sort((a,b)=>a.timestamp.localeCompare(b.timestamp));}
-async function tick(force=false){if(!running&&!force)return;if(busy){if(force)refreshQueued=true;return;}busy=true;const id=machine,g=generation;try{const [tele,ml]=await Promise.allSettled([get(`/machines/${id}/history`),get(`/machines/${id}/predictions`)]);if(g!==generation)return;if(tele.status==='fulfilled'){history=sorted(tele.value,id);telemetryError='';}else{telemetryError='Telemetry unavailable: '+tele.reason.message;}if(ml.status==='fulfilled'){predictions=sorted(ml.value,id);predictionError='';}else{predictionError='Predictions unavailable: '+ml.reason.message;}render();}finally{busy=false;if(refreshQueued){refreshQueued=false;tick(true);}}}
+// Independent HTTP requests; no changes to the AWS API are required.
+async function get(path, expectArray=true){
+ const base=CONFIG.apiUrl.replace(/\/+$/,'');
+ if(!base.startsWith('https://'))throw Error('Configure API URL in config.js');
+ const headers={};
+ if(CONFIG.getAccessToken){const token=await CONFIG.getAccessToken();if(!token)throw Error('Sign in required');headers.Authorization='Bearer '+token;}
+ const r=await fetch(base+path,{headers,cache:'no-store',signal:AbortSignal.timeout(8000)});
+ if(!r.ok){const e=Error('HTTP '+r.status);e.status=r.status;throw e;}
+ const data=await r.json();
+ if(expectArray?!Array.isArray(data):(!data||typeof data!=='object'||Array.isArray(data)))throw Error('Unexpected API response');
+ return data;
+}
+function sorted(rows,id){return rows.filter(r=>r&&r.machine_id===id&&Number.isFinite(Date.parse(r.timestamp))).sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp)||a.timestamp.localeCompare(b.timestamp));}
+function mergeHistory(rows,id){
+ const unique=new Map([...history,...rows].filter(r=>r&&r.machine_id===id).map(r=>[r.timestamp,r]));
+ const all=sorted([...unique.values()],id), last=all.at(-1);
+ // Keep current CSV session only; don't connect unrelated runs.
+ history=(last?.run_id?all.filter(r=>r.run_id===last.run_id):all).slice(-120);
+}
+let jobs={};
+function runJob(name,force,work,onError){
+ if(!running&&!force)return Promise.resolve();
+ const id=machine,g=generation;
+ if(jobs[name]===g)return Promise.resolve();
+ jobs[name]=g;
+ return (async()=>{try{await work(id,g);}catch(e){if(g===generation)onError(e);}finally{if(jobs[name]===g)delete jobs[name];if(g===generation)render();}})();
+}
+function tick(force=false){return runJob('latest',force,async(id,g)=>{
+ const row=await get(`/machines/${id}/latest`,false);
+ if(g!==generation)return;
+ if(!sorted([row],id).length)throw Error('Invalid machine or timestamp');
+ mergeHistory([row],id);telemetryError='';
+},e=>{telemetryError=e.status===404?'No telemetry yet':'Telemetry unavailable: '+e.message;});}
+function tickHistory(force=false){return runJob('history',force,async(id,g)=>{
+ const rows=await get(`/machines/${id}/history`);
+ if(g!==generation)return;
+ mergeHistory(rows,id);
+},e=>{console.warn('History refresh:',e.message);});}
+function tickPredictions(force=false){return runJob('predictions',force,async(id,g)=>{
+ const rows=await get(`/machines/${id}/predictions`);
+ if(g!==generation)return;
+ predictions=sorted(rows,id);predictionError='';
+},e=>{predictionError='Predictions unavailable: '+e.message;});}
+function refreshAll(force=false){tick(force);tickHistory(force);tickPredictions(force);}
+// Schedule the next request after completion; no overlapping latest requests.
+async function pollLatest(){const started=performance.now();await tick();setTimeout(pollLatest,Math.max(50,POLL_MS-(performance.now()-started)));}
 document.querySelectorAll('[data-page],[data-go]').forEach(b=>b.addEventListener('click',()=>setPage(b.dataset.page||b.dataset.go)));
-$('scenario').addEventListener('change',e=>{machine=e.target.value;generation++;history=[];predictions=[];telemetryError='';predictionError='';render();tick(true);});
-$('reset').addEventListener('click',()=>tick(true));
-$('pause').addEventListener('click',()=>{running=!running;syncLive();if(running)tick();});
+$('scenario').addEventListener('change',e=>{machine=e.target.value;generation++;history=[];predictions=[];telemetryError='';predictionError='';render();refreshAll(true);});
+$('reset').addEventListener('click',()=>refreshAll(true));
+$('pause').addEventListener('click',()=>{running=!running;syncLive();if(running)refreshAll();});
 const STORAGE='hicore-maintenance-live-v1';let storageOK=true;const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};const past=n=>{const d=new Date();d.setDate(d.getDate()-n);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 const seed=[];let records;try{const raw=localStorage.getItem(STORAGE);records=raw===null?seed:JSON.parse(raw);if(!Array.isArray(records))throw Error();}catch{records=seed;storageOK=false;}
 function persist(){try{localStorage.setItem(STORAGE,JSON.stringify(records));storageOK=true;}catch{storageOK=false;}}let toastTimer;function toast(msg){$('toast').textContent=msg;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,3000);}
@@ -78,4 +123,4 @@ function openRecord(id=null){editing=id;const r=records.find(r=>r.id===id);$('di
 $('add-record').addEventListener('click',()=>openRecord());['close-dialog','cancel-record'].forEach(id=>$(id).addEventListener('click',()=>$('record-dialog').close()));$('record-form').addEventListener('submit',e=>{e.preventDefault();const action=$('rec-action').value.trim();if(!action){$('rec-action').setCustomValidity('Enter a maintenance activity');$('rec-action').reportValidity();return;}const r={id:editing||(globalThis.crypto?.randomUUID?.()??'record-'+Date.now()+'-'+Math.random().toString(36).slice(2)),date:$('rec-date').value,component:$('rec-component').value,action,technician:$('rec-tech').value.trim(),status:$('rec-status').value,notes:$('rec-notes').value.trim()};if(editing)records=records.map(x=>x.id===editing?r:x);else records.unshift(r);persist();$('record-dialog').close();renderRecords();toast(storageOK?'Maintenance record saved':'Saved for this session only');});$('rec-action').addEventListener('input',()=>$('rec-action').setCustomValidity(''));
 $('record-rows').addEventListener('click',e=>{const edit=e.target.closest('[data-edit]'),del=e.target.closest('[data-delete]');if(edit)openRecord(edit.dataset.edit);if(del){deleteId=del.dataset.delete;$('delete-dialog').showModal();}});$('cancel-delete').addEventListener('click',()=>$('delete-dialog').close());$('confirm-delete').addEventListener('click',()=>{records=records.filter(x=>x.id!==deleteId);persist();$('delete-dialog').close();renderRecords();toast('Maintenance record removed');});
 $('export').addEventListener('click',()=>{const csvCell=v=>'"'+String(v??'').replace(/^[=+\-@\t\r]/,"'$&").replace(/"/g,'""')+'"';const csv=[['Date','Component','Activity','Technician','Status','Notes'],...records.map(r=>[r.date,r.component,r.action,r.technician,r.status,r.notes])].map(r=>r.map(csvCell).join(',')).join('\r\n');const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='HICORE-maintenance.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
-render();tick();setInterval(tick,CONFIG.intervalMs);
+render();pollLatest();tickHistory();tickPredictions();setInterval(()=>tickHistory(),HISTORY_MS);setInterval(()=>tickPredictions(),PREDICTION_MS);

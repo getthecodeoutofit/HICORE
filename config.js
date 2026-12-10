@@ -1,8 +1,8 @@
 // Public configuration. Never put AWS access keys, certificates or private keys here.
 window.HICORE_CONFIG = {
   apiUrl: 'https://06p13yge2f.execute-api.ap-southeast-2.amazonaws.com',
-  intervalMs: 5000,
-  staleAfterMs: 20000,
+  intervalMs: 500,
+  staleAfterMs: 10000,
   // Optional: async function returning a short-lived JWT from your login provider.
   getAccessToken: null,
   // Fill only after verifying the trained model's exact class labels.
