@@ -2,6 +2,8 @@
 const CONFIG=window.HICORE_CONFIG;
 const POLL_MS=Math.max(250,Number(CONFIG.intervalMs)||500);
 const HISTORY_MS=5000, PREDICTION_MS=5000;
+// Diagnostics for the selected machine; inspect window.HICORE_DEBUG in the console.
+window.HICORE_DEBUG={pollMs:POLL_MS, latest:null};
 const $=id=>document.getElementById(id);
 const fmt=(v,d=1)=>Number.isFinite(v)?v.toFixed(d):'—';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -62,6 +64,12 @@ function renderPredictions(){const p=latestPrediction(),d=latest();const keys=[.
  $('prediction-details').innerHTML=predictionError?`<p class="muted">${esc(predictionError)}</p>`:!p?'<p class="muted">No prediction records yet.</p>':`<h2>${esc(p.predicted_condition??'Unclassified')}</h2><p class="note">Input timestamp: ${esc(timeLabel(p.timestamp))}<br>Inference timestamp: ${esc(timeLabel(p.prediction_timestamp))}<br>${d&&p.timestamp===d.timestamp&&!stale(d)&&!telemetryError&&d.data_quality==='basic_validation_passed'?'Matches current telemetry':'Historical / delayed result — not current health'}</p>${keys.map(k=>`<div class="event-row"><strong>${esc(k)}</strong><span class="event-time">${score(p,k)===null?'—':fmt(score(p,k),1)+'%'}</span></div>`).join('')}`;
 }
 function render(){const d=latest();$('machine-label').textContent=machine.toUpperCase();document.querySelectorAll('[data-stamp]').forEach(e=>e.textContent=d?`Reading ${timeLabel(d.timestamp)}${stale(d)?' · stale':''}`:'Awaiting telemetry');$('scenario-note').textContent=telemetryError||`AWS telemetry · Checks every ${POLL_MS/1000}s`;if(activePage==='overview')renderOverview();if(activePage==='parameters')renderParameters();if(activePage==='predictions')renderPredictions();syncLive();}
+let previousRenderKey=null;
+function renderIfChanged(){
+ const d=latest();
+ const key=JSON.stringify([generation,activePage,running,telemetryError,predictionError,stale(d),history.map(r=>r.timestamp),predictions.map(r=>[r.timestamp,r.prediction_timestamp])]);
+ if(key!==previousRenderKey){previousRenderKey=key;render();}
+}
 function setPage(page){activePage=page;document.querySelectorAll('.page').forEach(e=>e.classList.toggle('active',e.id===page));document.querySelectorAll('.nav button').forEach(b=>{const active=b.dataset.page===page;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});if(page==='maintenance')renderRecords();render();}
 function syncLive(){const label=!running?'Cloud paused':telemetryError?'Cloud unavailable':!latest()?'Awaiting telemetry':stale(latest())?'Telemetry stale':'Cloud connected';$('live').innerHTML='<span class="dot"></span>'+label;$('live').style.color=running&&!telemetryError&&!stale(latest())?'var(--accent)':'var(--muted)';$('pause').innerHTML=icon(running?'pause':'play')+(running?'Pause':'Resume');$('pause').setAttribute('aria-label',running?'Pause updates':'Resume updates');}
 // Independent HTTP requests; no changes to the AWS API are required.
@@ -89,12 +97,17 @@ function runJob(name,force,work,onError){
  const id=machine,g=generation;
  if(jobs[name]===g)return Promise.resolve();
  jobs[name]=g;
- return (async()=>{try{await work(id,g);}catch(e){if(g===generation)onError(e);}finally{if(jobs[name]===g)delete jobs[name];if(g===generation)render();}})();
+ return (async()=>{try{await work(id,g);}catch(e){if(g===generation)onError(e);}finally{if(jobs[name]===g)delete jobs[name];if(g===generation)renderIfChanged();}})();
 }
 function tick(force=false){return runJob('latest',force,async(id,g)=>{
+ const started=performance.now();
  const row=await get(`/machines/${id}/latest`,false);
  if(g!==generation)return;
  if(!sorted([row],id).length)throw Error('Invalid machine or timestamp');
+ const previous=latest();
+ const now=Date.now();
+ const received=typeof row.received_at==='number'?row.received_at:null;
+ window.HICORE_DEBUG.latest={machine:id,run:row.run_id,sequence:row.seq,apiLatencyMs:Math.round(performance.now()-started),dataAgeMs:now-Date.parse(row.timestamp),receivedAgeMs:received===null?null:now-received,newReading:previous?.timestamp!==row.timestamp,checkedAt:new Date(now).toISOString()};
  mergeHistory([row],id);telemetryError='';
 },e=>{telemetryError=e.status===404?'No telemetry yet':'Telemetry unavailable: '+e.message;});}
 function tickHistory(force=false){return runJob('history',force,async(id,g)=>{
