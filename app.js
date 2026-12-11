@@ -1,9 +1,9 @@
 'use strict';
 const CONFIG=window.HICORE_CONFIG;
 const POLL_MS=Math.max(250,Number(CONFIG.intervalMs)||500);
-const HISTORY_MS=5000, PREDICTION_MS=5000;
+const HISTORY_MS=5000, PREDICTION_MS=5000, RETENTION_MS=300000;
 // Diagnostics for the selected machine; inspect window.HICORE_DEBUG in the console.
-window.HICORE_DEBUG={pollMs:POLL_MS, latest:null};
+window.HICORE_DEBUG={build:"live5m1",pollMs:POLL_MS, latest:null};
 const $=id=>document.getElementById(id);
 const fmt=(v,d=1)=>Number.isFinite(v)?v.toFixed(d):'—';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -30,25 +30,62 @@ const stale=d=>!d||!Number.isFinite(Date.parse(d.timestamp))||Date.now()-Date.pa
 const score=(d,key)=>{const n=d?.probabilities?.[key];return typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=1?n*100:null;};
 function componentScore(d,type){const m=CONFIG.classMap;if(!m)return null;const a=score(d,m[type]),b=score(d,m.both);return a===null||b===null?null:a+b;}
 function assessment(type){const d=latest(),p=latestPrediction(),m=CONFIG.classMap;if(!d||telemetryError||stale(d))return 'Unavailable';if(d.data_quality!=='basic_validation_passed')return 'Check sensor';if(!p||predictionError||p.timestamp!==d.timestamp)return 'Awaiting current prediction';if(!m)return 'Class mapping pending';const c=p.predicted_condition;if(c===m.both||c===m[type])return 'Degradation indicated';if(c===m.healthy||c===m[type==='pump'?'filter':'pump'])return 'Normal';return 'Unmapped class';}
-function chart(rows, series, fixed=false){
- const data=rows.map(r=>({r,t:Date.parse(r.timestamp)})).filter(x=>Number.isFinite(x.t));
- if(!data.length)return '<p class="note">No data available.</p>';
- const vals=data.flatMap(({r})=>series.map(s=>s.value(r)).filter(Number.isFinite));
- if(!vals.length)return '<p class="note">No numeric samples available.</p>';
- const W=520,H=180,L=55,R=17,T=12,B=32;
- const start=data[0].t,end=data.at(-1).t;
- let lo=fixed?0:Math.min(...vals),hi=fixed?100:Math.max(...vals);
- if(!fixed){const pad=Math.max((hi-lo)*.12,Math.abs(hi)*.015,.01);lo-=pad;hi+=pad;}
- const X=t=>L+(end===start?.5:(t-start)/(end-start))*(W-L-R),Y=v=>T+(hi-v)/(hi-lo)*(H-T-B);
- let out=`<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Historical readings">`;
- for(let i=0;i<5;i++){const v=lo+(hi-lo)*i/4,y=Y(v);out+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="#e1e6e8"/><text x="${L-7}" y="${y+3}" text-anchor="end" font-size="10" fill="#687580">${fmt(v,fixed?0:2)}</text>`;}
- const ticks=end===start?[start]:[start,(start+end)/2,end];
- ticks.forEach(t=>out+=`<text x="${X(t)}" y="${H-10}" text-anchor="${t===start&&start!==end?'start':t===end&&start!==end?'end':'middle'}" font-size="10" fill="#687580">${esc(new Date(t).toLocaleTimeString())}</text>`);
- for(const s of series){let path='',open=false;for(const {r,t} of data){const v=s.value(r);if(!Number.isFinite(v)){open=false;continue;}path+=`${open?'L':'M'}${X(t).toFixed(2)} ${Y(v).toFixed(2)} `;open=true;}out+=`<path d="${path}" fill="none" stroke="${s.color}" stroke-width="2.2" stroke-linejoin="round"/>`;const last=data.filter(x=>Number.isFinite(s.value(x.r))).at(-1);if(last)out+=`<circle cx="${X(last.t)}" cy="${Y(s.value(last.r))}" r="3" fill="${s.color}"/>`;}
- return out+'</svg><div class="legend">'+series.map(s=>`<span><i style="border-color:${s.color}"></i>${esc(s.name)}</span>`).join('')+'</div>';
+// Display-only trend settings. Never change readings sent to the ML model.
+let chartLimit=60, showTrend=true;
+const scaleCache=new Map();
+const minSpans={oil_temperature_c:10,oil_flow_lpm:50,oil_level_pct:10,pump_vibration_rms_mm_s:2,dust_contamination_particles_ge_4um_per_ml:1000,filter_inlet_pressure_bar_g:.5,filter_outlet_pressure_bar_g:.5,pump_inlet_pressure_bar_g:.3,pump_outlet_pressure_bar_g:50,filter_drop_bar:.5,pump_rise_bar:50};
+function niceStep(v){const power=10**Math.floor(Math.log10(v));const q=v/power;return (q<=1?1:q<=2?2:q<=2.5?2.5:q<=5?5:10)*power;}
+function axisBounds(values,key,fixed=false){
+ if(fixed)return [0,100];
+ const min=Math.min(...values),max=Math.max(...values),mid=(min+max)/2;
+ const span=Math.max((max-min)*1.20,minSpans[key]||.1);
+ const step=niceStep(span/4);
+ let lo=Math.floor((mid-span/2)/step)*step,hi=Math.ceil((mid+span/2)/step)*step;
+ if(key!=='pump_inlet_pressure_bar_g'&&min>=0&&lo<0)lo=0;
+ const previous=scaleCache.get(key);
+ if(previous){lo=Math.min(lo,previous[0]);hi=Math.max(hi,previous[1]);}
+ if(hi<=lo)hi=lo+step;
+ scaleCache.set(key,[lo,hi]);return [lo,hi];
 }
-const single=(key,name)=>chart(history.slice(-60),[{name,color:'#176b70',value:r=>r[key]}]);
-function spark(key){const vals=history.slice(-18).map(r=>r[key]).filter(Number.isFinite);if(vals.length<2)return '—';const lo=Math.min(...vals),range=Math.max(Math.max(...vals)-lo,.001);return `<svg class="spark" viewBox="0 0 85 28" role="img" aria-label="Recent trend"><path d="${vals.map((v,i)=>`${i?'L':'M'}${2+i*81/(vals.length-1)},${25-(v-lo)/range*22}`).join(' ')}" fill="none" stroke="#176b70" stroke-width="1.5"/></svg>`;}
+function gapLimit(data){const gaps=data.slice(1).map((x,i)=>x.t-data[i].t).filter(x=>x>0).sort((a,b)=>a-b);return Math.max(10000,Math.min(30000,gaps.length>=3?3*gaps[Math.floor((gaps.length-1)/2)]:10000));}
+function chart(rows, series, fixed=false, options={}){
+ const data=rows.slice(-chartLimit).map(r=>({r,t:Date.parse(r.timestamp)})).filter(x=>Number.isFinite(x.t)).sort((a,b)=>a.t-b.t);
+ const vals=data.flatMap(({r})=>series.map(s=>s.value(r)).filter(Number.isFinite));
+ if(!vals.length)return '<div class="chart-empty"><strong>No samples yet</strong><span>Waiting for readings from AWS.</span></div>';
+ const W=560,H=216,L=65,R=20,T=17,B=38;
+ const end=data.at(-1).t,start=Math.min(data[0].t,end-30000),gap=gapLimit(data);
+ const [lo,hi]=axisBounds(vals,options.key||'model',fixed);
+ const X=t=>L+(t-start)/(end-start)*(W-L-R),Y=v=>T+(hi-v)/(hi-lo)*(H-T-B);
+ const decimals=fixed?0:Math.max(0,Math.min(4,Math.ceil(-Math.log10((hi-lo)/4))+1));
+ const axisLabel=v=>Number(v.toFixed(decimals)).toLocaleString(undefined,{maximumFractionDigits:decimals});
+ const clock=t=>new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+ const trend=!fixed&&showTrend&&series.length===1;
+ let out=`<svg class="chart enhanced-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(options.key||'Model scores')} historical readings">`;
+ for(let i=0;i<5;i++){const v=lo+(hi-lo)*i/4,y=Y(v);out+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="#e4e9ec"/><text x="${L-9}" y="${y+4}" text-anchor="end" class="axis-label">${esc(axisLabel(v))}</text>`;}
+ for(let i=0;i<4;i++){const t=start+(end-start)*i/3,x=X(t);out+=`<line x1="${x}" x2="${x}" y1="${T}" y2="${H-B}" stroke="#edf0f2" stroke-dasharray="3 4"/><text x="${x}" y="${H-12}" text-anchor="${i===0?'start':i===3?'end':'middle'}" class="axis-label">${esc(clock(t))}</text>`;}
+ let trendCount=0;
+ for(const s of series){
+  let raw='',smooth='',prev=null,window=[],trendOpen=false,points='',meanPoints='';
+  for(const {r,t} of data){const v=s.value(r);if(!Number.isFinite(v)){prev=null;window=[];trendOpen=false;continue;}
+   const contiguous=prev!==null&&t-prev<=gap;
+   if(!contiguous){window=[];trendOpen=false;}
+   const x=X(t).toFixed(2),y=Y(v).toFixed(2);
+   raw+=`${contiguous?'L':'M'}${x} ${y} `;
+   points+=`<circle cx="${x}" cy="${y}" r="${data.length<8?3.3:2.2}" fill="${s.color}" fill-opacity="${trend?.65:.9}"><title>${esc(s.name)}: ${esc(String(v))}${options.unit?' '+esc(options.unit):fixed?'%':''} · ${esc(clock(t))}</title></circle>`;
+   window.push(v);if(window.length>5)window.shift();
+   if(trend&&window.length>=3){const mean=window.reduce((a,b)=>a+b,0)/window.length;smooth+=`${trendOpen?'L':'M'}${x} ${Y(mean).toFixed(2)} `;trendOpen=true;trendCount++;meanPoints+=`<circle cx="${x}" cy="${Y(mean).toFixed(2)}" r="1.6" fill="${s.color}"><title>Rolling mean: ${esc(String(Number(mean.toPrecision(6))))}</title></circle>`;}
+   prev=t;
+  }
+  out+=`<path d="${raw}" fill="none" stroke="${s.color}" stroke-opacity="${trend?.33:.85}" stroke-width="${trend?1.15:2}" stroke-linejoin="round"/>`;
+  if(smooth)out+=`<path d="${smooth}" fill="none" stroke="${s.color}" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>`;
+  out+=points+meanPoints;
+ }
+ out+='</svg><div class="legend chart-legend">'+series.map(s=>`<span><i class="sample-mark" style="background:${s.color}"></i>${esc(s.name)}${fixed?'':' · raw'}</span>`).join('')+(trend&&trendCount?'<span><i></i>5-sample rolling mean (min. 3)</span>':'')+'</div>';
+ const samples=data.filter(({r})=>series.some(s=>Number.isFinite(s.value(r)))).length;
+ return out+`<div class="chart-meta"><span>${samples} actual sample${samples===1?'':'s'} · ${fixed?'0–100% scale':'stable display scale'}</span><span>${samples<3?'Collecting more readings':trend?'Raw points retained · trend is display only':'Raw data only'}</span></div>`;
+}
+const single=(key,name)=>chart(history,[{name,color:'#176b70',value:r=>r[key]}],false,{key,unit:fields.find(f=>f[0]===key)?.[2]||''});
+function spark(key){const data=history.slice(-18).map(r=>({t:Date.parse(r.timestamp),v:r[key]}));const valid=data.filter(x=>Number.isFinite(x.v)&&Number.isFinite(x.t));if(!valid.length)return '—';const [lo,hi]=axisBounds(valid.map(x=>x.v),key);const start=Math.min(valid[0].t,valid.at(-1).t-30000),end=valid.at(-1).t,gap=gapLimit(valid);const X=t=>2+(t-start)/(end-start)*81,Y=v=>25-(v-lo)/(hi-lo)*22;let path='',prev=null;for(const x of data){if(!Number.isFinite(x.v)||!Number.isFinite(x.t)){prev=null;continue;}path+=`${prev!==null&&x.t-prev<=gap?'L':'M'}${X(x.t)} ${Y(x.v)} `;prev=x.t;}const last=valid.at(-1);return `<svg class="spark" viewBox="0 0 85 28" role="img" aria-label="Recent raw trend on stable scale"><path d="${path}" fill="none" stroke="#176b70" stroke-width="1.5"/><circle cx="${X(last.t)}" cy="${Y(last.v)}" r="2" fill="#176b70"/></svg>`;}
 function renderOverview(){const d=latest(),p=latestPrediction();const states=['pump','filter'].map(assessment);const known=states.every(s=>s==='Normal'||s==='Degradation indicated');const valid=d&&!telemetryError&&!stale(d)&&d.data_quality==='basic_validation_passed';const current=valid&&p&&!predictionError&&p.timestamp===d.timestamp;const n=states.filter(s=>s==='Normal').length;const alerts=states.filter(s=>s==='Degradation indicated').length;
  $('machine-status').textContent=!d?'Awaiting data':telemetryError||stale(d)?'Stale / unavailable':d.data_quality!=='basic_validation_passed'?'Check sensor':current?String(p.predicted_condition??'Unclassified'):'Awaiting prediction';
  $('machine-note').textContent=current?'XGBoost classification · not an OEM diagnosis':telemetryError||'Live readings and model outputs are independent';
@@ -63,11 +100,11 @@ function renderPredictions(){const p=latestPrediction(),d=latest();const keys=[.
  $('forecasts').innerHTML=`<div class="card chart-card"><div class="chart-head"><div><h3>Model class scores (%)</h3><p>Stored XGBoost outputs</p></div></div>${series.length?chart(predictions,series,true):'<p class="note">Awaiting predictions from AWS.</p>'}</div>`+(m?`<div class="card chart-card"><h3>Component fault scores (%)</h3>${chart(predictions,[{name:'Pump',color:colors[0],value:r=>componentScore(r,'pump')},{name:'Filter',color:colors[1],value:r=>componentScore(r,'filter')}],true)}</div>`:'<div class="card"><h3>Component score mapping</h3><p class="note">Set classMap in config.js using the verified four mutually exclusive model labels to enable separate pump and filter scores.</p></div>');
  $('prediction-details').innerHTML=predictionError?`<p class="muted">${esc(predictionError)}</p>`:!p?'<p class="muted">No prediction records yet.</p>':`<h2>${esc(p.predicted_condition??'Unclassified')}</h2><p class="note">Input timestamp: ${esc(timeLabel(p.timestamp))}<br>Inference timestamp: ${esc(timeLabel(p.prediction_timestamp))}<br>${d&&p.timestamp===d.timestamp&&!stale(d)&&!telemetryError&&d.data_quality==='basic_validation_passed'?'Matches current telemetry':'Historical / delayed result — not current health'}</p>${keys.map(k=>`<div class="event-row"><strong>${esc(k)}</strong><span class="event-time">${score(p,k)===null?'—':fmt(score(p,k),1)+'%'}</span></div>`).join('')}`;
 }
-function render(){const d=latest();$('machine-label').textContent=machine.toUpperCase();document.querySelectorAll('[data-stamp]').forEach(e=>e.textContent=d?`Reading ${timeLabel(d.timestamp)}${stale(d)?' · stale':''}`:'Awaiting telemetry');$('scenario-note').textContent=telemetryError||`AWS telemetry · Checks every ${POLL_MS/1000}s`;if(activePage==='overview')renderOverview();if(activePage==='parameters')renderParameters();if(activePage==='predictions')renderPredictions();syncLive();}
+function render(){const d=latest();$('chart-tools').hidden=activePage==='maintenance';$('trend-mode').disabled=activePage==='predictions';$('live-samples').textContent=String(history.length);$('live-seq').textContent=d?.seq??'—';$('live-source').textContent=!d?'—':machine==='mvp-01'?'Hybrid MVP':'CSV replay';$('live-quality').textContent=!d?'—':d.data_quality==='basic_validation_passed'?'Basic checks passed':'Check data';$('machine-label').textContent=machine.toUpperCase();document.querySelectorAll('[data-stamp]').forEach(e=>e.textContent=d?`Reading ${timeLabel(d.timestamp)}${stale(d)?' · stale':''}`:'Awaiting telemetry');$('scenario-note').textContent=telemetryError||`AWS telemetry · Checks every ${POLL_MS/1000}s · API ${window.HICORE_DEBUG.latest?.machine===machine?window.HICORE_DEBUG.latest.apiLatencyMs+' ms':'—'}`;if(activePage==='overview')renderOverview();if(activePage==='parameters'){renderParameters();renderSensorChart();}if(activePage==='predictions')renderPredictions();syncLive();}
 let previousRenderKey=null;
 function renderIfChanged(){
  const d=latest();
- const key=JSON.stringify([generation,activePage,running,telemetryError,predictionError,stale(d),history.map(r=>r.timestamp),predictions.map(r=>[r.timestamp,r.prediction_timestamp])]);
+ const key=JSON.stringify([generation,activePage,running,telemetryError,predictionError,stale(d),Math.floor((window.HICORE_DEBUG.latest?.apiLatencyMs||0)/100),history.map(r=>r.timestamp),predictions.map(r=>[r.timestamp,r.prediction_timestamp])]);
  if(key!==previousRenderKey){previousRenderKey=key;render();}
 }
 function setPage(page){activePage=page;document.querySelectorAll('.page').forEach(e=>e.classList.toggle('active',e.id===page));document.querySelectorAll('.nav button').forEach(b=>{const active=b.dataset.page===page;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});if(page==='maintenance')renderRecords();render();}
@@ -87,9 +124,9 @@ async function get(path, expectArray=true){
 function sorted(rows,id){return rows.filter(r=>r&&r.machine_id===id&&Number.isFinite(Date.parse(r.timestamp))).sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp)||a.timestamp.localeCompare(b.timestamp));}
 function mergeHistory(rows,id){
  const unique=new Map([...history,...rows].filter(r=>r&&r.machine_id===id).map(r=>[r.timestamp,r]));
- const all=sorted([...unique.values()],id), last=all.at(-1);
+ const previous=latest();const all=sorted([...unique.values()],id).filter(r=>Date.parse(r.timestamp)>=Date.now()-RETENTION_MS && (r.expires_at==null || Number(r.expires_at)*1000>Date.now())), last=all.at(-1);if(previous?.run_id!==last?.run_id)scaleCache.clear();
  // Keep current CSV session only; don't connect unrelated runs.
- history=(last?.run_id?all.filter(r=>r.run_id===last.run_id):all).slice(-120);
+ history=(last?.run_id?all.filter(r=>r.run_id===last.run_id):all).slice(-300);
 }
 let jobs={};
 function runJob(name,force,work,onError){
@@ -109,7 +146,7 @@ function tick(force=false){return runJob('latest',force,async(id,g)=>{
  const received=typeof row.received_at==='number'?row.received_at:null;
  window.HICORE_DEBUG.latest={machine:id,run:row.run_id,sequence:row.seq,apiLatencyMs:Math.round(performance.now()-started),dataAgeMs:now-Date.parse(row.timestamp),receivedAgeMs:received===null?null:now-received,newReading:previous?.timestamp!==row.timestamp,checkedAt:new Date(now).toISOString()};
  mergeHistory([row],id);telemetryError='';
-},e=>{telemetryError=e.status===404?'No telemetry yet':'Telemetry unavailable: '+e.message;});}
+},e=>{mergeHistory([],machine);telemetryError=e.status===404?'No telemetry in the last 5 minutes':'Telemetry unavailable: '+e.message;});}
 function tickHistory(force=false){return runJob('history',force,async(id,g)=>{
  const rows=await get(`/machines/${id}/history`);
  if(g!==generation)return;
@@ -118,13 +155,13 @@ function tickHistory(force=false){return runJob('history',force,async(id,g)=>{
 function tickPredictions(force=false){return runJob('predictions',force,async(id,g)=>{
  const rows=await get(`/machines/${id}/predictions`);
  if(g!==generation)return;
- predictions=sorted(rows,id);predictionError='';
+ const all=sorted(rows,id);const run=latest()?.run_id;predictions=run?all.filter(r=>!r.run_id||r.run_id===run):all;predictionError='';
 },e=>{predictionError='Predictions unavailable: '+e.message;});}
 function refreshAll(force=false){tick(force);tickHistory(force);tickPredictions(force);}
 // Schedule the next request after completion; no overlapping latest requests.
 async function pollLatest(){const started=performance.now();await tick();setTimeout(pollLatest,Math.max(50,POLL_MS-(performance.now()-started)));}
 document.querySelectorAll('[data-page],[data-go]').forEach(b=>b.addEventListener('click',()=>setPage(b.dataset.page||b.dataset.go)));
-$('scenario').addEventListener('change',e=>{machine=e.target.value;generation++;history=[];predictions=[];telemetryError='';predictionError='';render();refreshAll(true);});
+$('scenario').addEventListener('change',e=>{machine=e.target.value;generation++;scaleCache.clear();history=[];predictions=[];telemetryError='';predictionError='';render();refreshAll(true);});
 $('reset').addEventListener('click',()=>refreshAll(true));
 $('pause').addEventListener('click',()=>{running=!running;syncLive();if(running)refreshAll();});
 const STORAGE='hicore-maintenance-live-v1';let storageOK=true;const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};const past=n=>{const d=new Date();d.setDate(d.getDate()-n);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
@@ -136,4 +173,11 @@ function openRecord(id=null){editing=id;const r=records.find(r=>r.id===id);$('di
 $('add-record').addEventListener('click',()=>openRecord());['close-dialog','cancel-record'].forEach(id=>$(id).addEventListener('click',()=>$('record-dialog').close()));$('record-form').addEventListener('submit',e=>{e.preventDefault();const action=$('rec-action').value.trim();if(!action){$('rec-action').setCustomValidity('Enter a maintenance activity');$('rec-action').reportValidity();return;}const r={id:editing||(globalThis.crypto?.randomUUID?.()??'record-'+Date.now()+'-'+Math.random().toString(36).slice(2)),date:$('rec-date').value,component:$('rec-component').value,action,technician:$('rec-tech').value.trim(),status:$('rec-status').value,notes:$('rec-notes').value.trim()};if(editing)records=records.map(x=>x.id===editing?r:x);else records.unshift(r);persist();$('record-dialog').close();renderRecords();toast(storageOK?'Maintenance record saved':'Saved for this session only');});$('rec-action').addEventListener('input',()=>$('rec-action').setCustomValidity(''));
 $('record-rows').addEventListener('click',e=>{const edit=e.target.closest('[data-edit]'),del=e.target.closest('[data-delete]');if(edit)openRecord(edit.dataset.edit);if(del){deleteId=del.dataset.delete;$('delete-dialog').showModal();}});$('cancel-delete').addEventListener('click',()=>$('delete-dialog').close());$('confirm-delete').addEventListener('click',()=>{records=records.filter(x=>x.id!==deleteId);persist();$('delete-dialog').close();renderRecords();toast('Maintenance record removed');});
 $('export').addEventListener('click',()=>{const csvCell=v=>'"'+String(v??'').replace(/^[=+\-@\t\r]/,"'$&").replace(/"/g,'""')+'"';const csv=[['Date','Component','Activity','Technician','Status','Notes'],...records.map(r=>[r.date,r.component,r.action,r.technician,r.status,r.notes])].map(r=>r.map(csvCell).join(',')).join('\r\n');const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='HICORE-maintenance.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+function renderSensorChart(){const key=$('sensor-chart-select').value;const f=fields.find(x=>x[0]===key);if(f)$('sensor-detail-chart').innerHTML=single(key,f[1]);}
+$('sensor-chart-select').innerHTML=fields.map(f=>`<option value="${esc(f[0])}">${esc(f[1])} (${esc(f[2])})</option>`).join('');
+$('sensor-chart-select').value='oil_flow_lpm';
+$('sensor-chart-select').addEventListener('change',renderSensorChart);
+$('chart-window').addEventListener('change',e=>{chartLimit=Number(e.target.value);render();});
+$('trend-mode').addEventListener('change',e=>{showTrend=e.target.value==='trend';render();});
+$('reset-scale').addEventListener('click',()=>{scaleCache.clear();render();});
 render();pollLatest();tickHistory();tickPredictions();setInterval(()=>tickHistory(),HISTORY_MS);setInterval(()=>tickPredictions(),PREDICTION_MS);
