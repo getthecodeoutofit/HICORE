@@ -1,12 +1,23 @@
-// Public configuration. Never put AWS access keys, certificates or private keys here.
+// Public configuration only.
+// Never store AWS credentials or operator tokens here.
+
 window.HICORE_CONFIG = {
+
+  // Live telemetry API
   apiUrl: 'https://06p13yge2f.execute-api.ap-southeast-2.amazonaws.com',
-  intervalMs: 500,
-  staleAfterMs: 10000,
-  // Optional: async function returning a short-lived JWT from your login provider.
+
+  // Contextual intelligence API
+  intelligenceApiUrl: 'https://dsi9377pya.execute-api.ap-southeast-2.amazonaws.com',
+
+  // Optional telemetry authentication
   getAccessToken: null,
-  // Fill only after verifying the trained model's exact class labels.
-  // Example: { healthy: 'Healthy', pump: 'Pump degradation',
-  //            filter: 'Filter degradation', both: 'Combined degradation' }
-  classMap: null
+
+  // Verified ML classification labels
+  classMap: {
+    healthy: 'Healthy',
+    pump: 'Pump fault',
+    filter: 'Filter fault',
+    both: 'Both faults'
+  }
+
 };
