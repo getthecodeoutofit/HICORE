@@ -5,3 +5,6 @@
 
 /* V4 alarm controls and life estimates */
 .sound-controls{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:10px 12px;background:#fff;border:1px solid var(--line);border-radius:8px;margin-bottom:14px}.sound-controls .btn{white-space:nowrap}.volume-label{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}.volume-label input{width:92px;min-width:0;accent-color:var(--teal);padding:0}.sound-banner{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:14px;border-left:4px solid var(--amber)}.sound-banner.urgent{border-left-color:var(--red);background:#fff8f6}.sound-banner.review{background:#fffcf6}.alarm-copy{min-width:0;overflow-wrap:anywhere}.alarm-copy strong{font-size:15px}.rul-stat{display:grid;gap:5px;background:#f6f8f8;border-radius:7px;padding:14px}.rul-stat .big{font-size:26px}@media(max-width:570px){.sound-banner{align-items:flex-start;flex-direction:column}.sound-controls{gap:8px}.sound-controls .btn{font-size:12px}}
+
+/* Prominent remaining-life estimates */
+.rul-stat{padding:20px;border:1px solid #dce5e4;background:#f7faf9}.rul-stat .big{font-size:clamp(25px,3vw,38px);color:#176b70}
