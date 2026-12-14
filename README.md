@@ -1,3 +1,5 @@
 # HICORE customer dashboard
 
 Deploy the extracted files to the root of the existing Vercel-connected GitHub repository. Keep `api/data.js` inside `api/`; preserve `HICORE_V9_API_URL` and `HICORE_V9_TOKEN` in Vercel Production environment variables. No new dependencies, credentials in GitHub, or AWS redeployment required for the frontend. The website uses existing V9 prediction API. Simulation-only, public read-only display. Driver and mechanic pages are separate views, not security boundaries. `?preview=1` uses labelled offline data. Direct driver link: `/driver.html#driver/sim-01`. Direct mechanic: `/mechanic.html#mechanic/sim-01/overview`. Machine names 1–4 correspond to sim-01, sim-02, sim-03, mvp-01. Browser alerts and acknowledgements are local.
+
+Use the header Role menu to change views. Maintenance uses mechanic.html. Developer shows the existing read-only forecast responses. The selector changes the dashboard layout only and grants no API permissions. To test locally run python3 -m http.server 8000 in this directory and open http://localhost:8000/?preview=1.
