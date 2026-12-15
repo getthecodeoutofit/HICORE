@@ -30,3 +30,10 @@ Each trace uses a fixed zero to 100% scale. Segment colors follow the component 
 The AWS chart uses local forecast timestamps. Replay uses operating hours and shows the local capture time for observed frames. Earlier prerecorded samples have no wall-clock timestamps. Hover or tap to inspect a reading. Select Prediction for the service outlook or Why? for the model factors and supporting sensor readings.
 
 The animated rings show current machine and component health. Ring length represents the score and color follows the reported status. A dash indicates an unavailable reading. The separate Prediction panel shows service estimates and risk. Reduced motion preferences disable animation.
+
+## Live readings and maintenance
+Install the matching live Lambda worker in the existing Sydney stack. GET /api/data?kind=live&machine=sim-01 requests /machines/sim-01/forecast?view=live with the existing server credentials. The selected machine is polled each second on visible Sensors and owner Overview pages. Slow requests are skipped while one is in flight. A 409 means the legacy worker is active. The comparison then uses a labelled forecast snapshot. Normal values come from the 500-row simulation healthy control at fixed load. They are illustrative, not operating limits.
+
+The 10-hour health projection extends the recent slope of component scores from this run and clips to 0–100. It is separate from the trained service forecast. Positive factor contributions are in log odds, not percentages or confirmed diagnoses.
+
+Maintenance jobs are stored in browser IndexedDB by source. Open the same browser and origin to see them. Anyone with access to the browser profile can access these records. Use sample data and non-sensitive photos only. No user authentication, technician notifications, synchronization or automatic retraining is provided. Save printable reports before clearing browser data.

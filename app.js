@@ -14,6 +14,7 @@ const paths = {
   alerts: "M5 17h14l-1.5-3V9a5.5 5.5 0 0 0-11 0v5zM10 20q2 3 4 0M12 2v1",
   predictions: "M2 17l7-7 4 4 8-9M15 5h6v6",
   history: "M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v6l3 2",
+  maintenance: "M4 5h16v16H4zM9 3h6v4H9zM8 12h8M8 16h5",
   sensors: "M2 12h5l3-9 4 18 3-9h5",
   normal: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6",
   warning: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v6m0 3v.3",
@@ -89,6 +90,7 @@ const menu = () => ({
   predictions: "Predictions",
   alerts: "Alerts",
   ...(role !== "driver" ? { sensors: "Sensors" } : {}),
+  ...(role !== "driver" ? { maintenance: "Maintenance" } : {}),
   history: "History",
 });
 const all = () =>
@@ -170,6 +172,7 @@ function normalize(x) {
     status: x.overall,
     run: x.run_id,
     sensor: x.latest || {},
+    timeline:x.forecast_history, reading:x.last_cloud_timestamp,
     version: x.model_version,
   };
   for (const k of keys) {
@@ -187,6 +190,7 @@ function normalize(x) {
       range: c.estimated_range_h,
       risk: c.risk_by_horizon,
       limit: c.reference_limit_reached,
+      evidence:c.evidence, factors:c.model_drivers,
       drivers: (c.model_drivers || []).map((d) => d.label).slice(0, 3),
     };
   }
@@ -593,10 +597,11 @@ function explanation(c, m) {
       : c.status === "normal"
         ? "The model reports normal component health."
         : "The model flagged this component for review.") +
-    "</p><b>Model factors</b><ul>" +
+    "</p>" + (c.evidence ? "<p>"+esc(c.evidence)+"</p>" : "") +
+    "<b>Factors raising risk</b><ul>" +
     (c.drivers
       ?.filter(Boolean)
-      .map((d) => "<li>" + esc(d) + "</li>")
+      .map((d,i) => "<li>" + esc(d) + (c.factors?.[i] ? " · +" + num(c.factors[i].log_odds_contribution,2)+" log odds ("+num(c.factors[i].source_horizon_h,0)+" h)" : "") + "</li>")
       .join("") || "<li>No factors supplied</li>") +
     "</ul>" +
     readings[c.k]
@@ -725,32 +730,12 @@ function prediction() {
                     })
                     .join("")
                 : "")) +
-          "</section>"
+          outlook(c,m,driver) + "</section>"
         );
       })
       .join("") +
     "</div>" +
     (!driver ? trend(chosen) : "")
-  );
-}
-function sensors() {
-  return (
-    "<section>" +
-    head("Latest readings", jump("predictions", "Forecast")) +
-    (data[chosen]
-      ? '<div class="meta">' + timestamp(data[chosen].date) + " local</div>"
-      : empty("Waiting for readings")) +
-    Object.entries(current(chosen).sensor || {})
-      .map(
-        ([k, v]) =>
-          '<div class="item"><span class="grow">' +
-          esc(k.replaceAll("_", " ")) +
-          "</span><b>" +
-          num(v, 3) +
-          "</b></div>",
-      )
-      .join("") +
-    "</section>"
   );
 }
 function filtered() {
@@ -900,7 +885,7 @@ function render() {
   $("#error").textContent = [
     storageError,
     ...(source === "cloud"
-      ? (single ? [chosen] : scope())
+      ? (page==="maintenance" ? [] : single ? [chosen] : scope())
           .filter((i) => issues[i])
           .map(
             (i) =>
@@ -924,17 +909,18 @@ function render() {
           trend(chosen) +
           queue(true) +
           "</div>" +
-          table()
+          sensors() + table()
         : role === "driver"
           ? prediction()
           : queue() + table(),
     machines: table,
     alerts: queue,
     predictions: prediction,
-    sensors,
+    sensors, maintenance,
     history: historyPage,
   }[page]();
   animateDials(previous);
+  if ($("#readings") && !feed.has(chosen)) tickSensors();
   if (
     focused &&
     !["machine", "site", "historyMachine", "status", "from", "to"].includes(
@@ -953,6 +939,7 @@ function changePage(p) {
 }
 function start() {
   generation++;
+  feed.clear();
   busy = new Set();
   data = [];
   issues = [];
@@ -971,6 +958,7 @@ function start() {
   }
 }
 document.onchange = (e) => {
+  if(e.target.closest("dialog"))return;
   const v = e.target.value;
   switch (e.target.id) {
     case "role":
@@ -1008,7 +996,9 @@ document.onchange = (e) => {
   render();
 };
 document.onclick = (e) => {
+  if(e.target.closest("dialog"))return;
   const b = e.target.closest("button");
+  if(b?.hasAttribute("data-work"))return workAction(b);
   if (!b) {
     if (!e.target.closest("aside")) document.body.classList.remove("open");
     return;
@@ -1080,6 +1070,7 @@ document.onclick = (e) => {
 };
 if (local) $("#source option[value=cloud]").disabled = true;
 openHistory().then(() => {
+  initWork(); setInterval(tickSensors,1000);
   start();
   setInterval(() => {
     if (!document.hidden) {
@@ -1092,3 +1083,186 @@ openHistory().then(() => {
   }, 3000);
   document.addEventListener("visibilitychange", refresh);
 });
+
+// Healthy control, 500-row fleet, constant load. Never used as alarm thresholds.
+const references=[
+ ["Oil temperature","oil_temperature_c",61.05,"°C",2],
+ ["Delivery flow","oil_flow_lpm",197.06,"L/min",2],
+ ["Case drain","pump_case_drain_flow_lpm",3.958317,"L/min",2],
+ ["Vibration","pump_vibration_rms_mm_s",1.924,"mm/s",3],
+ ["Oil level","oil_level_pct",83.86,"%",2],
+ ["Particles ≥4 µm","dust_contamination_particles_ge_4um_per_ml",1005,"/mL",0],
+ ["Pump inlet","pump_inlet_pressure_bar_g",-.150574,"bar",3],
+ ["Pump outlet","pump_outlet_pressure_bar_g",199.849426,"bar",2],
+ ["Filter inlet","filter_inlet_pressure_bar_g",1.297438,"bar",3],
+ ["Filter outlet","filter_outlet_pressure_bar_g",.37706,"bar",3],
+ ["Filter ΔP","delta",.920378,"bar",3]
+];
+const feed=new Map();
+function sensorGrid(i){
+ const f=feed.get(i), x=f?.value, m=current(i), demo=source==="demo";
+ const age=x ? x.age_sec+(performance.now()-f.at)/1000 : Infinity;
+ const live=!demo&&x?.status==="LIVE"&&age<=5&&!f?.error;
+ const v={...(demo?m.sensor:x?.latest||m.sensor)};
+ v.delta=v.filter_inlet_pressure_bar_g-v.filter_outlet_pressure_bar_g;
+ const label=demo?"Replay":live?"Live · "+clock(x.timestamp):
+ x?.latest?"Last reading · "+clock(x.timestamp):m.sensor?"Forecast snapshot · "+clock(m.reading||m.date):"Waiting for telemetry";
+ return '<div class="readmeta"><strong class="'+(live?'fresh':'')+'">'+label+'</strong>'+
+ '<small>Normal = healthy simulation at fixed load</small></div><div class="readgrid">'+references.map(([name,k,base,u,d])=>{
+   const a=v[k], change=Number((a-base).toFixed(d));
+   return '<div><small>'+name+'</small><strong>'+ (Number.isFinite(a)?num(a,d)+' <small>'+u+'</small>':'—')+'</strong><span>Normal '+num(base,d)+' '+u+'</span>'+
+    (change?' <b class="change">'+(change>0?'+':'')+num(change,d)+'</b>':'')+'</div>';
+ }).join("")+'</div>';
+}
+function sensors(){
+ return '<section>'+head('Sensors · '+title(chosen),jump(page==='home'?'sensors':'predictions',page==='home'?'Sensors':'Forecast'))+
+ '<div id="readings">'+sensorGrid(chosen)+'</div></section>';
+}
+async function tickSensors(){
+ const i=chosen,g=generation, box=$('#readings');
+ if(!box||document.hidden||source!=='cloud')return;
+ const f=feed.get(i)||{next:0};feed.set(i,f);
+ box.innerHTML=sensorGrid(i);
+ if(f.busy||performance.now()<f.next)return;
+ f.busy=true;f.next=performance.now()+950;
+ const start=performance.now();
+ try{
+  const res=await fetch('/api/data?kind=live&machine='+ids[i],{cache:'no-store',signal:AbortSignal.timeout(4500)});
+  if(!res.ok){if(res.status===409)f.next=performance.now()+60000;throw Error();}
+  const x=await res.json();
+  if(x.machine_id!==ids[i]||x.kind!=='live'||x.simulation_only!==true)throw Error();
+  f.value=x; f.at=start; f.error=false;
+ }catch{f.error=true}
+ finally{
+  f.busy=false;
+  if(g===generation&&chosen===i&&$('#readings'))$('#readings').innerHTML=sensorGrid(i);
+ }
+}
+function outlook(c,m,driver){
+ const k=c.k;
+ const points=(source==='demo'?replay[chosen].slice(0,step+1).map(r=>[r.h,r[k].score]):
+ (m.timeline||[]).map(r=>[r.operating_hours,r[k+'_health']])).filter(([h,v])=>Number.isFinite(h)&&validHealth(v)).slice(-6);
+ let line="Collecting health history";
+ if(points.length>=3&&points.at(-1)[0]>points[0][0]){
+   const [a,b]=points[0], [h,v]=points.at(-1),rate=(v-b)/(h-a);
+   const projected=Math.min(100,Math.max(0,v+10*rate));
+   line=(rate>0?'+':'')+num(rate,2)+' pts/h over '+num(h-a)+' h'+
+    (c.status==='inspection'?'':'<br>In 10 h ≈ '+pct(projected)+' if trend holds');
+ }
+ return '<div class="outlook"><small>Health trend</small><p>'+line+'</p>'+
+ (!driver?'<button data-work="new" data-component="'+k+'">Schedule inspection</button>':'')+'</div>';
+}
+
+// Jobs and photographs stay in this browser. Keep form outside the polling view.
+let workDB, jobs=[], workIssue="Opening records…";
+const workDialog=document.createElement('dialog');
+workDialog.id='workDialog';
+document.body.appendChild(workDialog);
+const workDate=s=>new Date(s).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'});
+const overdue=j=>!j.completed&&Date.parse(j.dueAt)<Date.now();
+const scopedJobs=()=>jobs.filter(j=>j.source===source&&scope().includes(j.machine)).sort((a,b)=>Number(!!a.completed)-Number(!!b.completed)||Date.parse(a.dueAt)-Date.parse(b.dueAt));
+function initWork(){
+ try{
+  const req=indexedDB.open('hicore-maintenance',1);
+  req.onupgradeneeded=()=>req.result.createObjectStore('jobs',{keyPath:'id'});
+  req.onsuccess=()=>{
+   workDB=req.result;
+   const read=workDB.transaction('jobs').objectStore('jobs').getAll();
+   read.onsuccess=()=>{jobs=read.result;workIssue='';if(page==='maintenance')render()};
+   read.onerror=workFailed;
+  };
+  req.onerror=workFailed;
+ }catch{workFailed()}
+}
+function workFailed(){workIssue='Job storage unavailable. Allow browser storage and reload.';if(page==='maintenance')render()}
+function maintenance(){
+ const list=scopedJobs(), done=list.filter(j=>j.completed).length;
+ return '<section>'+head('Maintenance jobs','<button class="primaryWork" data-work="new">+ New job</button>')+
+ '<div class="workbar"><span>'+ (list.length-done)+' open · '+list.filter(overdue).length+' overdue · '+done+' completed</span><button data-work="report" '+(list.length?'':'disabled')+'>Print / Save PDF</button></div>'+
+ '<div class="workbar"><small>'+ (workIssue||'Jobs and photos are saved on this browser only.')+'</small></div>'+
+ (list.map(j=>'<div class="workbar job"><div class="grow"><b>'+title(j.machine)+' · '+esc(j.task)+'</b><small>'+esc(j.tech)+' · '+workDate(j.dueAt)+'</small></div><span class="tag '+(j.completed?'normal':overdue(j)?'inspection':'uncertain')+'">'+(j.completed?'Completed':overdue(j)?'Overdue':'Scheduled')+'</span><button data-work="'+j.id+'">'+(j.completed?'View':'Update')+'</button></div>').join('')||empty('No jobs scheduled for this fleet.'))+'</section>';
+}
+const workFields={task:'Job',tech:'Technician',component:'Component',prediction:'Prediction at booking',parts:'Spare parts replaced',cost:'Cost (₹)',down:'Downtime (hours)',correct:'Was the prediction correct?',actual:'Actual fault',cause:'Root cause',replaced:'Component replaced',action:'Action taken'};
+function reportBody(list){
+ return list.map(j=>'<article><h3>'+title(j.machine)+' · '+area(j.machine)+'</h3><p>Scheduled '+workDate(j.dueAt)+' · '+(j.completed?'Completed '+workDate(j.completed):overdue(j)?'Overdue':'Open')+'</p>'+
+ Object.entries(workFields).map(([k,label])=>'<div><b>'+label+'</b> &nbsp; '+esc(j[k]||'—')+'</div>').join('')+
+ j.photos.map(photo=>'<img alt="Inspection" src="'+photo+'">').join('')+'</article>').join('');
+}
+function showReport(list){
+ workDialog.innerHTML='<div class="workbar"><button data-close>Close</button><button class="primaryWork" id="printWork">Print / Save PDF</button></div><h2>HICORE · Maintenance report</h2><p>'+ (source==='demo'?'Replay':'AWS fleet')+' · '+list.length+' jobs · ₹'+num(list.reduce((v,j)=>v+Number(j.cost),0),2)+' · '+num(list.reduce((v,j)=>v+Number(j.down),0),2)+' h downtime</p>'+reportBody(list);
+ workDialog.querySelector('[data-close]').onclick=()=>workDialog.close();
+ $('#printWork').onclick=()=>window.print();
+ workDialog.showModal();
+}
+async function photograph(file){
+ if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>10000000)throw Error('Choose JPEG, PNG or WebP under 10 MB.');
+ const image=await createImageBitmap(file);
+ const scale=Math.min(1,1280/Math.max(image.width,image.height));
+ const canvas=document.createElement('canvas');
+ canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));
+ canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);image.close();
+ return canvas.toDataURL('image/jpeg',.8);
+}
+function workAction(button){
+ const id=button.dataset.work;
+ if(role==='driver')return;
+ if(id==='report')return showReport(scopedJobs());
+ const job=jobs.find(j=>j.id===id&&j.source===source);
+ if(job?.completed)return showReport([job]);
+ if(workIssue)return alert(workIssue);
+ const origin=source,selected=job?.machine??(scope().includes(chosen)?chosen:scope()[0]);
+ const component=job?.component||part[button.dataset.component]||'General';
+ const field=(k,type='text',extra='')=>'<label>'+workFields[k]+'<input name="'+k+'" type="'+type+'" value="'+esc(job?.[k]??(k==='task'&&component!=='General'?component+' inspection':''))+'" '+extra+'></label>';
+ const options=(k,values,current='')=>'<label>'+workFields[k]+'<select name="'+k+'">'+values.map(v=>'<option '+(current===v?'selected':'')+' value="'+esc(v)+'">'+esc(v||'Select')+'</option>').join('')+'</select></label>';
+ const components=Object.values(part);
+ const when=job?new Date(job.dueAt):new Date(Date.now()+86400000);
+ const date=new Date(+when-when.getTimezoneOffset()*60000).toISOString().slice(0,16);
+ workDialog.innerHTML='<form id="jobForm"><div class="row"><h2>'+(job?'Update job':'New maintenance job')+'</h2><button type="button" id="dismiss">Close</button></div><div class="workform"><label>Machine<select name="unit" '+(job?'disabled':'')+'>'+scope().map(i=>'<option value="'+i+'" '+(selected===i?'selected':'')+'>'+title(i)+'</option>').join('')+'</select></label>'+
+ options('component',['General',...components],component)+field('task','text','required maxlength="120"')+field('tech','text','required maxlength="80"')+
+ '<label>Scheduled date & time<input type="datetime-local" name="dueAt" value="'+date+'" required></label>'+
+ field('parts')+field('cost','number','min="0" step=".01"')+field('down','number','min="0" step=".01"')+
+ '</div><p id="booking"></p><label>Inspection photographs · up to 6<input name="images" type="file" multiple accept="image/jpeg,image/png,image/webp"></label>'+
+ (job?.photos||[]).map(p=>'<img src="'+p+'" alt="Inspection">').join('')+
+ '<label class="closeJob"><input type="checkbox" name="finish"> Complete inspection</label><fieldset hidden disabled><legend>Technician feedback</legend><div class="workform">'+options('correct',['','Yes','No','Partially','No prediction'])+
+ options('actual',['','Pump wear','Filter restriction','Oil contamination','Overheating','Multiple faults','No fault','Other'])+field('cause')+
+ options('replaced',['','None',...components,'Multiple','Other'])+field('action')+'</div></fieldset>'+
+ '<p role="alert"></p><button class="primaryWork" type="submit">Save job</button></form>';
+ const form=$('#jobForm'), e=form.elements, set=form.querySelector('fieldset');
+ if(job)e.component.disabled=true;
+ let prediction;
+ function link(){
+  const m=current(+e.unit.value),k=keys.find(k=>part[k]===e.component.value);
+  prediction=job?.prediction||(m.date?(k?fault[k]+' · '+states[m[k].status]+' · '+due(m[k]):states[m.status])+' · '+timestamp(m.date):'No forecast');
+  $('#booking').textContent='Forecast at booking · '+prediction;
+ }
+ e.unit.onchange=e.component.onchange=link;link();
+ $('#dismiss').onclick=()=>workDialog.close();
+ e.finish.onchange=()=>{
+  set.hidden=set.disabled=!e.finish.checked;
+  for(const f of set.querySelectorAll('input,select'))f.required=e.finish.checked;
+  form.querySelector('[type=submit]').textContent=e.finish.checked?'Complete & save':'Save job';
+ };
+ form.onsubmit=async ev=>{
+  ev.preventDefault();
+  const saveButton=form.querySelector('[type=submit]');
+  if(saveButton.disabled)return;
+  saveButton.disabled=true;
+  try{
+   const j={id:job?.id||crypto.randomUUID(),source:origin,machine:+e.unit.value,component:e.component.value,prediction,dueAt:new Date(e.dueAt.value).toISOString(),photos:[...(job?.photos||[])],completed:e.finish.checked?stamp():null};
+   for(const [k,v] of new FormData(form))if(Object.hasOwn(workFields,k)){
+    j[k]=v.trim();if(e[k].required&&!j[k])throw Error('Enter '+workFields[k]);
+   }
+   if(j.photos.length+e.images.files.length>6)throw Error('Maximum 6 photos per job.');
+   for(const file of e.images.files)j.photos.push(await photograph(file));
+   await new Promise((resolve,reject)=>{
+    const tx=workDB.transaction('jobs','readwrite');
+    tx.oncomplete=resolve;tx.onabort=()=>reject(Error('Storage unavailable. Try fewer photos.'));
+    tx.objectStore('jobs').put(j);
+   });
+   jobs=jobs.filter(x=>x.id!==j.id).concat(j);
+   workDialog.close();site="All sites";changePage('maintenance');render();
+  }catch(err){form.querySelector('[role=alert]').textContent=err.message}
+  finally{saveButton.disabled=false}
+ };
+ workDialog.showModal();
+}

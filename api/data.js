@@ -7,7 +7,7 @@ export default async function handler(req, res) {
   const { kind, machine } = req.query;
   if (kind === "machines")
     return res.status(200).json(IDS.map((machine_id) => ({ machine_id })));
-  if (kind !== "forecast" || !IDS.includes(machine))
+  if (!["forecast","live"].includes(kind) || !IDS.includes(machine))
     return res.status(404).json({ error: "Unknown route" });
   const url = process.env.HICORE_V9_API_URL,
     token = process.env.HICORE_V9_TOKEN;
@@ -28,7 +28,7 @@ export default async function handler(req, res) {
       url.replace(/\/$/, "") +
         "/machines/" +
         encodeURIComponent(machine) +
-        "/forecast",
+        "/forecast" + (kind === "live" ? "?view=live" : ""),
       {
         headers: { Authorization: "Bearer " + token },
         redirect: "error",
@@ -41,6 +41,10 @@ export default async function handler(req, res) {
     const data = await r.json();
     if (data.machine_id !== machine || data.simulation_only !== true)
       return res.status(502).json({ error: "Unexpected response" });
+    if (kind === "live") {
+      if (data.kind !== "live") return res.status(409).json({error:"Live worker required"});
+      return res.status(200).json(data);
+    }
     if (
       configured &&
       data.status === "SUCCESS" &&
