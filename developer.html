@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><title>HICORE | Fleet</title
+  ><link rel="stylesheet" href="style.css" />
+  <body>
+    <aside>
+      <strong class="logo"
+        ><svg width="34" height="30" viewBox="0 0 34 30" fill="#ff5719">
+          <path d="M7 2h8l-2 9h9l2-9h8l-6 26h-8l2-10h-9L9 28H1z" /></svg
+        >HICORE</strong
+      >
+      <nav></nav>
+      <footer>
+        <label for="source">Data source</label
+        ><select id="source">
+          <option value="demo">Simulation</option>
+          <option value="cloud">AWS fleet</option></select
+        ><small id="connection"></small>
+      </footer>
+    </aside>
+    <div class="shell">
+      <header>
+        <button id="menu" aria-label="Toggle menu">☰</button
+        ><span id="crumb"></span>
+        <div class="grow"></div>
+        <button data-page="alerts" aria-label="Open alerts" id="bell"></button
+        ><b id="avatar"></b
+        ><select id="role" aria-label="Switch role">
+          <option value="owner">Fleet owner</option>
+          <option value="driver">Driver</option>
+          <option value="mechanic">Maintainer</option>
+        </select>
+      </header>
+      <main>
+        <div class="row top">
+          <h1></h1>
+          <div class="row" id="tools"></div>
+        </div>
+        <div id="error" role="status"></div>
+        <div id="content"></div>
+      </main>
+    </div>
+    <script src="replay.js"></script>
+    <script src="history.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
