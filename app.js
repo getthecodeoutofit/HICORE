@@ -1,78 +1,337 @@
-(() => {
-"use strict";
-const $=id=>document.getElementById(id), root=$('content');
-const ids=['sim-01','sim-02','sim-03','mvp-01'], machineNames=Object.fromEntries(ids.map((id,i)=>[id,'Machine '+(i+1)])), comps=['pump','filter','oil'], names={pump:'Hydraulic pump',filter:'Hydraulic filter',oil:'Hydraulic oil'}, short={pump:'Pump',filter:'Filter',oil:'Oil condition'}, labels={inspection:'Inspect soon',warning:'Plan maintenance',uncertain:'Monitor closely',normal:'No active warning',offline:'Waiting for data'}, rank={inspection:0,warning:1,uncertain:2,offline:3,normal:4};
-const fields={oil_temperature_c:['Oil temperature','°C'],oil_flow_lpm:['Pump delivery flow','L/min'],oil_level_pct:['Oil level','%'],pump_vibration_rms_mm_s:['Pump vibration','mm/s'],dust_contamination_particles_ge_4um_per_ml:['Particle contamination','particles/mL'],filter_inlet_pressure_bar_g:['Filter inlet pressure','bar(g)'],filter_outlet_pressure_bar_g:['Filter outlet pressure','bar(g)'],pump_inlet_pressure_bar_g:['Pump inlet pressure','bar(g)'],pump_outlet_pressure_bar_g:['Pump outlet pressure','bar(g)'],pump_case_drain_flow_lpm:['Pump case-drain flow','L/min'],dp:['Filter pressure drop','bar'],rise:['Pump pressure rise','bar'],health_index:['Machine health index','/100'],pump_health:['Pump health index','/100'],filter_health:['Filter health index','/100'],oil_health:['Oil condition index','/100']};
-const reasons={pump:[['pump_case_drain_flow_lpm','Higher leakage flow under similar pressure and oil temperature can indicate internal pump wear.'],['oil_flow_lpm','Falling delivery under comparable operating demand can indicate declining pump performance.'],['pump_vibration_rms_mm_s','Increasing vibration can support a wear or instability concern; it does not identify the cause alone.'],['rise','Pressure rise helps interpret the delivery and leakage readings.'],['oil_temperature_c','Warmer oil can increase leakage even without permanent wear.']],filter:[['dp','A rising pressure drop under similar flow and temperature can indicate a more restricted filter.'],['filter_inlet_pressure_bar_g','Used together with outlet pressure to calculate filter pressure drop.'],['filter_outlet_pressure_bar_g','Used together with inlet pressure to calculate filter pressure drop.'],['oil_flow_lpm','Higher flow can increase pressure drop; pump delivery is only a proxy for filter flow.'],['dust_contamination_particles_ge_4um_per_ml','Increasing particles can support a contamination and restriction concern.'],['oil_temperature_c','Cold oil can cause a temporary increase in pressure drop.']],oil:[['dust_contamination_particles_ge_4um_per_ml','Rising particle count suggests worsening oil cleanliness.'],['oil_temperature_c','Sustained thermal stress may increase deterioration risk.'],['oil_level_pct','Falling oil level warrants a check for leakage or replenishment needs.']]};
-const sites={'sim-01':'Palakkad','sim-03':'Palakkad','sim-02':'Kochi','mvp-01':'Kochi'};
-const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const finite=v=>typeof v==='number'&&Number.isFinite(v);const num=(v,n=1)=>finite(v)?v.toFixed(n):'—';const score=v=>finite(v)?Math.max(0,Math.min(100,v)):null;const status=s=>Object.hasOwn(labels,s)?s:'offline';const chip=s=>`<span class="chip ${status(s)}">${labels[status(s)]}</span>`;const mean=a=>a.reduce((s,v)=>s+v,0)/a.length;
-let data={},busy=false,connected=false,filter='all',search='',page=0,alertFilter='all',showAck=false,audio=null,notify=false,seen=new Set(),activeBefore=new Set(),lastMode='';const preview=new URLSearchParams(location.search).get('preview')==='1';const driverPage=location.pathname.endsWith('/driver.html');const mechanicPage=location.pathname.endsWith('/mechanic.html');let ack=new Set();try{ack=new Set(JSON.parse(localStorage.getItem('hicore10ack-'+(preview?'preview':'live'))||'[]'))}catch{}
-const link=(hash,path='')=>`${path}${path?(preview?'?preview=1':''):''}#${hash}`;const midValid=id=>ids.includes(id)?id:ids[0];const isValid=m=>m?.status==='SUCCESS'&&m.components;function current(id){return data[id]||{machine_id:id,status:'UNAVAILABLE',overall:'offline',site:{area:sites[id]}}}function topComponent(m){return comps.filter(c=>m.components?.[c]).sort((a,b)=>rank[status(m.components[a].status)]-rank[status(m.components[b].status)]||(score(m.components[a].health_index)??101)-(score(m.components[b].health_index)??101))[0]}
-function life(c,k){if(!c)return 'Waiting for readings';if(c.reference_limit_reached)return 'Inspection needed now';const a=c.median_crossing_h;if(Array.isArray(a)&&a.length===2&&a.every(finite)&&a[1]>=a[0])return `${a[0]}–${a[1]} operating hours`;return c.status==='normal'?'No service forecast within 100 h':'Service timing uncertain'}
-function prediction(k,c){if(!c)return 'Collecting readings before estimating maintenance needs.';if(c.reference_limit_reached)return `${names[k]}: inspection needed now. The estimated condition is near the demonstration service limit.`;const a=c.median_crossing_h;if(Array.isArray(a)&&a.length===2&&a.every(finite))return k==='oil'?`Oil cleanliness or temperature may require attention in ${a[0]}–${a[1]} more operating hours.`:`${names[k]} may need service in ${a[0]}–${a[1]} more operating hours.`;if(c.status==='inspection')return `${names[k]} needs a prompt inspection. The model indicates elevated near-term concern, but cannot estimate the service timing reliably.`;if(c.status==='warning'||c.status==='uncertain')return `${names[k]} shows a pattern worth monitoring. There is not enough evidence for a reliable remaining-time estimate.`;return `No strong sign that ${k==='oil'?'oil condition will require intervention':names[k].toLowerCase()+' will need service'} in the next 100 operating hours.`}
-function action(k,c){if(!c)return 'Check the data connection and wait for a current assessment.';if(c.status==='normal')return 'Continue scheduled maintenance and monitoring.';return {pump:'Arrange a pump delivery and case-drain test under comparable load. Repair or replace only if the inspection confirms wear.',filter:'Check the filter restriction indicator and contamination. Plan an element change if the manufacturer’s service limit is confirmed.',oil:'Check for contamination, leaks and cooling problems. Arrange an oil sample before deciding whether to treat or change the oil.'}[k]}
-function area(m){return esc(m.site?.area||sites[m.machine_id]||'Site not assigned')}
-function healthBar(v,s){let n=score(v);return `<div class="bar"><i class="${status(s)}" style="width:${n??0}%"></i></div>`}
-function ring(v,s){let n=score(v),color=s==='inspection'?'#bd8279':s==='warning'||s==='uncertain'?'#c5a36b':'#507e6d';return `<div class="ring"><svg viewBox="0 0 110 110" aria-hidden="true"><circle cx="55" cy="55" r="44" fill="none" stroke="#e7eeea" stroke-width="8"/><circle cx="55" cy="55" r="44" fill="none" stroke="${color}" stroke-width="8" stroke-linecap="round" stroke-dasharray="${(n??0)*2.7646} 276.46"/></svg><div><strong>${n===null?'—':Math.round(n)}</strong><small>Health /100</small></div></div>`}
-function fieldValue(r,k){if(k==='dp')return finite(r?.filter_inlet_pressure_bar_g)&&finite(r?.filter_outlet_pressure_bar_g)?r.filter_inlet_pressure_bar_g-r.filter_outlet_pressure_bar_g:null;if(k==='rise')return finite(r?.pump_outlet_pressure_bar_g)&&finite(r?.pump_inlet_pressure_bar_g)?r.pump_outlet_pressure_bar_g-r.pump_inlet_pressure_bar_g:null;return finite(r?.[k])?r[k]:null}
-function history(m){return (Array.isArray(m.history)?m.history:[]).filter(r=>finite(r.operating_hours)).slice().sort((a,b)=>a.operating_hours-b.operating_hours)}
-function trend(m,k){let rows=history(m).slice(-21),a=rows.slice(0,5).map(r=>fieldValue(r,k)),b=rows.slice(-5).map(r=>fieldValue(r,k));if(rows.length<21||a.some(x=>!finite(x))||b.some(x=>!finite(x)))return null;let hours=mean(rows.slice(-5).map(r=>r.operating_hours))-mean(rows.slice(0,5).map(r=>r.operating_hours));if(hours<=0)return null;let v=mean(b),delta=v-mean(a),eps=Math.max(Math.abs(mean(a))*.025,k==='dp'?.03:.0001);return {v,delta,rate:delta/hours,word:Math.abs(delta)<=eps?'Little change':delta>0?'Increasing':'Decreasing'} }
-function observation(m,k){let t=trend(m,k),v=t?.v??fieldValue(m.latest,k),unit=fields[k][1];return `<span class="graphvalue">${num(v,k==='dp'||k.includes('pressure')?2:1)} <small>${esc(unit)}</small></span>${t?`<div class="trend">${t.word} · ${t.delta>=0?'+':''}${num(t.delta,2)} ${esc(unit)} over the comparison window</div>`:'<div class="trend">Current reading · trend unavailable</div>'}`}
-function evidence(m,k){return `<div class="panel"><h2>What the sensors tell us</h2><p class="muted">Recent measured changes used to interpret the ${esc(short[k].toLowerCase())} outlook. Changes alone do not confirm a fault.</p>${reasons[k].map(([f,why])=>`<div class="reason"><div class="row"><strong>${esc(fields[f][0])}</strong>${observation(m,f)}</div><p>${esc(why)}</p></div>`).join('')}${m.components[k].model_drivers?.length?`<details><summary>Model’s strongest risk-increasing signals</summary><p class="caption">These signals raised the model score relative to its training average, not proof of a cause.</p>${m.components[k].model_drivers.map(d=>`<p><strong>${esc(d.label)}</strong> · ${esc(d.direction)}</p>`).join('')}</details>`:''}<details><summary>Detailed assessment evidence</summary><p>${esc(m.components[k].evidence||'Not available')}</p></details></div>`}
-function graph(rows,k,description=''){const [name,unit]=fields[k],points=rows.map(r=>({x:r.operating_hours,y:fieldValue(r,k)})).filter(p=>finite(p.x)&&finite(p.y));if(points.length<2)return `<div class="panel chartpanel"><h3>${esc(name)}</h3><p class="muted">Collecting trend data.</p></div>`;let hi=k.includes('health')||k==='health_index'?100:Math.max(...points.map(p=>p.y)),lo=k.includes('health')||k==='health_index'?0:Math.min(...points.map(p=>p.y));if(hi===lo){hi+=Math.max(1,Math.abs(hi)*.05);lo-=Math.max(1,Math.abs(lo)*.05)}else if(!(k.includes('health')||k==='health_index')){let pad=(hi-lo)*.1;hi+=pad;lo-=pad}let x0=points[0].x,x1=points.at(-1).x;if(x1===x0)x1=x0+1;const x=v=>58+((v-x0)/(x1-x0))*282,y=v=>16+(hi-v)/(hi-lo)*113;let path=points.map((p,i)=>`${i?'L':'M'}${x(p.x).toFixed(2)} ${y(p.y).toFixed(2)}`).join(' ');let diff=points.at(-1).y-points[0].y;return `<div class="panel chartpanel"><h3>${esc(name)}</h3><div class="graphvalue">${num(points.at(-1).y,1)} <small>${esc(unit)}</small></div><svg class="chart" viewBox="0 0 356 166" role="img" aria-label="${esc(name)} over operating hours">${[0,.5,1].map(p=>`<line x1="58" y1="${16+p*113}" x2="340" y2="${16+p*113}" stroke="#e1e8e3"/><text x="51" y="${20+p*113}" font-size="10" text-anchor="end" fill="#677971">${num(hi-p*(hi-lo),1)}</text>`).join('')}<path d="${path}" fill="none" stroke="#507e6d" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/><text x="58" y="145" font-size="10" fill="#677971">${num(x0)} h</text><text x="340" y="145" text-anchor="end" font-size="10" fill="#677971">${num(x1)} h</text><text x="200" y="160" text-anchor="middle" font-size="10" fill="#677971">Operating hours</text></svg><p class="muted">${esc(description)} ${diff===0?'No net change.':`Net change: ${diff>0?'+':''}${num(diff,2)} ${esc(unit)}.`}</p></div>`}
-function headline(m){const k=topComponent(m);return isValid(m)&&k?prediction(k,m.components[k]):'Waiting for a current maintenance assessment.'}
-function activeAlerts(){return ids.flatMap(id=>{let m=current(id);if(!isValid(m))return [];return comps.filter(k=>['inspection','warning','uncertain'].includes(m.components[k]?.status)).map(k=>{let c=m.components[k];return {id,k,c,s:c.status,key:[id,m.run_id||'demo',k,c.status].join(':')}})}).sort((a,b)=>rank[a.s]-rank[b.s])}
-function visibleAlerts(){return activeAlerts().filter(a=>!ack.has(a.key))}function saveAck(){try{localStorage.setItem('hicore10ack-'+(preview?'preview':'live'),JSON.stringify([...ack]))}catch{}}
-function toast(message){const e=$('toast');e.textContent=message;e.style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>e.style.display='none',4500)}function beep(){if(!audio||audio.state!=='running')return;let o=audio.createOscillator(),g=audio.createGain();o.connect(g);g.connect(audio.destination);o.frequency.value=660;g.gain.value=.07;o.start();o.stop(audio.currentTime+.22)}
-function notifyNew(){let a=activeAlerts(),next=new Set(a.map(x=>x.key));for(let key of activeBefore)if(!next.has(key)){ack.delete(key);seen.delete(key)}activeBefore=next;saveAck();for(let x of a){if(seen.has(x.key)||ack.has(x.key))continue;seen.add(x.key);if(x.s==='inspection'||x.s==='warning'){if(driverPage&&x.id!==route().id)continue;if(mechanicPage&&x.id!==route().id)continue;toast(`${machineNames[x.id]} · ${short[x.k]} · ${labels[x.s]}`);beep();if(notify&&window.Notification?.permission==='granted')try{new Notification(`${machineNames[x.id]} · ${short[x.k]}`,{body:prediction(x.k,x.c)})}catch{}}}}
-const developerPage=location.pathname.endsWith('/developer.html');
-const activeRole=driverPage?'driver':mechanicPage?'mechanic':developerPage?'developer':'fleet';
-const roleSelect=$('role');
-roleSelect.value=activeRole;
-window.addEventListener('pageshow',()=>{roleSelect.value=activeRole});
-roleSelect.onchange=()=>{
-  const next=roleSelect.value;
-  const target=new URL(next==='fleet'?'index.html':next+'.html',location.href);
-  const id=route().id;
-  if(preview)target.searchParams.set('preview','1');
-  target.searchParams.set('machine',id);
-  target.hash=next==='fleet'?'fleet':next+'/'+id+(next==='mechanic'?'/overview':'');
-  location.assign(target);
+'use strict';
+const $=id=>document.getElementById(id), keys=['pump','filter','oil'], names=['Pump','Filter','Oil'];
+const state={inspection:['Inspect','#aa3324','#ffede9'],warning:['Plan service','#995301','#fff2d9'],uncertain:['Watch','#395c99','#edf2ff'],normal:['Normal','#00735f','#e4f6ef'],offline:['Waiting','#626f79','#edf2f2']};
+const ids=['sim-01','sim-02','sim-03','mvp-01'], query=new URLSearchParams(location.search);
+let demo=location.protocol==='file:'||query.get('preview')==='1', paused=false, alerts=false, selected=0, pick='', count=6, step=8, cloud=[], busy=false, last='', reviews=[], ack={}, expanded=new Set();
+const local=location.protocol==='file:';
+const role=$('role'),site=$('site'),source=$('source'),path=location.pathname.split('/').pop();
+role.value=({'driver.html':'driver','mechanic.html':'mechanic','developer.html':'developer'})[path]||'owner';
+const route=location.hash.slice(1).split('/');
+selected=Math.max(0,ids.indexOf(route[1]||query.get('machine')));
+if(keys.includes(route[2]))pick=route[2];
+if(local)source.hidden=true;
+let group='all', autoSelect=!route[1]&&!query.has('machine');
+const inGroup=(m,g)=>g==='all'||(g==='plan'?['warning','uncertain'].includes(m.status):m.status===g);
+const urgency=m=>Object.keys(state).indexOf(m.status);
+
+try{
+ let saved=JSON.parse(localStorage.getItem('hicore-fleet-v12')||'{}');
+ 
+ if(Array.isArray(saved.reviews))reviews=saved.reviews;
+ ack=saved.ack||{};
+}catch{}
+function save(){try{localStorage.setItem('hicore-fleet-v12',JSON.stringify({count,reviews,ack}))}catch{}}
+const esc=x=>String(x??'').replace(/[&<>"']/g,a=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[a]));
+const num=(x,n=0)=>Number.isFinite(x)?x.toFixed(n):'—';
+const style=s=>'style="--tone:'+state[s][1]+';--tint:'+state[s][2]+'"';
+const tag=s=>'<span class="badge" '+style(s)+'>'+state[s][0]+'</span>';
+const title=i=>'Machine '+(i+1), area=i=>[0,2,4].includes(i)?'Palakkad':'Kochi';
+const empty=()=>({status:'offline',score:null,h:null});
+const current=i=>demo?replay[i][step]:cloud[i]||empty();
+function normalize(m){
+ if(m?.status==='COLLECTING')return {...empty(),message:'Collecting readings · '+num(m.sample_count)+' / 21'};
+ if(m?.status!=='SUCCESS'||!m.components||!Number.isFinite(m.health_index))return empty();
+ let a={h:m.operating_hours,score:m.health_index,status:m.overall,sensor:m.latest,raw:m};
+ for(const k of keys){
+  let t=m.components[k];
+  if(!t||!Object.hasOwn(state,t.status)||!Number.isFinite(t.health_index))return empty();
+  a[k]={drivers:(t.model_drivers||[]).slice(0,2).map(d=>d.label),score:t.health_index,status:t.status,hours:t.estimated_hours_remaining,range:t.estimated_range_h,risk:t.risk_by_horizon,limit:t.reference_limit_reached};
+ }
+ if(!Object.hasOwn(state,a.status)||!a.sensor)return empty();
+ return a;
+}
+async function refresh(){
+ if(demo||busy)return;
+ busy=true;
+ try{cloud=await Promise.all(ids.map(async id=>{
+  try{
+   const r=await fetch('/api/data?kind=forecast&machine='+id,{cache:'no-store',signal:AbortSignal.timeout(15000)});
+   if(!r.ok)return {...empty(),message:'Connection unavailable. Try Refresh.'};
+   const m=await r.json();
+   if(m.machine_id!==id||m.simulation_only!==true)return empty();
+   return normalize(m);
+  }catch{return {...empty(),message:'Connection unavailable. Try Refresh.'}}
+ }));last=new Date().toLocaleTimeString()}finally{busy=false;render()}
+}
+const priority=m=>keys.slice().sort((a,b)=>Object.keys(state).indexOf(m[a].status)-Object.keys(state).indexOf(m[b].status)||m[a].score-m[b].score)[0];
+
+function pending(i,m){return flagged(m).some(k=>!ack[keyFor(i,m,k)])}
+function chart(rows){
+ if(rows.length<2)return '';
+ const y=v=>112-v*.99, x=i=>38+510*(rows[i].h-rows[0].h)/Math.max(.01,rows.at(-1).h-rows[0].h);
+ const pts=rows.map((r,i)=>x(i).toFixed(1)+','+y(r.score).toFixed(1)).join(' ');
+ const change=rows.at(-1).score-rows[0].score;
+ return '<div class="chart"><div class="row"><h3>Health trend</h3><small>'+(change>0?'+':'')+num(change,1)+' points in '+num(rows.at(-1).h-rows[0].h,1)+' h</small></div><svg viewBox="0 0 564 143" role="img" aria-label="Health score by operating hour"><defs><linearGradient id="fade" x2="0" y2="1"><stop stop-color="#159a86" stop-opacity=".22"/><stop offset="1" stop-color="#159a86" stop-opacity=".01"/></linearGradient></defs>'+
+ [100,50,0].map(v=>'<path d="M38 '+y(v)+'H548" stroke="#dfe8e9" stroke-dasharray="4 4"/><text x="1" y="'+(y(v)+4)+'" fill="#58747c" font-size="13">'+v+'</text>').join('')+
+ '<polygon points="38,112 '+pts+' 548,112" fill="url(#fade)"/><polyline points="'+pts+'" stroke="#008374" fill="none" stroke-linejoin="round" stroke-width="3"/><circle cx="548" cy="'+y(rows.at(-1).score)+'" r="5" fill="#008374"/><g fill="#58747c" font-size="13"><text x="38" y="137">'+num(rows[0].h,1)+' h</text><text x="548" y="137" text-anchor="end">'+num(rows.at(-1).h,1)+' h</text></g></svg></div>';
+}
+function readings(s){
+ return [['Case drain',s.pump_case_drain_flow_lpm,'L/min'],['Delivery',s.oil_flow_lpm,'L/min'],['Vibration',s.pump_vibration_rms_mm_s,'mm/s'],['Pressure drop',s.filter_inlet_pressure_bar_g-s.filter_outlet_pressure_bar_g,'bar'],['Inlet',s.filter_inlet_pressure_bar_g,'bar'],['Outlet',s.filter_outlet_pressure_bar_g,'bar'],['Particles ≥4 μm',s.dust_contamination_particles_ge_4um_per_ml,'/mL'],['Oil temperature',s.oil_temperature_c,'°C'],['Oil level',s.oil_level_pct,'%'],['Pump inlet',s.pump_inlet_pressure_bar_g,'bar'],['Pump outlet',s.pump_outlet_pressure_bar_g,'bar']];
+}
+function detail(id,label,body){return '<details id="'+id+'" '+(expanded.has(id)?'open':'')+'><summary>'+label+'</summary>'+body+'</details>'}
+const faults={pump:'Pump wear',filter:'Filter restriction',oil:'Oil contamination or overheating'};
+const effects={
+ pump:'Internal leakage could reduce pump output and slow boom or bucket movement.',
+ filter:'A more restricted filter could raise pressure drop and trigger bypass if fitted.',
+ oil:'Excess particles or heat could accelerate wear in the pump and valves.'
 };
-function diagnostics(r){
-  setTitle('Machine diagnostics','Read-only forecast responses for all four machines.','Developer workspace');
-  const m=current(r.id);
-  root.innerHTML='<div class="tabs">'+ids.map(id=>
-    `<a class="${r.id===id?'active':''}" href="#developer/${id}">${machineNames[id]}</a>`
-  ).join('')+`</div><section class="panel">
-    <h2>${machineNames[r.id]} · ${r.id}</h2>
-    <p>Source · <code>${preview?'preview.json':'/api/data?kind=forecast&amp;machine='+r.id}</code></p>
-    <p>Response status · <strong>${esc(m.status)}</strong></p>
-    ${data[r.id] && m.status!=='UNAVAILABLE'?'<pre>'+esc(JSON.stringify(m,null,2))+'</pre>':'<p>No forecast response available.</p>'}
-  </section>`;
+function nextFault(k,c){
+ if(c.status==='normal')return 'Low '+k+' service risk over the next 100 h';
+ if(c.status==='uncertain')return 'Watch for '+faults[k].toLowerCase();
+ if(c.status==='inspection'&&c.limit)return faults[k]+' may already require service';
+ return {pump:'Pump wear may reduce hydraulic flow',filter:'The filter may become too restricted',oil:'Oil may become too dirty or too hot'}[k];
 }
-function route(){let [r,id,tab]=location.hash.slice(1).split('/');id=midValid(id||new URLSearchParams(location.search).get('machine'));if(developerPage)return {r:'developer',id};if(driverPage)return {r:'driver',id,tab:'overview'};if(mechanicPage)return {r:'mechanic',id,tab:comps.includes(tab)||['sensors','context','overview'].includes(tab)?tab:'overview'};return {r:['fleet','machine','alerts','sites'].includes(r)?r:'fleet',id:midValid(id),tab:comps.includes(tab)||['sensors','context','overview'].includes(tab)?tab:'overview'}}
-function setTitle(title,sub='',eyebrow=''){ $('title').textContent=title;$('subtitle').textContent=sub;$('eyebrow').textContent=eyebrow}
-function navigation(r){document.title='HICORE | '+roleSelect.selectedOptions[0].text;
-if(developerPage){
-  $('brand').href='#developer/'+r.id;
-  $('nav').innerHTML='<a class="active" href="#developer/'+r.id+'">Diagnostics</a>';
-  return;
+function panel(i,m){
+ let header='<div class="row"><div><h2>'+title(i)+'</h2><small>'+area(i)+' · '+num(m.h,1)+' h</small></div>'+tag(m.status)+'</div>';
+ if(m.status==='offline')return header+'<p class="empty">'+esc(m.message||'Waiting for readings…')+'</p>';
+ const k=(role.value==='driver'?'':pick)||priority(m),j=keys.indexOf(k),c=m[k], sensor=readings(m.sensor),values=sensor.slice(j*3,j*3+3);
+ const problem=nextFault(k,c);
+ const effect=c.status==='normal'?'':effects[k];
+ const others=keys.filter(x=>x!==k&&['inspection','warning'].includes(m[x].status))
+ .sort((a,b)=>urgency(m[a])-urgency(m[b])||m[a].hours-m[b].hours)
+ .map(x=>faults[x]+' · '+(m[x].status==='inspection'?'inspect now':Number.isFinite(m[x].hours)&&m[x].hours>0?'check in ≈ '+num(m[x].hours)+' h':'plan a check'));
+ const action=c.status==='normal'?'Continue scheduled checks.':['Compare drain and delivery at equal load.','Verify filter pressure drop and indicator.','Check cooling and sample the oil.'][j];
+ const due=c.status==='warning'&&Number.isFinite(c.hours)&&c.hours>0&&!c.limit;
+ let when=due?(c.hours<1?'<1 h':'≈ '+num(c.hours)+' h'):c.status==='inspection'?'Inspect now':c.status==='normal'?'Routine checks':'Monitor trend';
+ let interval=due&&Array.isArray(c.range)?'Range '+Math.floor(c.range[0])+'–'+Math.ceil(c.range[1])+' h · Meter ≈ '+num(m.h+c.hours)+' h':'';
+ let tabs='<div class="tabs">'+keys.map((a,b)=>'<button data-pick="'+a+'" class="'+(a===k?'active':'')+'" '+style(m[a].status)+'>'+names[b]+'<strong>'+num(m[a].score)+'</strong><div class="track"><div style="width:'+num(m[a].score)+'%"></div></div><span class="dot">'+state[m[a].status][0]+'</span></button>').join('')+'</div>';
+ const driver=role.value==='driver';
+ if(!demo&&m.raw?.generated_at){
+  const stamp=new Date(m.raw.generated_at);
+  if(Number.isFinite(stamp.getTime()))header+='<small>Forecast updated '+stamp.toLocaleTimeString()+'</small>';
+ }
+ let outlook='<div class="outlook"><div class="row"><div class="prediction"><small>'+(c.limit?'Current risk':'What could go wrong')+'</small><h3>'+problem+'</h3></div><div class="right"><small>'+(due?(j===2?'Oil check in':'Service in'):'Next step')+'</small><b>'+when+'</b><small>'+interval+'</small></div></div>'+(effect?'<p class="effect"><strong>Possible impact</strong> · '+effect+'</p>':'')+'<div class="action"><strong>Action</strong> · '+(driver?(m.status==='normal'?'Complete your pre-start checks.':'Notify your supervisor. Follow site procedures.'):action)+'</div>'+(others.length?'<div class="also"><small>Other risks</small>'+others.join('<br>')+'</div>':'')+'</div>';
+ const voiceRows=timeline(i,m),first=voiceRows[0];
+ const voice=first&&m.h>first.h&&Number.isFinite(first[k]?.score)?'<small class="voice">My '+k+' health '+(first[k].score>c.score?'fell from ':first[k].score<c.score?'rose from ':'held at ')+num(first[k].score,1)+(first[k].score!==c.score?' to '+num(c.score,1):'')+' over '+num(m.h-first.h,1)+' operating hours.</small>':'';
+ outlook=outlook.replace('<div class="action">',voice+'<div class="action">');
+ const links='<div class="controls">'+openButton(i,k,'intelligence','Why')+openButton(i,k,'history','History')+openButton(i,k,'predictions','Predictions')+'</div>';
+ if(driver)return header+outlook+links;
+ let rows=demo?replay[i].slice(0,step+1).map(a=>({h:a.h,score:a[k].score})):(m.raw.forecast_history||[]).map(a=>({h:a.operating_hours,score:a[k+'_health']})).filter(a=>Number.isFinite(a.h)&&Number.isFinite(a.score));
+ const previous=demo?replay[i][step-1]?.sensor:m.raw?.history?.at(-6);
+ const past=previous?readings(previous):[];
+ const elapsed=demo?m.h-replay[i][step-1]?.h:m.h-previous?.operating_hours;
+ let info='<div class="readings">'+values.map(([n,v,u],index)=>{
+  const delta=v-past[j*3+index]?.[1],dp=u==='/mL'?0:2;
+  return '<div><small>'+n+'</small><b>'+num(v,dp)+' '+u+'</b>'+(Number.isFinite(delta)&&elapsed>0?'<small class="delta">'+(delta>0?'+':'')+num(delta,dp)+' in '+num(elapsed,2)+' h</small>':'')+'</div>'
+ }).join('')+'</div>';
+ const why=['Higher case drain with lower delivery at comparable load can indicate leakage.','The model adjusts the pressure drop for flow and temperature.','Particle count, heat and level indicate cleanliness and thermal risk. Chemical oil life requires testing.'][j];
+ const factors=c.status!=='normal'&&c.drivers?.length?'<p><b>Top risk factors</b> · '+c.drivers.map(esc).join(' · ')+'</p>':'';
+ let learn=detail('basis','Why this forecast?', factors+'<p>'+why+'</p><p>Machine health uses the lowest component score. Each score estimates remaining condition from 21 readings. It is not a failure probability.</p><p>Estimated risk of reaching the service limit</p><div class="row">'+[10,25,50,100].map(n=>'<div><small>'+n+' h</small>'+num(c.risk?.[n]*100)+'%</div>').join('')+'</div><p>Estimates can change with use. Follow inspection alerts first.</p>');
+ let list=detail('sensors','Sensor readings',sensor.map(([n,v,u])=>'<div class="row"><span>'+n+'</span><b>'+num(v,2)+' '+u+'</b></div>').join(''));
+ let notes=detail('notes','Inspection history · '+reviews.filter(r=>r.machine===i&&r.demo===demo&&(r.run||'')===(m.raw?.run_id||'')).length,'<div class="feedback"><button data-verdict="Confirmed">Fault confirmed</button><button data-verdict="Clear">No fault found</button><button id="export">Export history</button></div>'+reviews.filter(r=>r.machine===i&&r.demo===demo&&(r.run||'')===(m.raw?.run_id||'')).slice(-6).reverse().map(r=>'<p>'+esc(r.component)+' · '+esc(r.result)+' · '+num(r.meter,1)+' h</p>').join(''));
+ const prior=reviews.filter(r=>r.demo===demo&&r.component===k&&r.forecast?.status===c.status&&Math.abs(r.forecast.score-c.score)<=10);
+ if(prior.length){
+  const confirmed=prior.filter(r=>r.result==='Confirmed').length;
+  learn+=detail('similar','Similar inspections · '+prior.length,'<p>'+confirmed+' confirmed, '+(prior.length-confirmed)+' clear. '+(prior.length>=5?'Smoothed confirmation rate '+num(100*(confirmed+1)/(prior.length+2))+'%. ':'')+'Same component and alert level, within 10 health points. Local feedback only.</p>');
+ }
+ let banner=m.raw?.regional_context?.find(r=>r.component===k);
+ if(banner&&role.value==='developer')learn+=detail('peer','Similar site history','<p>'+esc(banner.message)+'</p>');
+ let dev=role.value==='developer'?detail('json','Forecast data','<pre>'+esc(JSON.stringify(m.raw||m,null,2))+'</pre>'):'';
+ let ackButton=c.status==='normal'?'':'<button id="ack">'+(!ack[keyFor(i,m,k)]?'Acknowledge '+names[j]+' alert':'Restore '+names[j]+' alert')+'</button>';
+ const trend=chart(rows).replace('Health trend',names[j]+' health');
+ return header+outlook+tabs+links+(role.value==='owner'?learn+detail('trend',names[j]+' readings & trend',info+trend):info+trend+learn+list)+notes+dev+ackButton;
 }
-$('brand').href=driverPage?link(`driver/${r.id}`):mechanicPage?link(`mechanic/${r.id}`):'#fleet';$('nav').innerHTML=driverPage?`<a class="active" href="${link('driver/'+r.id)}">My machine</a>`:mechanicPage?`<a class="active" href="${link('mechanic/'+r.id)}">Machine inspection</a>`:`<a class="${['fleet','machine'].includes(r.r)?'active':''}" href="#fleet">Fleet</a><a class="${r.r==='sites'?'active':''}" href="#sites">Sites</a><a class="${r.r==='alerts'?'active':''}" href="#alerts">Alerts <span class="alertcount">${visibleAlerts().length}</span></a>`}
-function fleet(){setTitle('Your fleet','See which machines need attention first.','Fleet overview');let all=ids.map(current).sort((a,b)=>rank[status(a.overall)]-rank[status(b.overall)]||(score(a.health_index)??101)-(score(b.health_index)??101));let categories=[['all','All machines'],['inspection','Inspect soon'],['warning','Plan / monitor'],['normal','No active warning']];const match=(m,f)=>f==='all'||(f==='warning'?['warning','uncertain'].includes(m.overall):status(m.overall)===f);let filtered=all.filter(m=>match(m,filter)&&(`${machineNames[m.machine_id]} ${m.site?.area||sites[m.machine_id]}`).toLowerCase().includes(search.toLowerCase()));let maxPage=Math.max(0,Math.ceil(filtered.length/20)-1);page=Math.min(page,maxPage);root.innerHTML=`<div class="summary">${categories.map(([f,n])=>`<button data-filter="${f}" class="${filter===f?'active':''}">${esc(n)}<strong>${all.filter(m=>match(m,f)).length}</strong><span>View machines ›</span></button>`).join('')}</div><section class="panel"><div class="row"><h2>Machines</h2><span class="caption">Most urgent first · ${all.filter(m=>status(m.overall)==='offline').length} waiting for data</span></div><div class="filters"><input id="search" aria-label="Search machines" placeholder="Search machine or site" value="${esc(search)}"><select id="filter" aria-label="Filter by condition">${[...categories,['offline','Waiting for data']].map(([f,n])=>`<option value="${f}" ${f===filter?'selected':''}>${esc(n)}</option>`).join('')}</select></div><div class="list">${filtered.slice(page*20,page*20+20).map(m=>`<a class="machine" href="#machine/${m.machine_id}/overview"><div><h3>${machineNames[m.machine_id]}</h3><span class="caption">${area(m)} · ${num(m.operating_hours)} h worked</span></div><div class="outlook">${chip(m.overall)}<p>${esc(headline(m))}</p></div><div class="score"><span class="caption">Health</span><div class="big">${isValid(m)?num(score(m.health_index),0):'—'}<small>/100</small></div>${healthBar(isValid(m)?m.health_index:null,m.overall)}</div><div class="arrow">›</div></a>`).join('')||'<p class="empty">No machines match this selection.</p>'}</div><div class="row" style="margin-top:14px"><span class="caption">${filtered.length} machines</span><div><button class="button small" data-page="-1" ${page===0?'disabled':''}>Previous</button> <button class="button small" data-page="1" ${page>=maxPage?'disabled':''}>Next</button></div></div></section>`;}
-function componentCards(m,r){return `<div class="componentgrid">${comps.map(k=>{let c=m.components[k];return `<a class="component" href="#${r.r}/${r.id}/${k}"><h3>${names[k]}</h3>${chip(c.status)}<div class="big" style="margin-top:10px">${num(score(c.health_index),0)}<small>/100</small></div>${healthBar(c.health_index,c.status)}<p>${esc(life(c,k))}</p><span class="actionlink">View evidence ›</span></a>`}).join('')}</div>`}
-function context(m){let entries=m.regional_context||[];return `<section class="panel"><h2>What nearby machines have taught us</h2><p class="muted">${area(m)} · Assigned demonstration site</p>${entries.length?entries.map(x=>`<div class="callout warning"><h3>${esc(names[x.component]||'Hydraulic system')}</h3><p>${esc(machineNames[x.peer_machine]||'An earlier simulated machine')} at this site showed a similar pattern. This machine’s own sensor history also supports closer monitoring.</p><p class="caption">${x.evidence_type?.includes('seeded')?'Source: generated historical example.':'Source: earlier simulated condition assessment.'} This does not change the estimated remaining life.</p></div>`).join(''):'<p>No corroborating same-site pattern is available for this assessment.</p>'}</section>`}
-function quickEvidence(m,k){return reasons[k].slice(0,3).map(([f])=>{let t=trend(m,f),v=t?.v??fieldValue(m.latest,f);return `<div class="reason"><div class="row"><strong>${esc(fields[f][0])}</strong><strong>${num(v,1)} ${esc(fields[f][1])}</strong></div><span class="caption">${t?esc(t.word)+' over recent operating history':'Trend unavailable'}</span></div>`}).join('')}
-function overview(m,r){let k=topComponent(m),c=m.components[k];return `<section class="panel hero"><div>${chip(m.overall)}<h2 style="margin-top:10px">${esc(headline(m))}</h2><p><strong>What to do next</strong><br>${esc(action(k,c))}</p></div>${ring(m.health_index,m.overall)}</section><section class="panel"><h2>${m.overall==='normal'?'What we are monitoring':'Why this needs attention'}</h2><p class="muted">${esc(names[k])} · Recent sensor evidence</p>${quickEvidence(m,k)}<a class="actionlink" href="#${r.r}/${r.id}/${k}">See what each parameter means ›</a></section>${componentCards(m,r)}${context(m)}<section class="panel"><h2>Maintenance planning</h2><p>Plan work around the forecast; confirm component condition before replacement. The health index covers only the three monitored hydraulic conditions.</p>${!mechanicPage?`<a class="button" href="${link('mechanic/'+r.id+'/overview','mechanic.html')}">Open mechanic view ›</a> <a class="button" href="${link('driver/'+r.id,'driver.html')}">Open driver view ›</a>`:''}</section>`}
-function component(m,k){let c=m.components[k],h=m.forecast_history||[],key=k+'_health';return `<section class="panel"><div class="row"><h2>${names[k]}</h2>${chip(c.status)}</div><div class="hero"><div><div class="eyebrow">Maintenance outlook</div><h2 style="margin-top:8px">${esc(life(c,k))}</h2><p>${esc(prediction(k,c))}</p></div>${ring(c.health_index,c.status)}</div><div class="callout ${status(c.status)}"><h3>Suggested action</h3><p>${esc(action(k,c))}</p></div>${k==='oil'?'<p class="caption">This evaluates cleanliness and temperature, not the chemical life of the oil.</p>':''}<details><summary>How far ahead are we looking?</summary><p class="caption">These are simulation risk scores, not verified failure probabilities.</p>${[10,25,50,100].map(n=>`<div class="row"><span>Next ${n} operating hours</span><strong>${finite(c.risk_by_horizon?.[n])?num(c.risk_by_horizon[n]*100,1)+'%':'—'}</strong></div>`).join('')}</details></section>${evidence(m,k)}<h2>How the condition has changed</h2>${graph(h,key,'This index summarizes estimated condition, not hours remaining.') }<div class="grid">${reasons[k].slice(0,3).map(([f,why])=>graph(history(m),f,why)).join('')}</div>`}
-function machine(r){let m=current(r.id);setTitle(machineNames[r.id],`${m.site?.area||sites[r.id]} · ${num(m.operating_hours)} operating hours completed`,mechanicPage?'Inspection workspace':'Machine overview');let back=mechanicPage?'':`<a class="back" href="#fleet">‹ All machines</a>`;let tabs=['overview','pump','filter','oil','sensors','context'];root.innerHTML=back+`<div class="tabs">${tabs.map(t=>`<a class="${r.tab===t?'active':''}" href="#${r.r}/${r.id}/${t}">${({overview:'Overview',pump:'Pump',filter:'Filter',oil:'Oil',sensors:'Sensor readings',context:'Site context'})[t]}</a>`).join('')}</div>`+(!isValid(m)?`<section class="panel"><h2>Waiting for machine readings</h2><p>There is no current assessment. Check that telemetry is running; do not rely on an earlier forecast.</p></section>`:r.tab==='overview'?overview(m,r):r.tab==='context'?context(m):r.tab==='sensors'?`<section class="panel"><h2>Latest sensor readings</h2><table class="table"><thead><tr><th>Parameter</th><th>Reading</th></tr></thead><tbody>${Object.keys(fields).slice(0,10).map(k=>`<tr><td>${esc(fields[k][0])}</td><td>${num(fieldValue(m.latest,k),2)} ${esc(fields[k][1])}</td></tr>`).join('')}</tbody></table></section><div class="grid">${Object.keys(fields).slice(0,10).map(k=>graph(history(m),k,'Observed sensor trend.')).join('')}</div>`:component(m,r.tab));}
-function driver(r){let m=current(r.id);setTitle(machineNames[r.id],`${m.site?.area||sites[r.id]}`,'Driver workspace');let k=topComponent(m),c=m.components?.[k];let text=!isValid(m)?'Machine assessment is unavailable. Inform your supervisor.':m.overall==='inspection'?'Tell your supervisor and arrange a prompt inspection. Follow site procedures and stop safely if an equipment warning or abnormal operation requires it.':m.overall==='warning'||m.overall==='uncertain'?'Inform your supervisor. Watch for abnormal operation and follow the maintenance plan.':'Follow your normal pre-start checks and scheduled maintenance. This is not a safety clearance.';root.innerHTML=`<div class="driver"><section class="panel">${chip(m.overall)}<h2 style="margin-top:14px">${isValid(m)?esc(headline(m)):'No current assessment'}</h2><div class="callout ${status(m.overall)}"><h3>What to do</h3><p>${esc(text)}</p></div>${isValid(m)&&c?`<p class="caption">${esc(names[k])} · ${esc(life(c,k))}</p>`:''}</section><section class="panel"><h2>My machine alerts</h2>${activeAlerts().filter(a=>a.id===r.id).map(a=>`<div class="alertrow"><strong>${names[a.k]}</strong> ${chip(a.s)}<p>${esc(prediction(a.k,a.c))}</p><button class="button small" data-ack="${esc(a.key)}" ${ack.has(a.key)?'disabled':''}>${ack.has(a.key)?'Acknowledged':'Acknowledge'}</button></div>`).join('')||'<p>No current maintenance alerts.</p>'}<button id="sound" class="button">Enable alert sound</button></section></div>`}
-function alerts(){setTitle('Notifications','Prioritize maintenance alerts; acknowledgement does not clear the machine condition.','Fleet');let a=activeAlerts().filter(x=>(alertFilter==='all'||x.s===alertFilter)&&(showAck?ack.has(x.key):!ack.has(x.key)));root.innerHTML=`<section class="panel"><div class="filters"><select id="alertfilter" aria-label="Alert severity">${[['all','All priorities'],['inspection','Inspect soon'],['warning','Plan maintenance'],['uncertain','Monitor closely']].map(([v,n])=>`<option value="${v}" ${alertFilter===v?'selected':''}>${n}</option>`).join('')}</select><button class="button" id="toggleack">${showAck?'Show active':'Show acknowledged'}</button><button class="button" id="bulk" ${a.length?'':'disabled'}>${showAck?'Restore selected priority':'Acknowledge selected priority'}</button></div><div class="row"><button class="button small" id="sound">${audio?.state==='running'?'Sound enabled':'Enable alert sound'}</button><button class="button small" id="notify">${notify?'Browser alerts enabled':'Enable browser alerts'}</button></div>${a.map(x=>`<div class="alertrow"><div class="row"><strong>${machineNames[x.id]} · ${names[x.k]}</strong>${chip(x.s)}</div><p>${esc(prediction(x.k,x.c))}</p><div class="row"><a class="actionlink" href="#machine/${x.id}/${x.k}">View evidence ›</a><button class="button small" data-${showAck?'restore':'ack'}="${esc(x.key)}">${showAck?'Restore':'Acknowledge'}</button></div></div>`).join('')||'<p class="empty">No alerts in this selection.</p>'}</section>`;root.querySelector('#bulk').onclick=()=>{for(let x of a)showAck?ack.delete(x.key):ack.add(x.key);saveAck();render()}}
-function sitesView(){setTitle('Working sites','Compare machine conditions and shared degradation patterns.','Fleet');root.innerHTML=['Palakkad','Kochi'].map(s=>`<section class="panel"><h2>${s}</h2><p class="caption">Assigned demonstration location</p>${ids.filter(id=>sites[id]===s).map(id=>{let m=current(id);return `<div class="alertrow"><div class="row"><a class="actionlink" href="#machine/${id}/overview">${machineNames[id]} ›</a>${chip(m.overall)}</div><p>${esc(headline(m))}</p></div>`}).join('')}</section>`).join('')}
-function render(){let r=route();navigation(r);$('connection').textContent=preview?'Sample demonstration · Not live':busy&&!connected?'Connecting to machine readings…':connected?'Machine assessments refreshed automatically.':'Unable to refresh machine readings. Try again.';if(developerPage)diagnostics(r);else if(r.r==='driver')driver(r);else if(r.r==='mechanic'||r.r==='machine')machine(r);else if(r.r==='alerts')alerts();else if(r.r==='sites')sitesView();else fleet()}
-async function refresh(){if(busy)return;busy=true;try{if(preview){let r=await fetch('preview.json',{cache:'no-store'});if(!r.ok)throw Error();data=await r.json();connected=true}else{let selected=driverPage||mechanicPage?[route().id]:ids;let results=await Promise.allSettled(selected.map(async id=>{let r=await fetch('/api/data?kind=forecast&machine='+encodeURIComponent(id),{cache:'no-store',signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error();let m=await r.json();if(m.machine_id!==id)throw Error();return m}));connected=results.some(x=>x.status==='fulfilled');for(let i=0;i<selected.length;i++)data[selected[i]]=results[i].status==='fulfilled'?results[i].value:{machine_id:selected[i],status:'UNAVAILABLE',overall:'offline',site:{area:sites[selected[i]]}}}notifyNew()}catch{connected=false;data={}}finally{busy=false;render()}}
-root.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.filter){filter=b.dataset.filter;page=0;render()}if(b.dataset.page){page+=Number(b.dataset.page);render()}if(b.dataset.ack){ack.add(b.dataset.ack);saveAck();render()}if(b.dataset.restore){ack.delete(b.dataset.restore);saveAck();render()}if(b.id==='toggleack'){showAck=!showAck;render()}if(b.id==='sound'){try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();await audio.resume();beep();toast('Alert sound enabled')}catch{toast('Sound is unavailable in this browser')}render()}if(b.id==='notify'){if(!window.Notification){toast('Browser notifications are unavailable');return}try{notify=(await Notification.requestPermission())==='granted';toast(notify?'Browser notifications enabled':'Notification permission not granted')}catch{toast('Notifications unavailable')}render()}});
-root.addEventListener('change',e=>{if(e.target.id==='filter'){filter=e.target.value;page=0;render()}if(e.target.id==='alertfilter'){alertFilter=e.target.value;render()}});root.addEventListener('input',e=>{if(e.target.id==='search'){search=e.target.value;page=0;let pos=e.target.selectionStart;render();let f=$('search');f.focus();f.setSelectionRange(pos,pos)}});
-window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0);if(driverPage||mechanicPage)refresh()});$('refresh').onclick=refresh;render();refresh();setInterval(()=>{if(!document.hidden)refresh()},15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
-})();
+const pages={fleet:'Fleet',sites:'Sites',alerts:'Alert Manager',predictions:'Predictions',history:'History',intelligence:'Intelligence',sensors:'Sensors'};
+let view=Object.hasOwn(pages,route[0])?route[0]:route[2]==='context'?'intelligence':route[2]==='sensors'?'sensors':'fleet';
+let severity='all', acknowledged=false, sound,notify=false,priorAlerts, archive=[],eventsLog=[],signal=0;
+try{const d=JSON.parse(localStorage.getItem('hicore-history')||'{}');archive=d.archive||[];eventsLog=d.eventsLog||[]}catch{}
+function persist(){try{localStorage.setItem('hicore-history',JSON.stringify({archive,eventsLog}))}catch{}}
+const valid=m=>m&&m.status!=='offline';
+const keyFor=(i,m,k)=>[demo?'demo':'cloud',i,m.raw?.run_id||'',k,m[k].status].join('-');
+const flagged=m=>valid(m)?keys.filter(k=>m[k].status!=='normal').sort((a,b)=>urgency(m[a])-urgency(m[b])):[];
+function queue(){
+ return Array.from({length:demo?6:4},(_,i)=>i).flatMap(i=>{
+  const m=current(i);return flagged(m).map(k=>({i,m,k,c:m[k],key:keyFor(i,m,k)}))
+ }).sort((a,b)=>urgency(a.c)-urgency(b.c)||a.c.score-b.c.score);
+}
+function recordEvent(x,action){
+ eventsLog.unshift({demo,i:x.i,k:x.k,h:x.m.h,action,time:new Date().toISOString()});eventsLog.length=Math.min(500,eventsLog.length)
+}
+function track(q){
+ if(!demo)cloud.forEach((m,i)=>{
+  if(!valid(m)||!m.raw?.generated_at||archive.some(r=>r.i===i&&r.date===m.raw.generated_at))return;
+  archive.unshift({i,date:m.raw.generated_at,run:m.raw.run_id,h:m.h,score:m.score,...Object.fromEntries(keys.map(k=>[k,{score:m[k].score,status:m[k].status,hours:m[k].hours}]))});archive.length=Math.min(480,archive.length);persist()
+ });
+ const now=new Set(q.map(x=>x.key));
+ if(priorAlerts){
+  for(const x of priorAlerts.values())if(valid(current(x.i))&&!now.has(x.key)){delete ack[x.key];save()}
+  for(const x of q)if(!priorAlerts.has(x.key)&&!ack[x.key]){
+   recordEvent(x,state[x.c.status][0]);persist();
+   if(x.c.status==='uncertain')continue;
+   try{
+    if(sound?.state==='running'){const o=sound.createOscillator(),g=sound.createGain();g.gain.value=.05;o.connect(g);g.connect(sound.destination);o.start();o.stop(sound.currentTime+.18)}
+    if(notify&&Notification.permission==='granted')new Notification(title(x.i)+' · '+state[x.c.status][0],{body:nextFault(x.k,x.c)})
+   }catch{}
+  }
+ }
+ priorAlerts=new Map(q.map(x=>[x.key,x]));
+}
+const openButton=(i,k='',page='fleet',label='Open machine')=>'<button data-open="'+i+'" data-part="'+k+'" data-page="'+page+'">'+label+' →</button>';
+const timing=c=>c.status==='inspection'?'Inspect now':c.status==='warning'&&c.hours>0?'Check in ≈ '+num(c.hours)+' h':c.status==='normal'?'Routine checks':'Timing uncertain';
+const sub=(label,body)=>'<section class="block"><h3>'+label+'</h3>'+body+'</section>';
+function alertPage(q){
+ const rows=q.filter(x=>!!ack[x.key]===acknowledged&&(severity==='all'||severity===x.c.status));
+ return '<div class="controls"><select id="severity" aria-label="Alert priority">'+['all','inspection','warning','uncertain'].map(s=>'<option value="'+s+'" '+(s===severity?'selected':'')+'>'+(s==='all'?'All priorities':state[s][0])+'</option>').join('')+'</select><button id="toggleAck">'+(acknowledged?'View active':'View acknowledged')+'</button><button id="bulk" '+(!rows.length?'disabled':'')+'>'+(acknowledged?'Restore':'Acknowledge')+' shown ('+rows.length+')</button></div>'+
+ '<div class="controls"><button id="sound">Sound · '+(sound?.state==='running'?'On':'Off')+'</button><button id="notify">Browser alerts · '+(notify?'On':'Off')+'</button><small id="notice" role="status"></small></div>'+
+ (rows.map(x=>'<section class="block row"><div>'+tag(x.c.status)+'<h3>'+title(x.i)+' · '+names[keys.indexOf(x.k)]+'</h3><p>'+nextFault(x.k,x.c)+'</p><small>'+area(x.i)+' · '+timing(x.c)+'</small></div><div class="controls">'+openButton(x.i,x.k,'intelligence','Evidence')+'<button data-handle="'+q.indexOf(x)+'">'+(acknowledged?'Restore':'Acknowledge')+'</button></div></section>').join('')||'<p class="empty">No matching alerts.</p>');
+}
+function sitesPage(all){
+ return '<div class="regions">'+['Palakkad','Kochi'].map(place=>{
+  const members=all.map((m,i)=>i).filter(i=>area(i)===place), online=members.filter(i=>valid(all[i]));
+  const shared=keys.map(k=>[k,online.filter(i=>flagged(all[i]).includes(k))]).filter(([,v])=>v.length>1);
+  return '<div><h2>'+place+'</h2><small>'+online.length+' of '+members.length+' reporting</small>'+sub('Shared patterns',shared.map(([k,v])=>'<p>'+faults[k]+' risk · '+v.map(title).join(', ')+'</p>').join('')||'<p>No shared alerts detected.</p>')+members.map(i=>'<div class="block row">'+openButton(i,'','intelligence',title(i)) +tag(all[i].status)+'</div>').join('')+'</div>'
+ }).join('')+'</div><small>Shared alerts alone cannot establish a site cause.</small>'
+}
+function timeline(i,m){
+ if(demo)return replay[i].slice(0,step+1);
+ const rows=archive.filter(r=>r.i===i&&(!valid(m)||r.run===m.raw.run_id)).reverse();
+ for(const r of m.raw?.forecast_history||[])if(!rows.some(x=>x.h===r.operating_hours))rows.push({h:r.operating_hours,score:r.health_index,...Object.fromEntries(keys.map(k=>[k,{score:r[k+'_health']}]))});
+ return rows.sort((a,b)=>a.h-b.h)
+}
+const localDate=t=>esc(new Date(t).toLocaleString());
+function historyPage(i,m,k){
+ const rows=timeline(i,m), inspections=reviews.filter(r=>r.machine===i&&r.demo===demo).reverse(), log=eventsLog.filter(r=>r.i===i&&r.demo===demo);
+ const table=items=>'<div class="scroll"><table><thead><tr><th>Meter</th><th>Pump</th><th>Filter</th><th>Oil</th><th>Forecast</th></tr></thead><tbody>'+items.map(r=>'<tr><td>'+num(r.h,2)+' h'+(r.date?'<small>'+localDate(r.date)+'</small>':'')+'</td>'+keys.map(x=>'<td>'+num(r[x].score,1)+'</td>').join('')+'<td>'+keys.filter(x=>r[x].status&&r[x].status!=='normal').map(x=>names[keys.indexOf(x)]+' · '+timing(r[x])).join('<br>')+(keys.every(x=>r[x].status==='normal')?'Normal':!r.pump.status?'—':'')+'</td></tr>').join('')+'</tbody></table></div>';
+ const old=demo||!valid(m)?[]:archive.filter(r=>r.i===i&&r.run!==m.raw.run_id);
+ return (rows.length?chart(rows.map(r=>({h:r.h,score:r[k].score}))).replace('Health trend',names[keys.indexOf(k)]+' health')+sub('Past forecasts · '+rows.length,table(rows.slice().reverse())):'<p>No recorded forecasts yet.</p>')+
+ (old.length?detail('old','Earlier runs · '+old.length,table(old)):'')+
+ sub('Inspection history · '+inspections.length,inspections.map(r=>'<p>'+esc(r.component)+' · '+esc(r.result)+' · '+num(r.meter,1)+' h<small>'+localDate(r.time)+'</small></p>').join('')||'<p>No inspections recorded here.</p>')+
+ sub('Alert activity',log.map(r=>'<p>'+esc(r.k)+' · '+esc(r.action)+' · '+num(r.h,1)+' h<small>'+localDate(r.time)+'</small></p>').join('')||'<p>No changes recorded here.</p>')+'<button id="export">Export inspections</button>';
+}
+function intelligence(i,m,k,all){
+ const j=keys.indexOf(k),c=m[k],rows=timeline(i,m),start=rows[0],diff=c.score-start?.[k].score;
+ const matches=(m.peers||m.raw?.regional_context||[]).filter(r=>r.component===k);
+ const peers=all.map((a,n)=>n).filter(n=>n!==i&&area(n)===area(i)&&flagged(all[n]).includes(k));
+ const records=reviews.filter(r=>r.demo===demo&&r.component===k&&r.forecast?.status===c.status&&Math.abs(r.forecast.score-c.score)<=10);
+ const signalNow=readings(m.sensor)[3*j],before=demo?replay[i][Math.max(0,step-4)].sensor:m.raw?.history?.at(-21);
+ const past=before&&readings(before)[3*j];
+ const delta=rows.length>1&&Number.isFinite(diff)?'My '+k+' health '+(diff<0?'fell by ':diff>0?'rose by ':'held steady at ')+num(diff===0?c.score:Math.abs(diff),1)+' points over '+num(m.h-start.h,1)+' operating hours.':'I’m collecting a baseline for my '+k+'.';
+ const impact=c.status==='normal'?'No elevated '+k+' service risk detected within 100 h.':effects[k];
+ return '<div class="outlook"><small>'+title(i)+' · Condition update</small><h3>'+delta+'</h3><p class="effect">'+impact+'</p><div class="action">'+timing(c)+' · '+(c.status==='normal'?'Continue routine checks.':['Compare case drain at similar loads.','Verify the restriction indicator.','Check cooling and sample the oil.'][j])+'</div></div>'+
+ sub('What changed','<p>'+signalNow[0]+' · '+(past&&before!==m.sensor?num(past[1],2)+' → ':'')+num(signalNow[1],2)+' '+signalNow[2]+'</p><small>'+['Compare case drain against pressure and oil temperature.','Compare pressure drop at similar flow and temperature.','Check particles alongside temperature and oil level.'][j]+'</small>'+(c.status!=='normal'&&c.drivers?.length?'<p>Risk factors · '+c.drivers.map(esc).join(' · ')+'</p>':''))+
+ sub(area(i)+' · Regional context', (peers.length?'<p>'+peers.map(title).join(', ')+' also '+(peers.length===1?'has':'have')+' a '+k+' alert.</p>':'<p>No other reporting machine here has a '+k+' alert.</p>')+(matches.length?'<p>Similar historical '+k+' pattern at this site · '+esc(matches[0].peer_machine.startsWith('historical-')?'archived case':ids.includes(matches[0].peer_machine)?title(ids.indexOf(matches[0].peer_machine)):'another machine')+'</p>':'<small>No matching site history for this condition.</small>')+'<small>Site comparisons do not change the service estimate.</small>')+
+ sub('What inspections taught us',records.length?'<p>'+records.filter(r=>r.result==='Confirmed').length+' of '+records.length+' similar inspections confirmed a fault.</p><small>Same alert level and component, within 10 health points.</small>':'<p>No similar inspection results recorded here.</p>')+
+ '<div class="controls">'+openButton(i,k,'sensors','Readings')+openButton(i,k,'history','History')+openButton(i,k,'fleet','Inspect')+'</div>';
+}
+function sensorPage(i,m){
+ const data=demo?replay[i].slice(0,step+1).map(x=>({h:x.h,s:x.sensor})):(m.raw.history||[m.sensor]).map(s=>({h:s.operating_hours,s}));
+ const values=readings(m.sensor),points=data.map(x=>readings(x.s)[signal][1]).filter(Number.isFinite),lo=Math.min(...points),hi=Math.max(...points);
+ return sub(values[signal][0]+' · '+values[signal][2],points.length<2?'Waiting for more readings.':'<svg viewBox="0 0 500 108" role="img" aria-label="Sensor trend"><polyline stroke="#008374" stroke-width="3" fill="none" points="'+points.map((v,n)=>[5+n*490/(points.length-1),96-(v-lo)*84/(hi-lo||1)].join(',')).join(' ')+'"/></svg><small>'+num(data[0].h,2)+'–'+num(data.at(-1).h,2)+' h · Min '+num(lo,2)+' · Max '+num(hi,2)+'</small>')+values.map(([n,v,u],idx)=>'<button class="row sensor '+(idx===signal?'active':'')+'" data-signal="'+idx+'">'+n+'<b>'+num(v,2)+' '+u+'</b></button>').join('')
+}
+function workspace(all,q){
+ const i=selected,m=all[i],k=pick||(valid(m)?priority(m):'pump');
+ if(view==='alerts')return alertPage(q);
+ if(view==='sites')return sitesPage(all);
+ const header='<div class="row"><h2>'+title(i)+'</h2>'+tag(m.status)+'</div><small>'+area(i)+(valid(m)?' · '+num(m.h,1)+' h':'')+'</small>';
+ const tabs='<div class="controls">'+keys.map((x,n)=>'<button data-pick="'+x+'" class="'+(x===k?'active':'')+'">'+names[n]+'</button>').join('')+'</div>';
+ if(view==='history')return header+tabs+historyPage(i,m,k);
+ if(!valid(m))return panel(i,m);
+ if(view==='sensors')return header+sensorPage(i,m);
+ if(view==='intelligence')return header+tabs+intelligence(i,m,k,all);
+ return header+keys.slice().sort((a,b)=>urgency(m[a])-urgency(m[b])).map(x=>{
+  const c=m[x];
+  return sub(names[keys.indexOf(x)]+' · '+timing(c),tag(c.status)+'<p>'+nextFault(x,c)+'</p>'+(c.status==='warning'&&c.hours&&c.range?'<small>Estimated check window · '+Math.floor(c.range[0])+'–'+Math.ceil(c.range[1])+' operating hours</small>':'')+(c.limit?'<small>Service threshold already reached</small>':'<small>Service risk by operating hour</small><div class="row">'+[10,25,50,100].map(h=>'<span>'+h+' h <b>'+num(100*c.risk?.[h])+'%</b></span>').join('')+'</div>')+openButton(i,x,'intelligence','Why'))
+ }).join('')
+}
+function navigate(page){
+ view=page;alerts=false;group='all';site.value='All sites';expanded.clear();
+ if(typeof window!=='undefined')window.scrollTo(0,0);
+ if(typeof history!=='undefined')try{history.pushState(null,'','#'+page)}catch{}
+}
+if(typeof window!=='undefined')window.addEventListener('hashchange',()=>{const p=location.hash.slice(1);view=Object.hasOwn(pages,p)?p:'fleet';clear();render()});
+
+function render(){
+ let list=Array.from({length:demo?count:4},(_,i)=>i), all=list.map(current);
+ const q=queue();track(q);
+ $('nav').innerHTML=Object.entries(pages).map(([v,label])=>'<button data-nav="'+v+'" '+(view===v?'aria-current="page"':'')+'>'+label+(v==='alerts'?' <b>'+q.filter(x=>!ack[x.key]).length+'</b>':'')+'</button>').join('');
+ $('side').hidden=['sites','alerts'].includes(view);
+ $('layout').className=$('side').hidden?'wide':'layout';
+ $('metrics').hidden=view!=='fleet';
+ source.value=demo?'demo':'cloud';
+ $('heading').textContent=view!=='fleet'?pages[view]:{owner:'Fleet overview',mechanic:'Maintenance',driver:'My machine',developer:'Diagnostics'}[role.value];
+ $('pause').textContent=demo?(paused?(step===32?'Replay':'Play'):'Pause'):'Refresh';
+ const scoped=list.filter(i=>site.value==='All sites'||site.value===area(i));
+ const groups=[['all','Machines','offline'],['inspection','Inspect','inspection'],['plan','Plan / watch','warning'],['normal','Normal','normal']];
+ $('metrics').innerHTML=role.value==='driver'?'':groups.map(([g,label,tone])=>'<button data-group="'+g+'" aria-pressed="'+(group===g&&!alerts)+'" class="metric" '+style(tone)+'><b>'+scoped.filter(i=>inGroup(all[i],g)).length+'</b>'+label+'</button>').join('');
+ $('alerts').className=alerts?'active':'';
+ $('alerts').textContent=alerts?'Show all':'Unseen · '+scoped.filter(i=>pending(i,all[i])).length;
+ const visible=scoped.filter(i=>inGroup(all[i],group)&&(!alerts||pending(i,all[i]))).sort((a,b)=>urgency(all[a])-urgency(all[b])||a-b);
+ if(visible.length&&(!visible.includes(selected)||autoSelect)){selected=visible[0];pick='';expanded.clear();if(all[selected].status!=='offline')autoSelect=false}
+ $('choose').innerHTML=visible.map(i=>'<option value="'+i+'">'+title(i)+' · '+state[all[i].status][0]+' · '+num(all[i].score)+'/100</option>').join('');
+ $('choose').value=String(selected);
+ $('choose').hidden=!visible.length;
+ const holder=$('machines'),sx=holder.scrollLeft,sy=holder.scrollTop;
+ holder.innerHTML=visible.map(i=>{
+  const m=all[i];
+  const issue=m.status==='offline'||m.status==='normal'?'':(priority(m)==='oil'?'Oil condition':faults[priority(m)])+' risk';
+  return '<button data-id="'+i+'" class="machine '+(i===selected?'selected':'')+'" '+style(m.status)+'><span class="ring" style="--v:'+num(m.score||0)+'%"><b>'+num(m.score)+'</b></span><span>'+title(i)+'<small>'+area(i)+' · '+(issue||num(m.h,1)+' h')+'</small></span><span class="dot">'+state[m.status][0]+'</span></button>';
+ }).join('')||'<p class="empty">No machines match.</p>';
+ holder.scrollLeft=sx;holder.scrollTop=sy;
+ $('foot').innerHTML=demo?'<span>Health / 100</span>'+(step===32?'':'<button id="restart">Restart</button>'):'<span>Health / 100 · '+(last?'Checked '+last:'Connecting')+'</span>';
+ const active=document.activeElement;
+ const scroller=$('card').querySelector?.('.scroll'), position=scroller&&[scroller.scrollTop,scroller.scrollLeft];
+ $('card').innerHTML=$('side').hidden||visible.length?(view==='fleet'?panel(selected,all[selected]):workspace(all,q)):'<p class="empty">No matching machines.</p><button id="clear">Show all machines</button><p></p>';
+ if(position&&$('card').querySelector('.scroll')){
+  const box=$('card').querySelector('.scroll');box.scrollTop=position[0];box.scrollLeft=position[1];
+ }
+ if($('severity'))$('severity').onchange=()=>{severity=$('severity').value;render()};
+ if(active?.isConnected===false){
+  const key=['id','group','pick','verdict','nav','signal'].find(k=>active.dataset[k]!==undefined);
+  (active.id?$(active.id):key?document.querySelector('[data-'+key+'="'+active.dataset[key]+'"]'):null)?.focus({preventScroll:true});
+ }
+}
+function clear(){group='all';alerts=false;site.value='All sites';pick='';expanded.clear()}
+function select(i){autoSelect=false;selected=i;pick='';expanded.clear()}
+$('choose').onchange=()=>{select(Number($('choose').value));render()};
+$('pause').onclick=()=>{if(!demo)return refresh();if(step===32)step=0;paused=!paused;render()};
+source.onchange=()=>{priorAlerts=null;demo=source.value==='demo';clear();autoSelect=true;cloud=[];last="";render();if(!demo)refresh()};
+role.onchange=()=>{clear();navigate('fleet');render()};
+site.onchange=()=>{group='all';alerts=false;autoSelect=true;pick='';render()};
+$('alerts').onclick=()=>{group='all';alerts=!alerts;autoSelect=true;render()};
+document.addEventListener('toggle',e=>{
+ if(e.target.tagName==='DETAILS'&&e.target.isConnected){
+  if(e.target.open)expanded.add(e.target.id);else expanded.delete(e.target.id)
+ }
+},true);
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.nav){navigate(b.dataset.nav)}
+ else if(b.dataset.open!==undefined){navigate(b.dataset.page);select(Number(b.dataset.open));pick=b.dataset.part||''}
+ else if(b.dataset.signal!==undefined)signal=Number(b.dataset.signal)
+ else if(b.id==='toggleAck')acknowledged=!acknowledged;
+ else if(b.id==='bulk'||b.dataset.handle!==undefined){
+  const q=queue();
+  for(const x of b.id==='bulk'?q.filter(x=>!!ack[x.key]===acknowledged&&(severity==='all'||severity===x.c.status)):[q[Number(b.dataset.handle)]]){
+   ack[x.key]=!acknowledged;recordEvent(x,acknowledged?'Restored':'Acknowledged')
+  }
+  persist();save()
+ }
+ else if(b.id==='sound'||b.id==='notify'){
+  try{
+   if(b.id==='sound'){sound??=new AudioContext();if(sound.state==='running'&&b.textContent.includes('On'))await sound.suspend();else await sound.resume()}
+   else {notify=!notify&&await Notification.requestPermission()==='granted';if(!notify&&Notification.permission!=='granted')throw Error()}
+  }catch{$('notice').textContent='Unavailable in this browser.';return}
+ }
+ else if(b.dataset.id!==undefined)select(Number(b.dataset.id));
+ else if(b.dataset.pick)pick=b.dataset.pick;
+ else if(b.id==='restart'){step=0;paused=false;pick=''}
+ else if(b.id==='clear'){clear();autoSelect=true}
+ else if(b.dataset.group){group=b.dataset.group;alerts=false;autoSelect=true}
+ else if(b.id==='ack'){const m=current(selected),k=pick||priority(m),key=keyFor(selected,m,k);ack[key]=!ack[key];recordEvent({i:selected,m,k},ack[key]?'Acknowledged':'Restored');persist();save()}
+ else if(b.dataset.verdict){
+  let m=current(selected),component=pick||priority(m);
+  const duplicate=reviews.findIndex(r=>r.demo===demo&&r.machine===selected&&r.component===component&&r.meter===m.h&&r.run===(m.raw?.run_id||''));
+  if(duplicate>=0)reviews.splice(duplicate,1);
+  reviews.push({run:m.raw?.run_id||'',machine:selected,machine_name:title(selected),demo,component,meter:m.h,result:b.dataset.verdict,forecast:m[component],sensor:m.sensor,time:new Date().toISOString()});
+  save();expanded.add('notes')
+ }else if(b.id==='export'){
+  const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([JSON.stringify(reviews,null,2)],{type:'application/json'}));link.download='HICORE_inspections.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);return
+ }else return;
+ render();
+});
+function tick(){if(demo&&!paused&&!document.hidden){step=Math.min(32,step+1);if(step===32)paused=true;render()}}
+render();if(!demo)refresh();
+setInterval(tick,5000);
+setInterval(()=>{if(!demo&&!document.hidden)refresh()},15000);
+document.addEventListener('visibilitychange',()=>{if(!demo&&!document.hidden)refresh()});
+

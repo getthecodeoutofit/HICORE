@@ -1,7 +1,8 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f3f5f4"><title>HICORE | Fleet care</title><link rel="stylesheet" href="style.css"></head><body><header class="header"><div class="headinner"><a class="brand" id="brand" href="#fleet"><span class="mark">H</span><span>HICORE<small>Fleet care</small></span></a><nav id="nav" aria-label="Main navigation"></nav><label class="workspace">Role
-<select id="role" aria-label="Switch role">
-<option value="fleet">Fleet Owner</option>
-<option value="driver">Driver</option>
-<option value="mechanic">Maintenance</option>
-<option value="developer">Developer</option>
-</select></label></div></header><main id="main"><div class="top"><div><div id="eyebrow" class="eyebrow"></div><h1 id="title">Your fleet</h1><p id="subtitle"></p></div><button id="refresh" class="button">Refresh</button></div><div id="connection" role="status"></div><section id="content" aria-label="Dashboard"></section><footer>Demonstration data · Maintenance forecasts support decisions, not permission to operate.</footer></main><div id="toast" role="status" aria-live="polite"></div><script defer src="app.js"></script></body></html>
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HICORE · Fleet</title><link rel="stylesheet" href="style.css">
+<header><div class="wrap bar"><div class="logo"><svg viewBox="0 0 40 36" width="35" fill="currentColor"><path d="M8 2h10l-3 12h10l3-12h10l-8 32H20l3-12H13l-3 12H0z"/></svg>HICORE</div>
+<select id="role" aria-label="Switch role"><option value="owner">Fleet Owner</option><option value="driver">Driver</option><option value="mechanic">Maintenance</option><option value="developer">Developer</option></select></div></header><nav class="wrap" id="nav" aria-label="Main menu"></nav>
+<main class="wrap"><div class="bar tools"><h1 id="heading">Fleet overview</h1><div class="tools">
+<select id="source" aria-label="Data source"><option value="demo">Replay</option><option value="cloud">Connected fleet</option></select>
+<button id="pause">Pause</button></div></div>
+<div id="metrics"></div><div id="layout" class="layout"><section id="side" class="box list"><div class="filters"><select id="site" aria-label="Filter site"><option>All sites</option><option>Palakkad</option><option>Kochi</option></select><button id="alerts">Alerts</button></div><select id="choose" aria-label="Select machine"></select><div id="machines"></div><div id="foot"></div></section><article class="box" id="card"></article></div></main>
+<script src="replay.js"></script><script src="app.js"></script></html>
