@@ -6,8 +6,8 @@ const states = {
   warning: "Plan service",
   uncertain: "Monitor",
   normal: "Healthy",
-  offline: "No data",
   observed:"Monitoring",
+  offline: "No data",
 };
 const paths = {
   home: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
@@ -547,6 +547,20 @@ function animateDials(previous) {
       );
   }
 }
+function attention() {
+  const ids = scope().sort(priority);
+  const i = ids.find(n => alerts([n]).length || hasSignal(n));
+  if (i === undefined) {
+    if (!ids.length || ids.some(n => data[n])) return "";
+    return '<section class="focus18"><b>Waiting for fleet readings</b>' +
+      jump("history","Open history") + '</section>';
+  }
+  const first = alerts([i])[0];
+  const message = first ? part[first.k] + " · " + due(first) : "Review unusual sensor pattern";
+  return '<section class="focus18"><div><small>Top priority</small><b>' +
+    title(i) + ' · ' + area(i) + '</b></div><span>' + message + '</span>' +
+    jump(first ? "predictions" : "alerts",first ? "View prediction" : "Review alert",i) + '</section>';
+}
 function table() {
   const a = scope().sort(priority).filter(
     (i) => filter === "all" || current(i).status === filter,
@@ -563,7 +577,7 @@ function table() {
         const m = current(i),
           x = alerts([i])[0];
         return (
-          '<button class="grid machine" data-page="predictions" data-i="' +
+          '<button class="grid machine" data-page="' + (m.status==="offline"?"history":"predictions") + '" data-i="' +
           i +
           '"><b>' +
           digger +
@@ -575,7 +589,7 @@ function table() {
           "</span><span>" +
           (x ? part[x.k] : hasSignal(i)?"Pattern alert":"—") +
           "</span><span>" +
-          (x ? due(x) : hasSignal(i)?"Review pattern":m.device?"Sensors only":data[i] ? "Routine checks" : "—") +
+          (x ? due(x) : hasSignal(i)?"Review pattern":m.device?"Sensors only":data[i] ? "Routine checks" : "View history") +
           "</span><span>" +
           tag(m.status) +
           "</span><span>›</span></button>"
@@ -807,7 +821,7 @@ function historyPage() {
           "</span>" +
           (r.action
             ? "<strong>" + esc(r.k + " " + r.action) + "</strong>"
-            : tag(r.status)) +
+            : tag(r.status) + (keys.some(k=>r[k]) ? '<button class="link" data-extra="snapshot" data-record="'+esc(String(r.id))+'">Forecast</button>' : "")) +
           "</div>",
       )
       .join("") +
@@ -918,21 +932,21 @@ function render() {
   $("#content").innerHTML = {
     home: () =>
       role === "owner"
-        ? summary() +
+        ? summary() + attention() + table() +
           '<div class="split">' +
           trend(chosen) +
           queue(true) +
-          "</div>" +
-          table()
+          "</div>"
         : role === "driver"
           ? prediction()
-          : role==="developer"?settingsPage():queue() + table() + sensors(),
+          : role==="developer"?settingsPage():sensors() + queue() + table(),
     machines: table,
     alerts: queue,
     predictions: prediction,
     sensors, maintenance, settings:settingsPage,
     history: historyPage,
   }[page]();
+  if(role==="developer" && ["home","settings"].includes(page)) $("#tools").innerHTML="";
   if((cloudReady||source==="esp") && source!=="demo" && (role==="developer"||page==="maintenance"||source==="esp"||page==="history"))$("#tools").insertAdjacentHTML("beforeend",'<button data-extra="access">'+(sessionKey?"Disconnect":"Connect")+'</button>');
   animateDials(previous);
   if ($("#readings") && !feed.has(chosen)) tickSensors();
@@ -1035,7 +1049,7 @@ document.onclick = (e) => {
       chosen = +i;
       site = "All sites";
     }
-    if (p === "history" && b.closest(".trend")) hist = chosen;
+    if (p === "history") hist = (i || b.closest(".trend")) ? chosen : -1;
     changePage(p);
   }
   if (f) {
@@ -1375,9 +1389,29 @@ function showBatch(x){
  workDialog.showModal();
 }
 const fields17={batch:['Readings per batch',20,50],interval:['Sensor refresh (s)',1,30],refresh:['Forecast refresh (s)',2,60],stale:['Offline after (s)',5,120],daily:['Work hours per day',1,24],risk:['Plan service risk (%)',30,80],drift:['ESP32 change alert (%)',5,100]};
+function showSaved(r) {
+ if (!r || r.source!==source) return;
+ workDialog.innerHTML='<div class="row"><h2>'+title(r.i)+' · Saved forecast</h2><button data-close>Close</button></div><p>'+
+   new Date(r.date).toLocaleString()+' · '+num(r.h)+' operating hours</p>'+
+   keys.filter(k=>r[k]).map(k=>{
+     const c=r[k];
+     const risk=[10,25,50,100].filter(h=>Number.isFinite(c.risk?.[h])).map(h=>h+' h · '+num(100*c.risk[h])+'%');
+     return '<article><b>'+part[k]+' · '+pct(c.score)+'</b><p>'+due(c)+'</p>'+
+       (risk.length?'<small>Estimated risk</small><p>'+risk.join(' &nbsp; / &nbsp; ')+'</p>':'')+'</article>';
+   }).join('');
+ workDialog.querySelector('[data-close]').onclick=()=>workDialog.close();
+ workDialog.showModal();
+}
 function settingsPage(){
- return '<section>'+head('Fleet settings','<button class="primaryWork" data-extra="config">Edit settings</button>')+
- '<div class="workbar"><small>'+(cloudReady?'Cloud configuration · Applies to incoming data':'Display settings available · Connect V17 for cloud controls')+'</small></div><div class="readgrid">'+Object.entries(fields17).filter(([k])=>cloudReady||['interval','refresh','daily'].includes(k)).map(([k,[label]])=>'<div><small>'+label+'</small><strong>'+cfg[k]+'</strong></div>').join('')+'</div></section>';
+ const tiles=(names,enabled)=>'<div class="readgrid">'+names.map(k=>{
+   const [label,min,max]=fields17[k];
+   return '<div><small>'+label+'</small><strong>'+(enabled?cfg[k]:'—')+'</strong><span>Range '+min+'–'+max+'</span></div>';
+ }).join('')+'</div>';
+ return '<section>'+head('Dashboard','<button class="primaryWork" data-extra="config">Edit settings</button>')+
+   tiles(['interval','refresh','daily'],true)+'</section><section>'+
+   head('Cloud processing','<small>'+(cloudReady?'AWS connected':'Awaiting AWS connection')+'</small>')+
+   tiles(['batch','stale','risk','drift'],cloudReady)+
+   '<div class="workbar"><small>'+(cloudReady?'Batch size applies to incoming readings. Sensor refresh is independent.':'Connect the fleet API to change batch size and alert thresholds. Display settings are saved on this device.')+'</small></div></section>';
 }
 async function syncWork(){
  if(!cloudReady||source==='demo'||!sessionKey)return;
@@ -1398,6 +1432,7 @@ async function syncWork(){
 }
 function extraAction(b){
  const op=b.dataset.extra;
+ if(op==='snapshot')return showSaved(records.get(b.dataset.record));
  if(op==='more')return loadArchive(true);
  if(op==='batch')return showBatch(archive[+b.dataset.n]);
  if(op==='access'&&sessionKey){sessionKey='';jobs=jobs.filter(j=>j.source==='demo');workIssue='';start();return}
@@ -1408,7 +1443,7 @@ function extraAction(b){
  workDialog.querySelector('[data-close]').onclick=()=>workDialog.close();
  workDialog.querySelector('form').onsubmit=async ev=>{
   ev.preventDefault();const fd=new FormData(ev.target),old=sessionKey;
-  sessionKey=String(fd.get('access')).trim()||old;
+  sessionKey=String(fd.get('access')||'').trim()||old;
   try{
    if(config&&!cloudReady){
     cfg={...cfg,...Object.fromEntries(['interval','refresh','daily'].map(k=>[k,Number(fd.get(k))]))};

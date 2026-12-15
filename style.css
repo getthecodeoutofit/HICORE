@@ -1041,3 +1041,9 @@ section {
 #tools{flex-wrap:wrap}
 #workDialog article p{margin:6px 0}
 #workDialog .workbar{padding:12px 0}
+.focus18{display:flex;align-items:center;gap:24px;padding:17px 22px;border-left:4px solid #ef601b;background:#fff9f4}
+.focus18 small{display:block;font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:#974017;font-weight:700;margin-bottom:5px}
+.focus18 .link{margin-left:auto}
+.focus18 span{font-weight:500}
+.log .link{flex-shrink:0}
+@media(max-width:760px){.focus18{align-items:flex-start;flex-direction:column;gap:10px;padding:15px}.focus18 .link{margin:0}.log{flex-wrap:wrap}}
