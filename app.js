@@ -7,6 +7,7 @@ const states = {
   uncertain: "Monitor",
   normal: "Healthy",
   offline: "No data",
+  observed:"Monitoring",
 };
 const paths = {
   home: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
@@ -14,6 +15,7 @@ const paths = {
   alerts: "M5 17h14l-1.5-3V9a5.5 5.5 0 0 0-11 0v5zM10 20q2 3 4 0M12 2v1",
   predictions: "M2 17l7-7 4 4 8-9M15 5h6v6",
   history: "M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v6l3 2",
+  settings:"M4 6h16M4 12h16M4 18h16M8 3v6M16 9v6M10 15v6",
   maintenance: "M4 5h16v16H4zM9 3h6v4H9zM8 12h8M8 16h5",
   sensors: "M2 12h5l3-9 4 18 3-9h5",
   normal: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6",
@@ -61,7 +63,7 @@ const q = new URLSearchParams(location.search),
   local = location.protocol === "file:";
 let role = location.pathname.endsWith("driver.html")
   ? "driver"
-  : /mechanic|developer/.test(location.pathname)
+  : /developer/.test(location.pathname) ? "developer" : /mechanic/.test(location.pathname)
     ? "mechanic"
     : "owner";
 let source = local || q.get("preview") === "1" ? "demo" : "cloud",
@@ -83,15 +85,16 @@ let step = 12,
   issues = [],
   refreshQueued = false;
 const menu = () => ({
-  home: { owner: "Overview", driver: "My machine", mechanic: "Service queue" }[
+  home: { owner: "Overview", driver: "My machine", mechanic: "Service queue", developer:"Developer" }[
     role
   ],
   ...(role === "owner" ? { machines: "Machines" } : {}),
   predictions: "Predictions",
   alerts: "Alerts",
-  ...(role !== "driver" ? { sensors: "Sensors" } : {}),
+  ...(role === "mechanic" ? { sensors: "Sensors" } : {}),
   ...(role !== "driver" ? { maintenance: "Maintenance" } : {}),
   history: "History",
+  ...(role==="developer"?{settings:"Settings"}:{}),
 });
 const all = () =>
   Array.from({ length: source === "demo" ? 6 : 4 }, (_, i) => i);
@@ -128,7 +131,7 @@ const due = (c) =>
 const stamp = () => new Date().toISOString();
 function snapshot(i, m, date, id) {
   for (const k of keys)
-    if (data[i] && data[i][k].status !== m[k].status)
+    if (data[i]?.[k] && data[i][k].status !== m[k].status)
       reviewed.delete(alertId(i, k));
   data[i] = { ...m, date, id };
   save({ ...m, i, date, id, source });
@@ -172,7 +175,7 @@ function normalize(x) {
     status: x.overall,
     run: x.run_id,
     sensor: x.latest || {},
-    timeline:x.forecast_history, reading:x.last_cloud_timestamp,
+    meta:metadata(x),timeline:x.forecast_history, reading:x.last_cloud_timestamp,
     version: x.model_version,
   };
   for (const k of keys) {
@@ -195,33 +198,39 @@ function normalize(x) {
     };
   }
   if (rank(worst(m)) < rank(m.status)) m.status = worst(m);
+  if(m.status==="normal"&&(m.meta.anomaly||m.meta.matches.length))m.status="uncertain";
   return m;
 }
 async function refresh() {
-  if (source !== "cloud" || document.hidden) return;
+  if (source === "demo" || document.hidden) return;
   const g = generation;
   for (const [i, machine] of ids.entries()) {
     if (busy.has(i)) continue;
     busy.add(i);
     (async () => {
       try {
-        const res = await fetch("/api/data?kind=forecast&machine=" + machine, {
+        const res = cloudReady||source==="esp" ? await fleet("forecast",i) : await fetch("/api/data?kind=forecast&machine=" + machine, {
           cache: "no-store",
           signal: AbortSignal.timeout(12000),
         });
         if (!res.ok)
           throw Error(
-            res.status === 503
+            res.status===403?"Connect with team key":res.status === 503
               ? "Check AWS configuration"
               : "Connection unavailable",
           );
         const x = await res.json();
         if (g !== generation) return;
-        if (x.machine_id !== machine || x.simulation_only !== true)
+        if (x.machine_id !== machine || x.simulation_only !== (source==="cloud"))
           throw Error("Unexpected response");
+        if(x.offline||x.status==="UNAVAILABLE"){ data[i]=null; throw Error("Offline · See history"); }
+        if(x.status==="OBSERVED"){
+          data[i]={device:true,meta:metadata(x),status:x.overall,sensor:x.latest,date:x.generated_at,reading:x.timestamp,run:x.run_id};
+          issues[i]="";return
+        }
         if (x.status === "COLLECTING") {
           data[i] = null;
-          throw Error("Collecting " + num(x.sample_count, 0) + " / 21");
+          throw Error("Collecting " + num(x.sample_count, 0) + " / "+(x.batch||21));
         }
         const m = normalize(x),
           date = new Date(x.generated_at).toISOString();
@@ -229,7 +238,7 @@ async function refresh() {
           throw Error("Older forecast received");
         snapshot(i, m, date, ["cloud", i, m.run, date].join("|"));
         issues[i] =
-          Date.now() - Date.parse(date) > 60000 ? "Stale forecast" : "";
+          !cloudReady && Date.now() - Date.parse(date) > 60000 ? "Stale forecast" : "";
         if (res.headers.get("X-History") === "failed")
           shared = "Cloud archive unavailable. Using browser history.";
       } catch (e) {
@@ -244,7 +253,8 @@ async function refresh() {
   }
 }
 async function syncHistory() {
-  if (source !== "cloud") return;
+  if(source==="demo")return;
+  if(cloudReady||source==="esp")return loadArchive();
   try {
     const r = await fetch("/api/history", { cache: "no-store" });
     if (!r.ok) throw Error();
@@ -320,6 +330,7 @@ const hues = {
   inspection: "#c32b25",
   uncertain: "#546b9c",
   offline: "#7b8491",
+  observed:"#346b91",
 };
 function trend(i) {
   const m = current(i),
@@ -463,15 +474,16 @@ const alertId = (i, k) =>
 const acknowledged = (x) => reviewed.has(alertId(x.i, x.k));
 function queue(short = false) {
   const a = alerts();
+  const signals=scope().filter(hasSignal).length;
   return (
     "<section>" +
     head(
       short ? "Service priority" : "Component alerts",
       short
         ? jump("alerts", "View all")
-        : "<small>" + a.length + " active</small>",
+        : "<small>" + (a.length+signals) + " active</small>",
     ) +
-    (a.length
+    intelligence(scope()) + (a.length
       ? a
           .slice(0, short ? 3 : Infinity)
           .map(
@@ -503,7 +515,7 @@ function queue(short = false) {
               "</div>",
           )
           .join("")
-      : empty(
+      : signals?"":empty(
           scope().every((i) => data[i])
             ? "No active alerts"
             : "Waiting for forecasts",
@@ -536,7 +548,7 @@ function animateDials(previous) {
   }
 }
 function table() {
-  const a = scope().filter(
+  const a = scope().sort(priority).filter(
     (i) => filter === "all" || current(i).status === filter,
   );
   return (
@@ -561,9 +573,9 @@ function table() {
           '</span><span class="health">' +
           gauge(m, "row-" + i) +
           "</span><span>" +
-          (x ? part[x.k] : "—") +
+          (x ? part[x.k] : hasSignal(i)?"Pattern alert":"—") +
           "</span><span>" +
-          (x ? due(x) : data[i] ? "Routine checks" : "—") +
+          (x ? due(x) : hasSignal(i)?"Review pattern":m.device?"Sensors only":data[i] ? "Routine checks" : "—") +
           "</span><span>" +
           tag(m.status) +
           "</span><span>›</span></button>"
@@ -621,10 +633,11 @@ function explanation(c, m) {
 }
 function prediction() {
   const m = data[chosen];
+  if(m?.device)return intelligence([chosen])+empty("ESP32 · Sensor trends only. Hydraulic service timing requires validated field models.")+(role==="driver"?"":'<button class="primaryWork" data-work="new">Schedule inspection</button>');
   if (!m) return empty("Waiting for a complete forecast for " + title(chosen));
   const driver = role === "driver";
   return (
-    "<section>" +
+    intelligence([chosen])+"<section>" +
     head(title(chosen) + " · " + area(chosen), tag(m.status)) +
     '<div class="meta machineScore">' +
     gauge(m, "main-" + chosen) +
@@ -752,10 +765,11 @@ function filtered() {
     .sort((a, b) => b.date.localeCompare(a.date));
 }
 function historyPage() {
+  if(source==="esp")return role==="driver"?empty("Device history is available to maintainers."):archivePanel();
   const rows = filtered();
   offset = Math.min(offset, 30 * Math.floor(Math.max(0, rows.length - 1) / 30));
   return (
-    '<section><div class="row pad filters">' +
+    archivePanel() + '<section><div class="row pad filters">' +
     (role === "driver"
       ? ""
       : select(
@@ -828,10 +842,10 @@ function render() {
   const pages = menu();
   if (!Object.hasOwn(pages, page)) page = "home";
   const focused = document.activeElement.id;
-  const count = alerts().length;
+  const count = alerts().length+scope().filter(hasSignal).length;
   $("#role").value = role;
   $("#source").value = source;
-  $("#avatar").textContent = { owner: "FO", driver: "DR", mechanic: "MT" }[
+  $("#avatar").textContent = { owner: "FO", driver: "DR", mechanic: "MT",developer:"DV" }[
     role
   ];
   $("#crumb").innerHTML =
@@ -852,11 +866,11 @@ function render() {
     )
     .join("");
   $("#connection").textContent =
-    (source === "demo" ? (paused ? "Paused" : "Playing") : "AWS simulation") +
+    (source === "demo" ? (paused ? "Paused" : "Playing") : source==="esp"?"ESP32":"AWS fleet") +
     (last ? " · " + last : "");
   $("h1").textContent =
     page === "home" && role === "owner" ? "Fleet overview" : pages[page];
-  const single = role === "driver" || ["predictions", "sensors"].includes(page);
+  const single = (role==="mechanic"&&page==="home") || role === "driver" || ["predictions", "sensors"].includes(page);
   $("#tools").innerHTML =
     (single
       ? select("machine", machines(), chosen)
@@ -869,10 +883,10 @@ function render() {
           )) +
     '<button id="refresh">' +
     icon(
-      source === "cloud" || step === 32 ? "refresh" : paused ? "play" : "pause",
+      source !== "demo" || step === 32 ? "refresh" : paused ? "play" : "pause",
       16,
     ) +
-    (source === "cloud"
+    (source !== "demo"
       ? "Refresh"
       : step === 32
         ? "Replay"
@@ -880,12 +894,12 @@ function render() {
           ? "Resume"
           : "Pause") +
     '</button><small class="live">' +
-    (source === "demo" ? "Simulation" : "AWS simulation") +
+    (source === "demo" ? "Simulation" : source==="esp"?"ESP32":"AWS fleet") +
     "</small>";
   $("#error").textContent = [
     storageError,
-    ...(source === "cloud"
-      ? (page==="maintenance" ? [] : single ? [chosen] : scope())
+    ...(source !== "demo"
+      ? (["maintenance","history","settings"].includes(page)||role==="developer" ? [] : single ? [chosen] : scope())
           .filter((i) => issues[i])
           .map(
             (i) =>
@@ -909,16 +923,17 @@ function render() {
           trend(chosen) +
           queue(true) +
           "</div>" +
-          sensors() + table()
+          table()
         : role === "driver"
           ? prediction()
-          : queue() + table(),
+          : role==="developer"?settingsPage():queue() + table() + sensors(),
     machines: table,
     alerts: queue,
     predictions: prediction,
-    sensors, maintenance,
+    sensors, maintenance, settings:settingsPage,
     history: historyPage,
   }[page]();
+  if((cloudReady||source==="esp") && source!=="demo" && (role==="developer"||page==="maintenance"||source==="esp"||page==="history"))$("#tools").insertAdjacentHTML("beforeend",'<button data-extra="access">'+(sessionKey?"Disconnect":"Connect")+'</button>');
   animateDials(previous);
   if ($("#readings") && !feed.has(chosen)) tickSensors();
   if (
@@ -934,12 +949,13 @@ function changePage(p) {
   offset = 0;
   filter = "all";
   document.body.classList.remove("open");
-  if (p === "history") syncHistory();
+  if (p === "history") {archiveMachine=Math.min(chosen,3);syncHistory();}
+  if(p==="maintenance")syncWork();
   window.scrollTo(0, 0);
 }
 function start() {
   generation++;
-  feed.clear();
+  feed.clear(); archive=[];arcCursor="";archiveMessage="";
   busy = new Set();
   data = [];
   issues = [];
@@ -954,14 +970,16 @@ function start() {
     shared = "Browser history only";
     render();
     refresh();
-    syncHistory();
+    syncHistory();syncWork();
   }
 }
 document.onchange = (e) => {
   if(e.target.closest("dialog"))return;
   const v = e.target.value;
   switch (e.target.id) {
+    case "archiveMachine": archiveMachine=+v;loadArchive();return;
     case "role":
+      if(role==='developer'&&v!=='developer'&&sessionKey){sessionKey='';jobs=jobs.filter(j=>j.source==='demo');feed.clear();archive=[];if(source==='esp')data=[];}
       role = v;
       site = "All sites";
       changePage("home");
@@ -998,6 +1016,7 @@ document.onchange = (e) => {
 document.onclick = (e) => {
   if(e.target.closest("dialog"))return;
   const b = e.target.closest("button");
+  if(b?.dataset.extra)return extraAction(b);
   if(b?.hasAttribute("data-work"))return workAction(b);
   if (!b) {
     if (!e.target.closest("aside")) document.body.classList.remove("open");
@@ -1055,8 +1074,8 @@ document.onclick = (e) => {
       ].join("  /  "),
     );
   if (b.id === "refresh") {
-    if (source === "cloud") {
-      refresh();
+    if (source !== "demo") {
+      if(page==="history")syncHistory();if(page==="maintenance")syncWork();refresh();
       return;
     }
     if (step === 32) {
@@ -1070,17 +1089,18 @@ document.onclick = (e) => {
 };
 if (local) $("#source option[value=cloud]").disabled = true;
 openHistory().then(() => {
-  initWork(); setInterval(tickSensors,1000);
+  initWork(); setInterval(tickSensors,1000);bootFleet();
   start();
   setInterval(() => {
     if (!document.hidden) {
-      if (source === "cloud") refresh();
-      else if (!paused) {
+      if (source !== "demo") {if(performance.now()>=nextPoll){nextPoll=performance.now()+cfg.refresh*1000-80;refresh()}}
+      else if (!paused && performance.now()>=nextReplay) {
+        nextReplay=performance.now()+cfg.refresh*1000-80;
         step++;
         simulate();
       }
     }
-  }, 3000);
+  }, 1000);
   document.addEventListener("visibilitychange", refresh);
 });
 
@@ -1102,16 +1122,16 @@ const feed=new Map();
 function sensorGrid(i){
  const f=feed.get(i), x=f?.value, m=current(i), demo=source==="demo";
  const age=x ? x.age_sec+(performance.now()-f.at)/1000 : Infinity;
- const live=!demo&&x?.status==="LIVE"&&age<=5&&!f?.error;
+ const live=!demo&&x?.status==="LIVE"&&age<=cfg.stale&&!f?.error;
  const v={...(demo?m.sensor:x?.latest||m.sensor)};
  v.delta=v.filter_inlet_pressure_bar_g-v.filter_outlet_pressure_bar_g;
  const label=demo?"Replay":live?"Live · "+clock(x.timestamp):
  x?.latest?"Last reading · "+clock(x.timestamp):m.sensor?"Forecast snapshot · "+clock(m.reading||m.date):"Waiting for telemetry";
  return '<div class="readmeta"><strong class="'+(live?'fresh':'')+'">'+label+'</strong>'+
- '<small>Normal = healthy simulation at fixed load</small></div><div class="readgrid">'+references.map(([name,k,base,u,d])=>{
+ (source==="esp"?"<small>Device readings · Unavailable channels show —</small>":"<small>Normal = healthy simulation at fixed load</small>")+'</div><div class="readgrid">'+(source==="esp"?references.concat(extraChannels):references).map(([name,k,base,u,d])=>{
    const a=v[k], change=Number((a-base).toFixed(d));
-   return '<div><small>'+name+'</small><strong>'+ (Number.isFinite(a)?num(a,d)+' <small>'+u+'</small>':'—')+'</strong><span>Normal '+num(base,d)+' '+u+'</span>'+
-    (change?' <b class="change">'+(change>0?'+':'')+num(change,d)+'</b>':'')+'</div>';
+   return '<div><small>'+name+'</small><strong>'+ (Number.isFinite(a)?num(a,d)+' <small>'+u+'</small>':'—')+'</strong>'+(source==='esp'?'':'<span>Normal '+num(base,d)+' '+u+'</span>')+
+    (change&&source!=='esp'?' <b class="change">'+(change>0?'+':'')+num(change,d)+'</b>':'')+'</div>';
  }).join("")+'</div>';
 }
 function sensors(){
@@ -1120,17 +1140,17 @@ function sensors(){
 }
 async function tickSensors(){
  const i=chosen,g=generation, box=$('#readings');
- if(!box||document.hidden||source!=='cloud')return;
+ if(!box||document.hidden||source==='demo')return;
  const f=feed.get(i)||{next:0};feed.set(i,f);
  box.innerHTML=sensorGrid(i);
  if(f.busy||performance.now()<f.next)return;
- f.busy=true;f.next=performance.now()+950;
+ f.busy=true;f.next=performance.now()+cfg.interval*1000-80;
  const start=performance.now();
  try{
-  const res=await fetch('/api/data?kind=live&machine='+ids[i],{cache:'no-store',signal:AbortSignal.timeout(4500)});
+  const res=cloudReady||source==='esp'?await fleet('live',i):await fetch('/api/data?kind=live&machine='+ids[i],{cache:'no-store',signal:AbortSignal.timeout(4500)});
   if(!res.ok){if(res.status===409)f.next=performance.now()+60000;throw Error();}
   const x=await res.json();
-  if(x.machine_id!==ids[i]||x.kind!=='live'||x.simulation_only!==true)throw Error();
+  if(x.machine_id!==ids[i]||x.kind!=='live'||x.simulation_only!==(source==='cloud'))throw Error();
   f.value=x; f.at=start; f.error=false;
  }catch{f.error=true}
  finally{
@@ -1149,6 +1169,7 @@ function outlook(c,m,driver){
    line=(rate>0?'+':'')+num(rate,2)+' pts/h over '+num(h-a)+' h'+
     (c.status==='inspection'?'':'<br>In 10 h ≈ '+pct(projected)+' if trend holds');
  }
+ if(c.status==="warning"&&Number.isFinite(c.hours))line+='<br>Service near meter '+num(m.h+c.hours)+' h · ≈ '+num(c.hours/cfg.daily)+' workdays at '+cfg.daily+' h/day';
  return '<div class="outlook"><small>Health trend</small><p>'+line+'</p>'+
  (!driver?'<button data-work="new" data-component="'+k+'">Schedule inspection</button>':'')+'</div>';
 }
@@ -1160,7 +1181,7 @@ workDialog.id='workDialog';
 document.body.appendChild(workDialog);
 const workDate=s=>new Date(s).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'});
 const overdue=j=>!j.completed&&Date.parse(j.dueAt)<Date.now();
-const scopedJobs=()=>jobs.filter(j=>j.source===source&&scope().includes(j.machine)).sort((a,b)=>Number(!!a.completed)-Number(!!b.completed)||Date.parse(a.dueAt)-Date.parse(b.dueAt));
+const scopedJobs=()=>cloudReady&&source!=='demo'&&!sessionKey?[]:jobs.filter(j=>j.source===source&&scope().includes(j.machine)).sort((a,b)=>Number(!!a.completed)-Number(!!b.completed)||Date.parse(a.dueAt)-Date.parse(b.dueAt));
 function initWork(){
  try{
   const req=indexedDB.open('hicore-maintenance',1);
@@ -1179,7 +1200,7 @@ function maintenance(){
  const list=scopedJobs(), done=list.filter(j=>j.completed).length;
  return '<section>'+head('Maintenance jobs','<button class="primaryWork" data-work="new">+ New job</button>')+
  '<div class="workbar"><span>'+ (list.length-done)+' open · '+list.filter(overdue).length+' overdue · '+done+' completed</span><button data-work="report" '+(list.length?'':'disabled')+'>Print / Save PDF</button></div>'+
- '<div class="workbar"><small>'+ (workIssue||'Jobs and photos are saved on this browser only.')+'</small></div>'+
+ '<div class="workbar"><small>'+ (workIssue||(source!=='demo'&&cloudReady?(sessionKey?'Shared jobs · Photos stay on this browser':'Connect with a team key to see shared jobs'):'Jobs and photos are saved on this browser only.'))+'</small></div>'+
  (list.map(j=>'<div class="workbar job"><div class="grow"><b>'+title(j.machine)+' · '+esc(j.task)+'</b><small>'+esc(j.tech)+' · '+workDate(j.dueAt)+'</small></div><span class="tag '+(j.completed?'normal':overdue(j)?'inspection':'uncertain')+'">'+(j.completed?'Completed':overdue(j)?'Overdue':'Scheduled')+'</span><button data-work="'+j.id+'">'+(j.completed?'View':'Update')+'</button></div>').join('')||empty('No jobs scheduled for this fleet.'))+'</section>';
 }
 const workFields={task:'Job',tech:'Technician',component:'Component',prediction:'Prediction at booking',parts:'Spare parts replaced',cost:'Cost (₹)',down:'Downtime (hours)',correct:'Was the prediction correct?',actual:'Actual fault',cause:'Root cause',replaced:'Component replaced',action:'Action taken'};
@@ -1206,6 +1227,7 @@ async function photograph(file){
 function workAction(button){
  const id=button.dataset.work;
  if(role==='driver')return;
+ if(source!=='demo'&&cloudReady&&!sessionKey)return extraAction({dataset:{extra:'access'}});
  if(id==='report')return showReport(scopedJobs());
  const job=jobs.find(j=>j.id===id&&j.source===source);
  if(job?.completed)return showReport([job]);
@@ -1232,7 +1254,7 @@ function workAction(button){
  let prediction;
  function link(){
   const m=current(+e.unit.value),k=keys.find(k=>part[k]===e.component.value);
-  prediction=job?.prediction||(m.date?(k?fault[k]+' · '+states[m[k].status]+' · '+due(m[k]):states[m.status])+' · '+timestamp(m.date):'No forecast');
+  form.dataset.batch=job?.batchRef||m.meta?.record||'';prediction=job?.prediction||(m.date&&!m.device?(k?fault[k]+' · '+states[m[k].status]+' · '+due(m[k]):states[m.status])+' · '+timestamp(m.date):'No forecast');
   $('#booking').textContent='Forecast at booking · '+prediction;
  }
  e.unit.onchange=e.component.onchange=link;link();
@@ -1248,12 +1270,16 @@ function workAction(button){
   if(saveButton.disabled)return;
   saveButton.disabled=true;
   try{
-   const j={id:job?.id||crypto.randomUUID(),source:origin,machine:+e.unit.value,component:e.component.value,prediction,dueAt:new Date(e.dueAt.value).toISOString(),photos:[...(job?.photos||[])],completed:e.finish.checked?stamp():null};
+   const j={id:job?.id||crypto.randomUUID(),source:origin,batchRef:form.dataset.batch,machine:+e.unit.value,component:e.component.value,prediction,dueAt:new Date(e.dueAt.value).toISOString(),photos:[...(job?.photos||[])],completed:e.finish.checked?stamp():null};
    for(const [k,v] of new FormData(form))if(Object.hasOwn(workFields,k)){
     j[k]=v.trim();if(e[k].required&&!j[k])throw Error('Enter '+workFields[k]);
    }
    if(j.photos.length+e.images.files.length>6)throw Error('Maximum 6 photos per job.');
    for(const file of e.images.files)j.photos.push(await photograph(file));
+   if(origin!=="demo"&&cloudReady){
+    const res=await fleet("job",j.machine,{...j,photos:[]});
+    if(!res.ok)throw Error("Cloud save failed. Connect with a valid team key and try again.");
+   }
    await new Promise((resolve,reject)=>{
     const tx=workDB.transaction('jobs','readwrite');
     tx.oncomplete=resolve;tx.onabort=()=>reject(Error('Storage unavailable. Try fewer photos.'));
@@ -1263,6 +1289,134 @@ function workAction(button){
    workDialog.close();site="All sites";changePage('maintenance');render();
   }catch(err){form.querySelector('[role=alert]').textContent=err.message}
   finally{saveButton.disabled=false}
+ };
+ workDialog.showModal();
+}
+
+const extraChannels=[["Water temperature","water_temperature_c",0,"°C",2],["Tank level","tank_level_pct",0,"%",1],["Light sensor","ldr_raw",0,"ADC",0],["Turbidity","turbidity_ntu",0,"NTU",1],["Motor current","motor_current_a",0,"A",2],["Humidity","humidity_pct",0,"%",1]];
+const channel=k=>[...references,...extraChannels].find(a=>a[1]===k)?.[0]||k.replaceAll('_',' ');
+let cfg={batch:30,interval:1,refresh:3,stale:10,risk:50,daily:8,drift:20}, nextPoll=0,nextReplay=0,
+ cloudReady=false,sessionKey="",archive=[],arcCursor="",archiveMachine=0,archiveMessage="",arcEpoch=0;
+const metadata=x=>({anomaly:x.anomaly,changes:x.changes||[],matches:x.matches||[],record:x.record,batch:x.sample_count});
+function fleet(op,i=0,body,cursor=""){
+ const params=new URLSearchParams({op,src:op==='settings'?'cloud':source,machine:ids[i],cursor});
+ return fetch('/api/fleet?'+params,{method:body?"POST":"GET",headers:{"Content-Type":"application/json","x-fleet-access":sessionKey},cache:'no-store',signal:AbortSignal.timeout(12000),body:body?JSON.stringify(body):undefined});
+}
+async function bootFleet(){
+ try{const prefs=JSON.parse(localStorage.getItem('display17')||'{}');for(const k of ['interval','refresh','daily'])if(Number.isInteger(prefs[k])&&prefs[k]>=fields17[k][1]&&prefs[k]<=fields17[k][2])cfg[k]=prefs[k]}catch{}
+ if(local)return;
+ try{
+  const r=await fleet('settings');if(!r.ok)return;
+  cfg=await r.json();cloudReady=true;
+  if(source!=='demo')start();else render();
+ }catch{}
+}
+function hasSignal(i){const d=data[i]?.meta;return !!(d?.anomaly||d?.matches.length)}
+function priority(a,b){
+ const x=current(a),y=current(b);
+ return rank(x.status)-rank(y.status)||Number(hasSignal(b))-Number(hasSignal(a))||
+ (x.score??101)-(y.score??101)||(alerts([a])[0]?.hours??Infinity)-(alerts([b])[0]?.hours??Infinity)||a-b;
+}
+function intelligence(list){
+ return list.filter(hasSignal).sort(priority).map(i=>{
+  const m=data[i].meta;
+  const notes=m.matches.map(t=>title(ids.indexOf(t.peer))+' · '+part[t.component]+' · '+esc(t.basis)+' · '+timestamp(t.date));
+  if(m.anomaly)notes.unshift(m.changes.length?m.changes.map(c=>esc(channel(c.field))+' '+num(c.percent)+'%').join(' · '):'Unusual combination of readings. Compare load and check sensor quality.');
+  return '<div class="signal17"><b>'+title(i)+' · '+(m.matches.length?'Similar earlier fault pattern':'Unusual pattern')+'</b><div>'+notes.join('<br>')+'</div><small>'+(m.matches.length?'Compare operating conditions before diagnosing.':'Check the batch in History.')+'</small></div>';
+ }).join('');
+}
+async function loadArchive(more=false){
+ if(source==='demo')return;
+ const g=generation, id=++arcEpoch, i=archiveMachine;
+ if(!more){archive=[];arcCursor=''}
+ archiveMessage="Loading saved batches…";
+ try{
+  if(!cloudReady)throw Error("Cloud archive not connected");
+  const r=await fleet('history',i,null,arcCursor);
+  if(!r.ok)throw Error(r.status===403?"Connect to view device history":"Archive unavailable");
+  const p=await r.json();if(id!==arcEpoch||g!==generation)return;
+  archive.push(...p.items);arcCursor=p.cursor;archiveMessage=archive.length?"":"No completed batches yet";
+  for(const x of p.items)if(x.status==='SUCCESS'){
+    const date=new Date(x.generated_at).toISOString();
+    save({...normalize(x),source,i,date,id:[source,i,x.run_id,date].join('|')});
+  }
+ }catch(e){if(g===generation&&id===arcEpoch)archiveMessage=e.message}
+ if(page==='history')render();
+}
+function archivePanel(){
+ if(source==='demo'||role==='driver'||(source==='cloud'&&!cloudReady))return '';
+ return '<section>'+head('Saved batches',select('archiveMachine',machines(),archiveMachine))+
+ '<div class="workbar"><small>'+esc(archiveMessage||"Available while the machine is offline")+'</small></div>'+
+ archive.map((x,n)=>'<div class="workbar job"><div class="grow"><b>'+timestamp(x.generated_at)+'</b><small>Readings '+num(x.first_seq,0)+'–'+num(x.seq,0)+' · '+(x.status==='OBSERVED'?'Device':pct(x.health_index))+(x.anomaly?' · Anomaly':'')+'</small></div>'+tag(x.overall)+'<button data-extra="batch" data-n="'+n+'">View</button></div>').join('')+
+ (arcCursor?'<div class="workbar"><button data-extra="more">Older batches</button></div>':'')+'</section>';
+}
+function showBatch(x){
+ const parts=Object.entries(x.components||{}).map(([k,c])=>'<article><b>'+part[k]+' · '+pct(c.health_index)+' · '+states[c.status]+'</b><p>'+esc(c.evidence)+'</p>'+
+ (c.estimated_range_h?'Service in '+num(c.estimated_hours_remaining)+' h · '+c.estimated_range_h.map(h=>num(h)).join('–')+' h':'')+
+ '<div>'+Object.entries(c.risk_by_horizon).map(([h,r])=>esc(h)+' h '+num(100*r)+'%').join(' · ')+'</div></article>').join('');
+ const channels=Object.keys(x.stats);
+ const rows=channels.map(k=>{
+  const a=x.stats[k],values=x.samples.map(r=>r[k]);
+  const points=values.map((v,i)=>Number.isFinite(v)?(i*100/(values.length-1))+','+(a.high===a.low?13:24-22*(v-a.low)/(a.high-a.low)):'').join(' ');
+  return '<div class="job workbar"><div class="grow"><b>'+esc(channel(k))+'</b><small>Min '+num(a.low,3)+' · Mean '+num(a.mean,3)+' · Max '+num(a.high,3)+' · Δ '+num(a.change,3)+'</small></div><svg width="110" height="28" viewBox="0 0 100 26"><polyline points="'+points+'" fill="none" stroke="#167965" stroke-width="2"/></svg></div>'
+ }).join('');
+ workDialog.innerHTML='<div class="row"><h2>'+title(archiveMachine)+' · '+timestamp(x.generated_at)+'</h2><button data-close>Close</button></div><p>'+x.sample_count+' readings · '+(x.anomaly?'Unusual pattern':'Batch record')+'</p>'+parts+
+ (x.matches||[]).map(t=>'<p>Similar pattern · '+esc(t.peer)+' · '+esc(t.component)+' · '+esc(t.basis)+'</p>').join('')+
+ (role==='mechanic'?rows+'<button data-csv>Export batch CSV</button>':'');
+ workDialog.querySelector('[data-close]').onclick=()=>workDialog.close();
+ if(role==='mechanic')workDialog.querySelector('[data-csv]').onclick=()=>{
+  const csv=['seq,'+channels.join(','),...x.samples.map((r,i)=>[x.first_seq+i,...channels.map(k=>r[k]??'')].join(','))].join('\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=x.machine_id+'-'+x.seq+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+ };
+ workDialog.showModal();
+}
+const fields17={batch:['Readings per batch',20,50],interval:['Sensor refresh (s)',1,30],refresh:['Forecast refresh (s)',2,60],stale:['Offline after (s)',5,120],daily:['Work hours per day',1,24],risk:['Plan service risk (%)',30,80],drift:['ESP32 change alert (%)',5,100]};
+function settingsPage(){
+ return '<section>'+head('Fleet settings','<button class="primaryWork" data-extra="config">Edit settings</button>')+
+ '<div class="workbar"><small>'+(cloudReady?'Cloud configuration · Applies to incoming data':'Display settings available · Connect V17 for cloud controls')+'</small></div><div class="readgrid">'+Object.entries(fields17).filter(([k])=>cloudReady||['interval','refresh','daily'].includes(k)).map(([k,[label]])=>'<div><small>'+label+'</small><strong>'+cfg[k]+'</strong></div>').join('')+'</div></section>';
+}
+async function syncWork(){
+ if(!cloudReady||source==='demo'||!sessionKey)return;
+ const g=generation;let cursor='',rows=[];
+ try{
+  do{
+   const r=await fleet('jobs',0,null,cursor);if(!r.ok)throw Error();
+   const x=await r.json();rows.push(...x.items);cursor=x.cursor;
+  }while(cursor&&g===generation);
+  if(g!==generation)return;
+  for(const j of rows){
+   const old=jobs.find(x=>x.id===j.id);
+   jobs=jobs.filter(x=>x.id!==j.id).concat({...j,photos:old?.photos||[]});
+  }
+  if(workDB)workIssue='';
+ }catch{workIssue='Shared jobs unavailable. Check access.'}
+ if(page==='maintenance')render();
+}
+function extraAction(b){
+ const op=b.dataset.extra;
+ if(op==='more')return loadArchive(true);
+ if(op==='batch')return showBatch(archive[+b.dataset.n]);
+ if(op==='access'&&sessionKey){sessionKey='';jobs=jobs.filter(j=>j.source==='demo');workIssue='';start();return}
+ const config=op==='config';
+ workDialog.innerHTML='<form><div class="row"><h2>'+(config?'Edit fleet settings':'Cloud access')+'</h2><button type="button" data-close>Close</button></div>'+
+ (config?'<div class="workform">'+Object.entries(fields17).filter(([k])=>cloudReady||['interval','refresh','daily'].includes(k)).map(([k,[label,min,max]])=>'<label>'+label+' ('+min+'–'+max+')<input name="'+k+'" required type="number" min="'+min+'" max="'+max+'" value="'+cfg[k]+'"></label>').join('')+'</div>':'')+
+ (config&&!cloudReady?'<p>Display settings apply to this browser. Connect AWS to edit the prediction batch.</p>':'<p><label>'+(config?'Developer':'Team or developer')+' key<input type="password" autocomplete="off" name="access" placeholder="Session only"></label></p>')+'<p role="alert"></p><button class="primaryWork">'+(config?'Save settings':'Connect')+'</button></form>';
+ workDialog.querySelector('[data-close]').onclick=()=>workDialog.close();
+ workDialog.querySelector('form').onsubmit=async ev=>{
+  ev.preventDefault();const fd=new FormData(ev.target),old=sessionKey;
+  sessionKey=String(fd.get('access')).trim()||old;
+  try{
+   if(config&&!cloudReady){
+    cfg={...cfg,...Object.fromEntries(['interval','refresh','daily'].map(k=>[k,Number(fd.get(k))]))};
+    localStorage.setItem('display17',JSON.stringify({interval:cfg.interval,refresh:cfg.refresh,daily:cfg.daily}));
+    workDialog.close();render();return;
+   }
+   if(!cloudReady)throw Error('Connect the AWS service first.');
+   const r=config?await fleet('settings',0,Object.fromEntries(Object.keys(fields17).map(k=>[k,Number(fd.get(k))]))):await fleet('jobs',0);
+   if(!r.ok)throw Error('Check access key and cloud configuration.');
+   if(config)cfg=await r.json();
+   workDialog.close();start();render()
+  }catch(e){sessionKey=old;workDialog.querySelector('[role=alert]').textContent=e.message}
  };
  workDialog.showModal();
 }

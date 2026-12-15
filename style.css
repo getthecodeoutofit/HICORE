@@ -1036,3 +1036,8 @@ section {
  #workDialog[open]{position:static;display:block;overflow:visible;width:auto;height:auto;max-height:none;max-width:none;padding:0}
  #workDialog::backdrop{background:white}
 }
+.signal17{border-left:4px solid #b86a05;background:#ffF4E2;color:#733e02;padding:15px 20px;line-height:1.6;overflow-wrap:anywhere}
+.signal17 small{color:#75420d}
+#tools{flex-wrap:wrap}
+#workDialog article p{margin:6px 0}
+#workDialog .workbar{padding:12px 0}
