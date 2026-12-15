@@ -1176,14 +1176,23 @@ function outlook(c,m,driver){
  const k=c.k;
  const points=(source==='demo'?replay[chosen].slice(0,step+1).map(r=>[r.h,r[k].score]):
  (m.timeline||[]).map(r=>[r.operating_hours,r[k+'_health']])).filter(([h,v])=>Number.isFinite(h)&&validHealth(v)).slice(-6);
- let line="Collecting health history";
- if(points.length>=3&&points.at(-1)[0]>points[0][0]){
-   const [a,b]=points[0], [h,v]=points.at(-1),rate=(v-b)/(h-a);
-   const projected=Math.min(100,Math.max(0,v+10*rate));
-   line=(rate>0?'+':'')+num(rate,2)+' pts/h over '+num(h-a)+' h'+
-    (c.status==='inspection'?'':'<br>In 10 h ≈ '+pct(projected)+' if trend holds');
+ let line="Waiting for more readings";
+ if(points.length>=3 && points.at(-1)[0]>points[0][0]){
+   // Describe the net change at whole percentage precision.
+   const start=Math.round(points[0][1]), end=Math.round(points.at(-1)[1]);
+   line=end<start?"Health is declining":end>start?"Health is improving":"Little change in health";
  }
- if(c.status==="warning"&&Number.isFinite(c.hours))line+='<br>Service near meter '+num(m.h+c.hours)+' h · ≈ '+num(c.hours/cfg.daily)+' workdays at '+cfg.daily+' h/day';
+ if(c.limit || c.status==="inspection"){
+   line+=" · Inspection needed now";
+ }else if(c.status==="warning"){
+   if(Number.isFinite(c.hours) && c.hours>0 && cfg.daily>0){
+     const days=Math.round(c.hours/cfg.daily);
+     line+=days<1?" · Service likely within one workday":
+       " · Service likely in about "+days+(days===1?" workday":" workdays");
+   }else{
+     line+=" · Plan service soon";
+   }
+ }
  return '<div class="outlook"><small>Health trend</small><p>'+line+'</p>'+
  (!driver?'<button data-work="new" data-component="'+k+'">Schedule inspection</button>':'')+'</div>';
 }
