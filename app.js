@@ -634,7 +634,7 @@ function explanation(c, m) {
 function prediction() {
   const m = data[chosen];
   if(m?.device)return intelligence([chosen])+empty("ESP32 · Sensor trends only. Hydraulic service timing requires validated field models.")+(role==="driver"?"":'<button class="primaryWork" data-work="new">Schedule inspection</button>');
-  if (!m) return empty("Waiting for a complete forecast for " + title(chosen));
+  if (!m) return '<section>'+empty("Waiting for a complete forecast for " + title(chosen))+'<div class="workbar">'+jump('history','View history',chosen)+'</div></section>';
   const driver = role === "driver";
   return (
     intelligence([chosen])+"<section>" +
@@ -1224,7 +1224,7 @@ async function photograph(file){
  canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);image.close();
  return canvas.toDataURL('image/jpeg',.8);
 }
-function workAction(button){
+function workAction(button,previousBatch=null){
  const id=button.dataset.work;
  if(role==='driver')return;
  if(source!=='demo'&&cloudReady&&!sessionKey)return extraAction({dataset:{extra:'access'}});
@@ -1232,7 +1232,7 @@ function workAction(button){
  const job=jobs.find(j=>j.id===id&&j.source===source);
  if(job?.completed)return showReport([job]);
  if(workIssue)return alert(workIssue);
- const origin=source,selected=job?.machine??(scope().includes(chosen)?chosen:scope()[0]);
+ const origin=source,selected=previousBatch?ids.indexOf(previousBatch.machine_id):job?.machine??(scope().includes(chosen)?chosen:scope()[0]);
  const component=job?.component||part[button.dataset.component]||'General';
  const field=(k,type='text',extra='')=>'<label>'+workFields[k]+'<input name="'+k+'" type="'+type+'" value="'+esc(job?.[k]??(k==='task'&&component!=='General'?component+' inspection':''))+'" '+extra+'></label>';
  const options=(k,values,current='')=>'<label>'+workFields[k]+'<select name="'+k+'">'+values.map(v=>'<option '+(current===v?'selected':'')+' value="'+esc(v)+'">'+esc(v||'Select')+'</option>').join('')+'</select></label>';
@@ -1251,9 +1251,10 @@ function workAction(button){
  '<p role="alert"></p><button class="primaryWork" type="submit">Save job</button></form>';
  const form=$('#jobForm'), e=form.elements, set=form.querySelector('fieldset');
  if(job)e.component.disabled=true;
+ if(previousBatch)e.unit.disabled=true;
  let prediction;
  function link(){
-  const m=current(+e.unit.value),k=keys.find(k=>part[k]===e.component.value);
+  const m=previousBatch?(previousBatch.components?{...normalize(previousBatch),date:previousBatch.generated_at}:{meta:metadata(previousBatch),device:true}):current(+e.unit.value),k=keys.find(k=>part[k]===e.component.value);
   form.dataset.batch=job?.batchRef||m.meta?.record||'';prediction=job?.prediction||(m.date&&!m.device?(k?fault[k]+' · '+states[m[k].status]+' · '+due(m[k]):states[m.status])+' · '+timestamp(m.date):'No forecast');
   $('#booking').textContent='Forecast at booking · '+prediction;
  }
@@ -1362,8 +1363,11 @@ function showBatch(x){
  }).join('');
  workDialog.innerHTML='<div class="row"><h2>'+title(archiveMachine)+' · '+timestamp(x.generated_at)+'</h2><button data-close>Close</button></div><p>'+x.sample_count+' readings · '+(x.anomaly?'Unusual pattern':'Batch record')+'</p>'+parts+
  (x.matches||[]).map(t=>'<p>Similar pattern · '+esc(t.peer)+' · '+esc(t.component)+' · '+esc(t.basis)+'</p>').join('')+
- (role==='mechanic'?rows+'<button data-csv>Export batch CSV</button>':'');
+ (role==='mechanic'?rows+'<div class="row"><button data-csv>Export batch CSV</button><button data-inspect class="primaryWork">Schedule inspection</button></div>':'');
  workDialog.querySelector('[data-close]').onclick=()=>workDialog.close();
+ if(role==='mechanic')workDialog.querySelector('[data-inspect]').onclick=()=>{
+  workDialog.close();site='All sites';workAction({dataset:{work:'new'}},x);
+ };
  if(role==='mechanic')workDialog.querySelector('[data-csv]').onclick=()=>{
   const csv=['seq,'+channels.join(','),...x.samples.map((r,i)=>[x.first_seq+i,...channels.map(k=>r[k]??'')].join(','))].join('\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=x.machine_id+'-'+x.seq+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
