@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HICORE | Model review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7f9;color:#202832;font:15px/1.5 Arial,sans-serif;font-variant-numeric:tabular-nums}
+header,section,form,.bar,article{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header,section,article,form{background:white;padding:20px;border:1px solid #e1e5e9;border-radius:12px}
+header{border-radius:0;padding:16px 5%;justify-content:space-between}header b{font-size:20px;letter-spacing:-1px}i{font-weight:1000;color:#ef561b;margin-right:8px}
+main{width:min(1080px,92%);margin:32px auto}h1,h2,p{margin:0}h1{font-size:30px}h2{font-size:18px}
+a{color:#34465a;text-decoration:none}a:hover{text-decoration:underline}.bar{justify-content:space-between;margin-bottom:18px}
+select,button,input{font:inherit;padding:9px 12px;background:white;color:inherit;border:1px solid #ccd4dc;border-radius:7px;max-width:100%}
+button{background:#202832;color:white;cursor:pointer}form{margin-bottom:16px}section,article{margin-bottom:16px}section{justify-content:space-between}
+[hidden]{display:none!important}small,label{font-size:13px;color:#566371}strong{font-size:30px;display:block}article{display:block;min-width:0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}progress{accent-color:#2e637f;width:100%;height:10px;margin:12px 0}
+#state{border-left:4px solid #e45215}#log{display:block;overflow:auto}table{width:100%;text-align:left;border-collapse:collapse;font-size:14px;margin-top:12px}
+td,th{padding:10px 8px;border-top:1px solid #eee;white-space:nowrap}th{color:#66727e;font-weight:500}
+#notice{color:#874114;margin:12px 0}#range{width:100%;padding:0;accent-color:#e45215}label input{display:block}
+@media(max-width:620px){.grid{grid-template-columns:1fr;gap:0}main{margin:20px auto}form label,form input{width:100%}}
+</style>
+<header><b><i>H</i> HICORE</b><a id="back" href="developer.html">← Back to dashboard</a></header>
+<main>
+<div class="bar"><h1>Model review</h1><select aria-label="Source" id="mode"><option value="demo">Recorded simulation</option><option value="aws">AWS telemetry</option></select></div>
+<form hidden id="connect"><label>Machine ID<input required id="machine" value="EX-037" pattern="(EX|DEV)-[0-9]{3}"></label><label>Team or developer key<input required id="access" type="password" autocomplete="off"></label><button>Load readings</button><button id="stop" type="button">Disconnect</button></form>
+<p id="notice" role="status"></p>
+<div id="report" hidden>
+<section><div><h2 id="unit"></h2><small id="date"></small></div><small id="origin"></small><input type="range" id="range" aria-label="Saved reading" min="0"></section>
+<section id="state"><div><small>Maintenance outlook</small><h2 id="decision"></h2></div><div><small>Pattern check</small><h2 id="signal"></h2></div><div><small>Oil condition</small><h2 id="oil"></h2></div></section>
+<p id="advice" style="margin-bottom:16px"></p><div class="grid" id="cards"></div>
+<section id="log"><h2>Prediction history</h2><table><thead><tr><th>Time · UTC</th><th>Pump health</th><th>Filter health</th><th>Maintenance outlook</th></tr></thead><tbody id="rows"></tbody></table></section>
+</div>
+<small>Models trained on simulated equipment. Remaining life is an uncalibrated estimate in model hours. Confirm conditions by inspection before making service decisions.</small>
+</main>
+<script src="recorded.js"></script><script src="review.js"></script></html>

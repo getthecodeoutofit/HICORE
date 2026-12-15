@@ -879,6 +879,7 @@ function render() {
         "</button>",
     )
     .join("");
+  if(role==="developer"||role==="mechanic") $("nav").innerHTML+='<button data-review="1">'+icon("predictions")+'Model review</button>';
   $("#connection").textContent =
     (source === "demo" ? (paused ? "Paused" : "Playing") : source==="esp"?"ESP32":"AWS fleet") +
     (last ? " · " + last : "");
@@ -1030,6 +1031,7 @@ document.onchange = (e) => {
 document.onclick = (e) => {
   if(e.target.closest("dialog"))return;
   const b = e.target.closest("button");
+  if(b?.dataset.review){location.href="review.html?from="+role;return}
   if(b?.dataset.extra)return extraAction(b);
   if(b?.hasAttribute("data-work"))return workAction(b);
   if (!b) {
