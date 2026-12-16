@@ -72,30 +72,42 @@ function reset(){
  skip=0;el("kind").value="all";version++;clearTimeout(timer);records=[];el('report').hidden=true;el('notice').textContent='';
 }
 function switchSource(){
- reset();el('access').value='';
+ reset();
  el('connect').hidden=el('mode').value==='demo';
- if(el('connect').hidden)load(recorded);
+ if(el('connect').hidden)load(recorded);else el('connect').requestSubmit();
 }
 el('range').oninput=()=>{el('kind').value='all';skip=20*Math.floor((records.length-1-Number(el('range').value))/20);show()};
 el('mode').onchange=switchSource;
-el('machine').oninput=el('access').oninput=reset;
-el('stop').onclick=()=>{reset();el('access').value=''};
+el('machine').oninput=reset;
+el('stop').onclick=()=>{
+ if(el('stop').textContent==='Resume'){el('connect').requestSubmit();return}
+ version++;clearTimeout(timer);el('stop').textContent='Resume';el('notice').textContent='Updates paused';
+};
 el('connect').onsubmit=async e=>{
  e.preventDefault();reset();
+ el('stop').textContent='Pause';
  const id=version,mid=el('machine').value;
  el('notice').textContent='Checking AWS…';
  async function poll(){
   if(id!==version)return;
+  if(document.hidden){timer=setTimeout(poll,10000);return}
   try{
-   const res=await fetch('/api/review?machine='+encodeURIComponent(mid),{cache:'no-store',headers:{'x-fleet-access':el('access').value},signal:AbortSignal.timeout(15000)});
+   const res=await fetch('/api/review?machine='+encodeURIComponent(mid),{cache:'no-store',signal:AbortSignal.timeout(15000)});
    if(id!==version)return;
-   if(!res.ok){el('report').hidden=true;el('notice').textContent=res.status===403?'Check your team or developer key.':res.status===503?'The AWS model service is not connected.':'Unable to read predictions. Try again.';return}
+   if(!res.ok){
+    el('report').hidden=true;
+    el('notice').textContent=res.status===403?'This machine is private.':res.status===503?'AWS is not configured. Choose Recorded simulation to view the sample.':'Unable to load predictions. Retrying…';
+    if(res.status>=500)timer=setTimeout(poll,15000);
+    return;
+   }
    const data=await res.json();
    if(id!==version)return;
    el('notice').textContent='';load(data.history.reverse());
-   timer=setTimeout(poll,10000);
-  }catch{if(id===version)el('notice').textContent='Connection interrupted. Reload to check for new readings.'}
+   if(!data.history.length)el('notice').textContent='Waiting for '+mid+' readings · Checking every 10 seconds';
+  }catch{if(id===version)el('notice').textContent='Connection interrupted. Retrying…'}
+  if(id===version)timer=setTimeout(poll,10000);
  }
  await poll();
 };
+if(location.protocol==='file:'||new URLSearchParams(location.search).get('preview')==='1')el('mode').value='demo';
 switchSource();

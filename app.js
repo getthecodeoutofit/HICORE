@@ -215,7 +215,7 @@ async function refresh() {
         });
         if (!res.ok)
           throw Error(
-            res.status===403?"Connect with team key":res.status === 503
+            res.status===403?"Device access is closed":res.status === 503
               ? "Check AWS configuration"
               : "Connection unavailable",
           );
@@ -472,7 +472,7 @@ const reviewed = new Set();
 const alertId = (i, k) =>
   [source, i, data[i].run, k, data[i][k].status].join("|");
 const auditLog=new Map();
-const acknowledged = (x) => reviewed.has(alertId(x.i, x.k)) || (sessionKey&&[...auditLog.values()].some(r=>r.ref===alertId(x.i,x.k)));
+const acknowledged = (x) => reviewed.has(alertId(x.i, x.k)) || ([...auditLog.values()].some(r=>r.ref===alertId(x.i,x.k)));
 async function reviewAlert(ack,event){
  const [j,k]=ack.split('-'),m=data[j];
  if(!event&&m?.[k]){
@@ -483,11 +483,10 @@ async function reviewAlert(ack,event){
  }
  if(!event||source!==event.source)return;
  if(local||role==='driver'){save(event);render();return}
- if(!sessionKey)return extraAction({dataset:{extra:'access'},resume:()=>reviewAlert(ack,event)});
  try{
   const response=await fleet('job',event.i,{source,machine:event.i,id:event.id,task:'Alert review',prediction:JSON.stringify(event),photos:[]});
   if(!response.ok)throw Error();
-  if(sessionKey&&event.source===source)auditLog.set(event.id,event);
+  if(event.source===source)auditLog.set(event.id,event);
   render();
  }catch{alert('Review could not be saved. Check your connection and retry.')}
 }
@@ -811,7 +810,7 @@ function historyRow(r,time){
 function filtered() {
   const start = from ? +new Date(from + "T00:00:00") : -Infinity,
     end = to ? +new Date(to + "T23:59:59.999") : Infinity;
-  return [...records.values(),...(sessionKey?auditLog.values():[])]
+  return [...records.values(),...auditLog.values()]
     .filter(
       (r) =>
         r.source === source && keepEvent(r) &&
@@ -858,7 +857,7 @@ function historyPage() {
     (source === "demo"
       ? "Simulation · Local forecasts"
       : shared || "AWS simulation · Local and shared records") +
-    (sessionKey?" · Shared reviews":"")+" · Local time</div>" +
+    (!local?" · Shared reviews":"")+" · Local time</div>" +
     (rows.length?'<div class="line21 headings21"><span>Machine / time</span><span>Event</span><span>Meter</span><span>Health</span><span>Status</span><span>Details</span></div>':'')+
     datedRows(rows.slice(offset,offset+30),r=>r.date,historyRow)+
     (!rows.length
@@ -984,7 +983,6 @@ function render() {
     history: historyPage,
   }[page]();
   if(role==="developer" && ["home","settings"].includes(page)) $("#tools").innerHTML="";
-  if(!local&&role!=="driver"&&(role==="developer"||page==="maintenance"||source==="esp"||page==="history"||page==="predictions"||page==="alerts"||sessionKey))$("#tools").insertAdjacentHTML("beforeend",'<button data-extra="access">'+(sessionKey?"Disconnect":"Connect")+'</button>');
   animateDials(previous);
   if ($("#readings") && !feed.has(chosen)) tickSensors();
   if (
@@ -1030,7 +1028,7 @@ document.onchange = (e) => {
   switch (e.target.id) {
     case "archiveMachine": archiveMachine=+v;loadArchive();return;
     case "role":
-      if((v==='driver'||role==='developer')&&v!==role&&sessionKey){sessionKey='';auditLog.clear();jobs=[];jobMessage='';feed.clear();archive=[];if(source==='esp')data=[];}
+      if((v==='driver'||role==='developer')&&v!==role){auditLog.clear();jobs=[];jobMessage='';feed.clear();archive=[];if(source==='esp')data=[];}
       role = v;jobMessage='';
       site = "All sites";
       changePage("home");
@@ -1120,7 +1118,7 @@ document.onclick = (e) => {
       ].join("  /  "),
     );
   if (b.id === "refresh") {
-    if(source==='demo'&&['maintenance','history'].includes(page)&&sessionKey)syncWork();
+    if(source==='demo'&&['maintenance','history'].includes(page)&&!local)syncWork();
     if (source !== "demo") {
       if(page==="history")syncHistory();if(page==="maintenance"||page==="history")syncWork();refresh();
       return;
@@ -1140,7 +1138,7 @@ openHistory().then(() => {
   start();
   setInterval(() => {
     if (!document.hidden) {
-      if(sessionKey&&!requestBusy&&!workDialog.open&&Date.now()-lastSync>15000&&(page==='maintenance'||page==='history'||(page==='home'&&role==='mechanic')))syncWork();
+      if(!local&&!requestBusy&&!workDialog.open&&Date.now()-lastSync>15000&&(page==='maintenance'||page==='history'||(page==='home'&&role==='mechanic')))syncWork();
       if (source !== "demo") {if(performance.now()>=nextPoll){nextPoll=performance.now()+cfg.refresh*1000-80;refresh()}}
       else if (!paused && performance.now()>=nextReplay) {
         nextReplay=performance.now()+cfg.refresh*1000-80;
@@ -1244,7 +1242,7 @@ const requestedAt=j=>/^r\d{13}-/.test(j.id)?Number(j.id.slice(1,14)):0;
 const jobTime=j=>j.completed||j.dueAt||requestedAt(j);
 const jobRank=j=>j.completed?3:pendingJob(j)?0:overdue(j)?1:2;
 const sharedWork=()=>!local;
-const scopedJobs=()=>sharedWork()&&!sessionKey?[]:jobs.filter(j=>j.source===source&&scope().includes(j.machine)).sort((a,b)=>jobRank(a)-jobRank(b)||(jobRank(a)===1||jobRank(a)===2?1:-1)*(+new Date(jobTime(a)) - +new Date(jobTime(b))));
+const scopedJobs=()=>jobs.filter(j=>j.source===source&&scope().includes(j.machine)).sort((a,b)=>jobRank(a)-jobRank(b)||(jobRank(a)===1||jobRank(a)===2?1:-1)*(+new Date(jobTime(a)) - +new Date(jobTime(b))));
 function jobLine(j){
  const pending=pendingJob(j);
  const caption=j.completed?'Completed':pending?'Requested':overdue(j)?'Overdue':'Scheduled';
@@ -1255,7 +1253,7 @@ function jobLine(j){
 }
 function inbox(){
  const list=scopedJobs().filter(pendingJob);
- if(!list.length)return sharedWork()&&!sessionKey?'<section>'+head('Inspection requests','<button data-extra="access">Connect to view</button>')+'</section>':'';
+ if(!list.length)return "";
  return '<section>'+head('Inspection requests · '+list.length,jump('maintenance','All jobs'))+list.map(jobLine).join('')+'</section>';
 }
 function missingJobs(){
@@ -1266,23 +1264,20 @@ function maintenance(history=false){
  const open=allJobs.filter(j=>!j.completed);
  const canEdit=role==='mechanic'&&!history;
  const titleText=history?'Maintenance history':role==='owner'?'Inspection requests':'Maintenance jobs';
- const locked=sharedWork()&&!sessionKey;
- if(locked)return '<section>'+head(titleText,'<button class="primaryWork" data-extra="access">Connect</button>')+empty('Use your team key to see shared requests and maintenance records.')+'</section>';
  const past=history?done.filter(j=>hist<0||j.machine===hist):done;
- const missing=sharedWork()&&sessionKey&&!workIssue?missingJobs().length:0;
+ const missing=sharedWork()&&!workIssue?missingJobs().length:0;
  return '<section>'+head(titleText,canEdit?'<button class="primaryWork" data-work="new">+ New job</button>':!history?jump('predictions','Request inspection'):'')+
  (history?'<div class="workbar">'+select('historyMachine',{'-1':'All machines',...machines()},hist)+'</div>':'')+
  '<div class="workbar"><span>'+(history?'':open.filter(pendingJob).length+' requested · '+open.filter(j=>!pendingJob(j)).length+' scheduled · '+open.filter(overdue).length+' overdue · ')+past.length+' completed</span><button data-work="report" '+((history?past:allJobs).length?'':'disabled')+'>Print / Save PDF</button></div>'+
- '<div class="workbar"><small role="status">'+esc(workIssue||jobMessage||(sharedWork()?'Shared with your team · Photos stay on this device':'Saved on this device only'))+'</small>'+
+ '<div class="workbar"><small role="status">'+esc(workIssue||jobMessage||(sharedWork()?'Public demo · Photos stay on this device':'Saved on this device only'))+'</small>'+
  (missing?'<button data-work="import">Upload '+missing+' local job'+(missing===1?'':'s')+'</button>':'')+'</div>'+
  (!history&&open.length?'<div class="day21">Open requests and jobs</div>'+open.map(jobLine).join(''):'')+
  (past.length?datedRows(past,j=>j.completed,jobLine):history||!open.length?empty(history?'No completed maintenance yet.':'No inspections yet.'):'')+'</section>';
 }
 async function saveWork(j){
  if(sharedWork()){
-  if(!sessionKey)throw Error('Connect to save a shared job.');
   const r=await fleet('job',j.machine,{...j,photos:[]});
-  if(!r.ok)throw Error('Cloud save failed. Reconnect and try again.');
+  if(!r.ok)throw Error('Cloud save failed. Please retry.');
  }
  workEpoch++;
  jobs=jobs.filter(x=>x.id!==j.id||x.source!==j.source).concat(j);
@@ -1306,7 +1301,7 @@ async function requestInspection(k){
  const i=chosen,origin=source,m=current(i),component=part[k]||'General';
  const prediction=m.date&&!m.device?(m[k]?fault[k]+' · '+states[m[k].status]+' · '+due(m[k]):states[m.status])+' · '+timestamp(m.date):'No forecast';
  try{
-  if(sharedWork()&&!await syncWork())throw Error('Cannot check the shared queue. Please reconnect.');
+  if(sharedWork()&&!await syncWork())throw Error('Cannot check the shared queue. Please retry.');
   if(origin!==source)return;
   const existing=jobs.find(j=>j.machine===i&&j.component===component&&j.source===origin&&!j.completed);
   if(!existing)await saveWork({id:'r'+Date.now()+'-'+crypto.randomUUID(),source:origin,machine:i,component,task:component+' inspection',tech:'',dueAt:null,completed:null,photos:[],batchRef:m.meta?.record||'',prediction});
@@ -1316,8 +1311,8 @@ async function requestInspection(k){
  site='All sites';changePage('maintenance');render();
 }
 async function syncWork(){
- if(!sharedWork()||!sessionKey||role==='driver')return false;
- const g=generation,key=sessionKey,epoch=++workEpoch,origin=source;
+ if(!sharedWork()||role==='driver')return false;
+ const g=generation,epoch=++workEpoch,origin=source;
  let cursor='',rows=[];
  lastSync=Date.now();
  try{
@@ -1326,7 +1321,7 @@ async function syncWork(){
    if(!r.ok)throw Error();
    const x=await r.json();rows.push(...x.items);cursor=x.cursor;
   }while(cursor&&g===generation&&epoch===workEpoch);
-  if(g!==generation||key!==sessionKey||epoch!==workEpoch)return false;
+  if(g!==generation||epoch!==workEpoch)return false;
   for(const row of rows){
    if(!row.id.startsWith('review-'))continue;
    try{
@@ -1382,14 +1377,13 @@ async function photograph(file){
 async function workAction(button,previousBatch=null){
  const id=button.dataset.work;
  if(role==='driver')return;
- if(sharedWork()&&!sessionKey)return extraAction({dataset:{extra:'access'},resume:()=>workAction(button,previousBatch)});
  if(id==='report')return showReport(scopedJobs().filter(j=>page!=='history'||(j.completed&&(hist<0||j.machine===hist))));
  if(id==='import'){
   button.disabled=true;
   try{
    if(!await syncWork())return;
-   const list=missingJobs(),key=sessionKey;
-   for(const j of list){if(source!==j.source||key!==sessionKey)throw Error();await saveWork(j)}
+   const list=missingJobs();
+   for(const j of list){if(source!==j.source)throw Error();await saveWork(j)}
    jobMessage='Uploaded '+list.length+' maintenance records. Photos stay on this device.';
   }catch{workIssue='Upload interrupted. Refresh to check saved records.'}
   render();return;
@@ -1410,7 +1404,7 @@ async function workAction(button,previousBatch=null){
  options('component',['General',...components],component)+field('task','text','required maxlength="120"')+field('tech','text','required maxlength="80"')+
  '<label>Scheduled date & time<input type="datetime-local" name="dueAt" value="'+date+'" required></label>'+
  field('parts')+field('cost','number','min="0" step=".01"')+field('down','number','min="0" step=".01"')+
- '</div><p id="booking"></p><label>Inspection photographs · up to 6<input name="images" type="file" multiple accept="image/jpeg,image/png,image/webp"></label>'+
+ '</div><p id="booking"></p><small>Public demo · Use sample details only. Photos stay on this device.</small><label>Inspection photographs · up to 6<input name="images" type="file" multiple accept="image/jpeg,image/png,image/webp"></label>'+
  (job?.photos||[]).map(p=>'<img src="'+p+'" alt="Inspection">').join('')+
  '<label class="closeJob"><input type="checkbox" name="finish"> Complete inspection</label><fieldset hidden disabled><legend>Technician feedback</legend><div class="workform">'+options('correct',['','Yes','No','Partially','No prediction'])+
  options('actual',['','Pump wear','Filter restriction','Oil contamination','Overheating','Multiple faults','No fault','Other'])+field('cause')+
@@ -1456,11 +1450,11 @@ async function workAction(button,previousBatch=null){
 const extraChannels=[["Water temperature","water_temperature_c",0,"°C",2],["Tank level","tank_level_pct",0,"%",1],["Light sensor","ldr_raw",0,"ADC",0],["Turbidity","turbidity_ntu",0,"NTU",1],["Motor current","motor_current_a",0,"A",2],["Humidity","humidity_pct",0,"%",1]];
 const channel=k=>[...references,...extraChannels].find(a=>a[1]===k)?.[0]||k.replaceAll('_',' ');
 let cfg={batch:30,interval:1,refresh:3,stale:10,risk:50,daily:8,drift:20}, nextPoll=0,nextReplay=0,
- cloudReady=false,sessionKey="",archive=[],arcCursor="",archiveMachine=0,archiveMessage="",arcEpoch=0;
+ cloudReady=false,archive=[],arcCursor="",archiveMachine=0,archiveMessage="",arcEpoch=0;
 const metadata=x=>({anomaly:x.anomaly,changes:x.changes||[],matches:x.matches||[],record:x.record,batch:x.sample_count});
 function fleet(op,i=0,body,cursor=""){
  const params=new URLSearchParams({op,src:op==='settings'?'cloud':source,machine:ids[i],cursor});
- return fetch('/api/fleet?'+params,{method:body?"POST":"GET",headers:{"Content-Type":"application/json","x-fleet-access":sessionKey},cache:'no-store',signal:AbortSignal.timeout(12000),body:body?JSON.stringify(body):undefined});
+ return fetch('/api/fleet?'+params,{method:body?"POST":"GET",headers:{"Content-Type":"application/json","x-hicore-demo":"1"},cache:'no-store',signal:AbortSignal.timeout(12000),body:body?JSON.stringify(body):undefined});
 }
 async function bootFleet(){
  try{const prefs=JSON.parse(localStorage.getItem('display17')||'{}');for(const k of ['interval','refresh','daily'])if(Number.isInteger(prefs[k])&&prefs[k]>=fields17[k][1]&&prefs[k]<=fields17[k][2])cfg[k]=prefs[k]}catch{}
@@ -1493,7 +1487,7 @@ async function loadArchive(more=false){
  try{
   if(!cloudReady)throw Error("Cloud archive not connected");
   const r=await fleet('history',i,null,arcCursor);
-  if(!r.ok)throw Error(r.status===403?"Connect to view device history":"Archive unavailable");
+  if(!r.ok)throw Error(r.status===403?"Device access is closed":"Archive unavailable");
   const p=await r.json();if(id!==arcEpoch||g!==generation)return;
   archive.push(...p.items);arcCursor=p.cursor;archiveMessage=archive.length?"":"No completed batches yet";
   for(const x of p.items)if(x.status==='SUCCESS'){
@@ -1564,30 +1558,23 @@ function extraAction(b){
  if(op==='snapshot')return showSaved(records.get(b.dataset.record)||auditLog.get(b.dataset.record));
  if(op==='more')return loadArchive(true);
  if(op==='batch')return showBatch(archive[+b.dataset.n]);
- if(op==='access'&&sessionKey){sessionKey='';auditLog.clear();jobs=[];jobMessage='';workIssue='';start();return}
- const config=op==='config';
- workDialog.innerHTML='<form><div class="row"><h2>'+(config?'Edit fleet settings':'Cloud access')+'</h2><button type="button" data-close>Close</button></div>'+
- (config?'<div class="workform">'+Object.entries(fields17).filter(([k])=>cloudReady||['interval','refresh','daily'].includes(k)).map(([k,[label,min,max]])=>'<label>'+label+' ('+min+'–'+max+')<input name="'+k+'" required type="number" min="'+min+'" max="'+max+'" value="'+cfg[k]+'"></label>').join('')+'</div>':'')+
- (config&&!cloudReady?'<p>Display settings apply to this browser. Connect AWS to edit the prediction batch.</p>':'<p><label>'+(config?'Developer':'Team or developer')+' key<input type="password" autocomplete="off" name="access" placeholder="Session only"></label></p>')+'<p role="alert"></p><button class="primaryWork">'+(config?'Save settings':'Connect')+'</button></form>';
+ if(op!=='config')return;
+ workDialog.innerHTML='<form><div class="row"><h2>Edit fleet settings</h2><button type="button" data-close>Close</button></div>'+
+ '<div class="workform">'+Object.entries(fields17).filter(([k])=>cloudReady||['interval','refresh','daily'].includes(k)).map(([k,[label,min,max]])=>'<label>'+label+' ('+min+'–'+max+')<input name="'+k+'" required type="number" min="'+min+'" max="'+max+'" value="'+cfg[k]+'"></label>').join('')+'</div>'+
+ '<p>'+(cloudReady?'Changes apply to the shared fleet.':'Display settings apply to this browser.')+'</p><p role="alert"></p><button class="primaryWork">Save settings</button></form>';
  workDialog.querySelector('[data-close]').onclick=()=>workDialog.close();
  workDialog.querySelector('form').onsubmit=async ev=>{
-  ev.preventDefault();const fd=new FormData(ev.target),old=sessionKey;
-  sessionKey=String(fd.get('access')||'').trim()||old;
+  ev.preventDefault();const fd=new FormData(ev.target);
   try{
-   if(config&&!cloudReady){
+   if(!cloudReady){
     cfg={...cfg,...Object.fromEntries(['interval','refresh','daily'].map(k=>[k,Number(fd.get(k))]))};
     localStorage.setItem('display17',JSON.stringify({interval:cfg.interval,refresh:cfg.refresh,daily:cfg.daily}));
     workDialog.close();render();return;
    }
-   if(config&&!cloudReady)throw Error('Connect the AWS service first.');
-   const r=config?await fleet('settings',0,Object.fromEntries(Object.keys(fields17).map(k=>[k,Number(fd.get(k))]))):await fleet('jobs',0);
-   if(!r.ok)throw Error('Check access key and cloud configuration.');
-   if(config)cfg=await r.json();
-   workDialog.close();workDialog.innerHTML='';
-   if(config){start();render();return}
-   if(b.resume){workIssue='';await b.resume();render();return}
-   await syncWork();if(page==='history')syncHistory();if(source==='esp')refresh();render()
-  }catch(e){sessionKey=old;const msg=workDialog.querySelector('[role=alert]');if(msg)msg.textContent=e.message;else{workIssue=e.message;render()}}
+   const r=await fleet('settings',0,Object.fromEntries(Object.keys(fields17).map(k=>[k,Number(fd.get(k))])));
+   if(!r.ok)throw Error(r.status===403?'Cloud changes are disabled.':'Could not save settings. Please retry.');
+   cfg=await r.json();workDialog.close();start();render();
+  }catch(e){workDialog.querySelector('[role=alert]').textContent=e.message}
  };
  workDialog.showModal();
 }

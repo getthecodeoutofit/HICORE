@@ -1,11 +1,13 @@
-# HICORE Fleet
+# HICORE Fleet · Public demonstration
 
-Use Vercel Other preset with the repository root. Keep HICORE_V9_API_URL and HICORE_V9_TOKEN for the legacy fallback. Until the separate AWS stack is connected, AWS fleet uses the earlier simulation service. Browser replay is available at /?preview=1.
+Anyone with the deployed URL can view fleet and device data, read or change service records and update global settings during the demo. The role picker changes the interface only. Use sample job details. Inspection photos stay local.
 
-## Fleet services
+## Vercel configuration
 
-Deploy the HICORE V17 CloudFormation package and import the four generated private environment variables in Vercel Production, then redeploy. Never put the environment file in Git. HICORE_URL and HICORE_KEY are server-only API settings. HICORE_ADMIN authorizes global settings writes. HICORE_TEAM allows device reads and maintenance jobs. Use Connect in the UI and reload to end the session. Roles are presentation filters. They do not provide identity verification. Protect production with individual authentication before operational use.
+Use the repository root and Other framework preset. Keep HICORE_URL and HICORE_KEY for the fleet API and HICORE_V2_URL and HICORE_V2_KEY for Model Review. All four belong in server-side Vercel environment variables. Keep HICORE_V9_API_URL and HICORE_V9_TOKEN for the legacy simulation service. This version does not read HICORE_TEAM or HICORE_ADMIN. Never commit secrets.
 
-Maintainer has live readings and batch charts. Developer sets the batch size and display cadence. Simulation history in AWS and ESP32 history use separate partitions. A local replay never modifies either archive. Inspection photos remain local. Maintenance updates save job metadata in the cloud after connection. Team access is required. Existing browser records do not migrate automatically.
+Model Review loads EX-037 from AWS automatically. The fleet dashboard still uses its separate fleet service. Select Simulation for a local replay, or open /?preview=1. Simulated jobs and reviews in the deployed app are shared. The recorded V2 run is available at /review.html?preview=1.
 
-Use the fixed-load healthy simulation only as a comparison for simulation. Real-device patterns are change alerts, with no field validation of timing. Service projections are expressed in operating hours. Workday conversion assumes the configured usage. At least three health points are needed for the separate ten-hour trend extrapolation.
+## End the demo
+
+Set HICORE_DEMO_OPEN to false in Vercel and redeploy. This blocks access to real devices, Model Review API, job records and fleet writes on that deployment. Legacy simulation and locally recorded examples remain available. Restrict or remove older public deployments separately. This switch does not undo changes or restore authentication. Before operational use implement individual accounts and role permissions.

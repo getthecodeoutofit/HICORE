@@ -24,8 +24,8 @@ td,th{padding:10px 8px;border-top:1px solid #eee;white-space:nowrap}th{color:#66
 </style>
 <header><b class="brand"><img src="hicore.svg" width="39" height="39" alt="">HICORE</b><a id="back" href="developer.html">← Back to dashboard</a></header>
 <main>
-<div class="bar"><h1>Model review</h1><select aria-label="Source" id="mode"><option value="demo">Recorded simulation</option><option value="aws">AWS telemetry</option></select></div>
-<form hidden id="connect"><label>Machine ID<input required id="machine" value="EX-037" pattern="(EX|DEV)-[0-9]{3}"></label><label>Team or developer key<input required id="access" type="password" autocomplete="off"></label><button>Load readings</button><button id="stop" type="button">Disconnect</button></form>
+<div class="bar"><h1>Model review</h1><select aria-label="Source" id="mode"><option value="aws">AWS telemetry</option><option value="demo">Recorded simulation</option></select></div>
+<form hidden id="connect"><label>Machine ID<input required id="machine" value="EX-037" pattern="(EX|DEV)-[0-9]{3}"></label><button>Load readings</button><button id="stop" type="button">Pause</button></form>
 <p id="notice" role="status"></p>
 <div id="report" hidden>
 <section><div><h2 id="unit"></h2><small id="date"></small></div><small id="origin"></small><input type="range" id="range" aria-label="Saved reading" min="0"></section>
