@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HICORE | Cloud data flow</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fbfbf9;color:#181d23;font:15px system-ui,sans-serif;--line:#dedfdb;--blue:#2772cd;--purple:#8146ce;--green:#008159;--orange:#bd6107}
+.wrap{width:min(1190px,92%);margin:auto}header{background:#161a1e;color:white}header .wrap,.brand,.line,nav,.tools,footer,.key{display:flex;align-items:center;gap:12px}header .wrap{height:62px;color:#c4c9cb}a{color:inherit;text-decoration:none}.brand{letter-spacing:3px;font-weight:600;color:white;font-size:18px;margin-right:6px;gap:8px}.brand svg{width:32px}.brand circle{fill:#a2e6b8}header small{margin-left:auto;border:1px solid #3e4349;border-radius:20px;padding:5px 12px;color:#e5ece8}header small:before,.key i{display:inline-block;width:8px;height:8px;border-radius:50%;background:#67dba8;margin-right:7px;content:""}
+h1,h2,p{margin:0}h1{font-size:clamp(30px,3.3vw,48px);line-height:1.1;letter-spacing:-.045em;font-weight:650;max-width:740px}p{color:#59616a;line-height:1.55}.intro{padding:30px 0 21px}.intro p{margin:11px 0 20px;font-size:16px}.line,footer{justify-content:space-between;flex-wrap:wrap}nav,.tools{gap:6px;flex-wrap:wrap}button,select{font:inherit;font-size:14px;font-weight:550;color:inherit;background:white;border:1px solid var(--line);border-radius:9px;padding:9px 14px;cursor:pointer}button:hover,select:hover{border-color:#83918d}button[aria-pressed=true]{background:#20262a;color:white;border-color:#20262a}button:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid #479fde;outline-offset:3px}#pause{min-width:95px}#pause span{font-size:11px;margin-right:7px}
+.canvas{background:#f2f1ed radial-gradient(#dadbd675 .85px,transparent 1px) 0 0/17px 17px;border-block:1px solid var(--line)}#map{position:relative;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:122px 5.8%;padding:43px 0 33px}#paths{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}.node{--c:var(--blue);position:relative;display:grid;justify-items:center;align-content:center;gap:4px;min-height:110px;padding:13px 3px 11px;background:#fff;border-radius:13px;box-shadow:0 2px 4px #24333708;font-weight:400}
+.node strong{font-size:16px;letter-spacing:-.03em}.node small{color:#646b72;font-size:13px}.node b{font-size:13px;font-weight:600;color:var(--c)}.node em{position:absolute;top:9px;left:10px;font:11px monospace;color:#737a80}.node svg{color:var(--c);width:25px;height:25px;margin-bottom:2px}.node:hover,.node[aria-current=true]{border-color:var(--c);box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 10%, transparent)}.key{gap:20px;flex-wrap:wrap;color:#4e555c;font-size:13px;padding-bottom:20px}.key span:last-child{margin-left:auto}.key i{background:var(--c)}
+#detail{display:grid;grid-template-columns:1fr 1.25fr 1.85fr;gap:28px;padding:26px 0 22px}h2{font-size:22px;letter-spacing:-.03em}label,.tag{display:block;color:#636b70;font-size:11px;letter-spacing:1.25px;font-weight:650;text-transform:uppercase;margin-bottom:8px}code{font-size:13px;overflow-wrap:anywhere;color:#195345;background:#edf3ef;padding:4px 6px;border-radius:5px;line-height:1.8}footer{border-top:1px solid var(--line);padding:18px 0 28px;font-size:14px;color:#576169}footer a{font-weight:650;color:#06664c}#status{flex:1}#step{display:flex;gap:6px;margin-top:11px}#step button{padding:5px 12px}
+@media(max-width:950px){.node strong{font-size:14px}.node small,.node b{font-size:12px}#map{column-gap:4%}#detail{gap:14px}.key{gap:12px}}
+@media(max-width:780px){.wrap{width:92%}header .wrap{height:53px;font-size:13px;gap:7px}.brand{font-size:15px;letter-spacing:2px}.brand svg{width:26px}header small{padding:4px 7px;font-size:10px}.intro{padding:20px 0 14px}.intro p{font-size:14px;margin:9px 0 13px}button,select{font-size:13px;padding:8px 10px}.line{gap:9px}#map{grid-template-columns:repeat(2,minmax(0,1fr));gap:36px 14%;padding:30px 0 20px}.node{min-height:82px;padding:8px 2px;gap:2px}.node svg{width:20px;height:20px}.node em{left:5px;top:6px;font-size:10px}.key{font-size:12px;gap:8px 14px}.key span:last-child{margin:0;width:100%}#detail{grid-template-columns:1fr;padding-top:17px}#step{margin:0}#detail>div:first-child{display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap}h2{font-size:19px}footer{align-items:flex-start;flex-direction:column}.tag{margin-bottom:4px}}
+</style>
+<header><div class="wrap"><a class="brand" href="https://hicore.vercel.app/"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 116 116" fill="none">
+
+<defs><linearGradient id="green" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#00d34d"/><stop offset="1" stop-color="#009c49"/></linearGradient></defs>
+<g stroke="url(#green)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+<path d="M74 43 48 5 15 49A38 38 0 1 0 83 71"/>
+<path d="M24 82H40L54 67H67L84 50H103"/></g>
+<circle cx="108" cy="50" r="7" fill="#16483e"/>
+</svg>
+ HICORE</a>Cloud data flow<small>Walkthrough</small></div></header>
+<main>
+<section class="wrap intro">
+<h1 id="title"></h1><p id="subtitle"></p>
+<div class="line"><nav aria-label="Data source"><button>Fleet simulator</button><button>ESP32</button><button>V2 models</button></nav>
+<div class="tools"><select id="unit" aria-label="Machine"></select><button id="pause"></button><select id="speed" aria-label="Animation speed"><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></div></div>
+</section>
+<section class="canvas"><div class="wrap">
+<div id="map"><svg id="paths" aria-hidden="true"></svg></div>
+<div class="key"><span><i style="--c:var(--blue)"></i>Sensor reading</span><span><i style="--c:var(--purple)"></i>Analysis</span><span><i style="--c:var(--orange)"></i>Dashboard request</span><span><i style="--c:var(--green)"></i>Response</span><span>Illustrative animation · Select any stage for details</span></div>
+</div></section>
+<section class="wrap" id="detail" aria-label="Stage details">
+<div><div><span class="tag" id="count"></span><h2 id="stage"></h2></div><div id="step"><button aria-label="Previous stage" id="prev">←</button><button aria-label="Next stage" id="next">→</button></div></div>
+<div><span class="tag">Receives</span><p id="input"></p><code id="route"></code></div>
+<div><span class="tag">What happens next</span><p id="desc"></p></div></section>
+</main>
+<footer class="wrap"><strong>AWS Sydney</strong><span id="status" role="status"></span><button id="check">Check AWS</button><a id="open">Open dashboard →</a></footer>
+<script>
+const $=id=>document.getElementById(id),tabs=[...document.querySelectorAll('nav button')],unit=$('unit'),map=$('map'),svg=$('paths'),mobile=matchMedia('(max-width:780px)');
+const icons=[
+'M3 17h14a2 2 0 1 1 0 4H3a2 2 0 1 1 0-4ZM3 15V9h5V5h4l3 10ZM13 7l4-4 5 10-3 2-2-2h4',
+'M3 6h18v12H3zM7 2v4m5-4v4m5-4v4M7 18v4m5-4v4m5-4v4M8 10h8v4H8z',
+'M8 18H6A5 5 0 0 1 6 8a7 7 0 0 1 13 2a4 4 0 0 1 0 8h-3M12 22V11m-4 4 4-4 4 4',
+'M3 5h4v4H3zM17 3h4v4h-4zM17 17h4v4h-4zM7 7h5v12h5M12 7V5h5',
+'M5 3h6l7 17h4M3 21l7-13m-2-5 8 18h6',
+'M3 6a9 3.5 0 1 0 18 0 9 3.5 0 1 0-18 0M3 6v12a9 3.5 0 0 0 18 0V6M3 12a9 3.5 0 0 0 18 0',
+'M2 12h5l3-9 4 18 3-9h5',
+'M8 3H4v18h4m8-18h4v18h-4M8 12h8m-3-3 3 3-3 3',
+'M12 3 2 20h20Z',
+'M2 4h20v14H2zM9 21h6m-3-3v3M6 14v-3m5 3V8m5 6V6'
+];
+const colors=['#2772cd','#8146ce','#bd6107','#008159'];
+let mode=0,at=0,items=[],nodes=[],dots=[],elapsed=0,last=0,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,request;
+function build(){
+const v=mode===2,e=mode===1,id=unit.value,topic=(v?'hicore/v2/':e?'hicore-device/':'hicore/')+id+'/telemetry',api=v?'/review':'/fleet',url=v?'/api/review?machine='+id:'/api/fleet?op=live&src='+(e?'esp':'cloud')+'&machine='+id;
+$('title').textContent=['How four excavators send readings to the fleet dashboard','How ESP32 readings reach the maintainer','How a reading becomes a prediction'][mode];
+$('subtitle').textContent=['Follow one machine through AWS. Sensors update with each reading. Forecasts use a full batch from that machine.','Follow a device reading from the gateway to Sensors, then see how HICORE compares changes across machines.','Follow EX-037 through the separate model review service. These results appear in Model Review, outside the four-machine fleet.'][mode];
+items=[
+[e?1:0,v?'V2 simulator':e?'ESP32':'Simulator',id,v?'Test sequence':e?'Device readings':'1 sample/s target',v?'Recorded test readings for EX-037.':e?'Measurements from the connected sensors.':'One CSV row per machine from the four-machine sender.',v?'send.py --publish':e?'MQTT over TLS':'send_four.py --publish',e?'The gateway packages the readings with the machine ID and sequence, then publishes to its device topic.':'The sender publishes JSON to AWS IoT Core using the AWS SDK over HTTPS with QoS 1. The topic identifies the machine.'],
+[2,'AWS IoT Core','Message broker',e?'MQTT':'HTTPS publish','A sensor message from '+id+'.',topic,'The broker receives the message and checks which IoT rules match its topic. A successful publish alone does not confirm a saved prediction.'],
+[3,'IoT rule','Topic filter','Route to Lambda','A matching publication from the broker.',topic.replace(id,'+'),v?'The rule extracts the excavator ID from the topic and invokes the model worker.':'The rule adds the machine ID from the topic and the AWS arrival time. Lambda uses that time to track freshness even when the device clock drifts.'],
+[4,'AWS Lambda',v?'Model worker':'Fleet ingestion',v?'Check state':'Validate reading','The JSON reading and routing fields.',v?'bridge.process':'handler.handler',v?'The worker checks the machine ID, loads previous state from DynamoDB and skips duplicate or late events. It runs the models inside the same function.':'Lambda checks the source, machine, sequence and fields. It writes each valid sample and the latest reading to DynamoDB before checking for a complete batch.'],
+[5,'DynamoDB',v?'State & predictions':'Readings & history',v?'Per excavator':'Per machine',v?'The worker’s state, reading and prediction.':'Individual samples and completed batch results.',v?'STATE · P#…':'live · last · archive',v?'DynamoDB provides the previous state for the next reading. The worker saves the updated state and prediction together in one transaction.':'Lambda reads consecutive samples for this machine. The latest reading is available immediately. Saved batches and forecasts remain available in History after publishing stops.'],
+[6,v?'ML models':e?'Sensor trends':'Fleet analysis','Inside Lambda',v?'5 trained models':'20–50 readings',v?'One accepted reading and its previous state.':'A complete batch from '+id+'.',v?'predict':'30 samples by default',v?'Isolation Forest flags anomalies. Pump and filter models assess condition and two survival models estimate remaining hours. The worker saves results in DynamoDB. Early readings may have insufficient history.':e?'The fleet function measures sensor changes and looks for similar past inspections. It saves observations without claiming a field-validated failure time.':'The fleet function evaluates pump, filter and oil trends, compares past cases and saves the forecast and batch statistics in DynamoDB. A service estimate is not an exact failure time.'],
+[4,'AWS Lambda',v?'Review reader':'Fleet API handler',v?'Latest 20 results':'Read by machine','An authorized request from API Gateway.',v?'bridge.api':'handler.handler',v?'A separate reader queries DynamoDB for up to 20 recent prediction summaries and returns them to API Gateway.':'The same fleet function handles reads. It queries DynamoDB for the requested machine and returns the latest sample, forecast or saved history.'],
+[7,'API Gateway','AWS HTTP API','GET '+api,'A server request from Vercel.',api,'API Gateway invokes the Lambda read handler. The handler checks authorization and sends a JSON response back through the gateway.'],
+[8,'Vercel','Website server','Server-side key','A dashboard request for '+id+'.',url,'The server adds the private AWS service key and forwards the request to API Gateway. Only the response data travels back to the browser.'],
+[9,v?'Model Review':e?'Sensors':'Dashboard','Your browser',v?'Poll every 3 s':e?'1 s default':'1 s / 5 s defaults','JSON from the Vercel function.',v?'review.html':e?'Maintainer · Sensors':'Sensors · Predictions',v?'Model Review asks for recent results every three seconds. These estimates use simulated data.':'The browser asks for sensor readings every second and fleet results every five seconds by default. A refresh can return the same data until the next reading or batch arrives.']
+];
+nodes.forEach(n=>n.remove());
+nodes=items.map(([icon,title,sub,value],i)=>{
+let n=document.createElement('button');n.className='node';n.style.setProperty('--c',colors[i<5?0:i===5?1:3]);
+n.innerHTML='<em>'+String(i+1).padStart(2,'0')+'</em><svg viewBox="0 0 24 24" fill="'+(icon===8?'currentColor':'none')+'" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="'+icons[icon]+'"/></svg><strong>'+title+'</strong><small>'+sub+'</small><b>'+value+'</b>';
+n.onclick=()=>{select(i);if(mobile.matches)$('detail').scrollIntoView({block:'nearest'})};map.append(n);return n});
+$('open').href='https://hicore.vercel.app/'+(v?'review.html':'');
+select(at);draw();check();
+}
+function select(i){
+at=(i+10)%10;nodes.forEach((n,j)=>n.setAttribute('aria-current',j===at));
+$('count').textContent='Stage '+(at+1)+' of 10';
+['stage','input','route','desc'].forEach((k,j)=>$(k).textContent=items[at][[1,4,5,6][j]]);
+}
+$('prev').onclick=()=>select(at-1);$('next').onclick=()=>select(at+1);
+function draw(){
+let cols=mobile.matches?2:5;
+nodes.forEach((n,i)=>{let row=Math.floor(i/cols);n.style.gridArea=(row+1)+' / '+(row%2?cols-i%cols:i%cols+1)});
+svg.replaceChildren();dots=[];
+function add(tag,props){let el=document.createElementNS(svg.namespaceURI,tag);for(let k in props)el.setAttribute(k,props[k]);svg.append(el);return el}
+let boxes=nodes.map(n=>({x:n.offsetLeft+n.offsetWidth/2,y:n.offsetTop+n.offsetHeight/2,w:n.offsetWidth/2,h:n.offsetHeight/2}));
+function link(a,b,c,label,offset=0){
+let A=boxes[a],B=boxes[b],dx=B.x-A.x,dy=B.y-A.y,h=!dy,diag=dx&&dy,s=Math.sign(h?dx:dy),color=colors[c];
+let x=A.x+(h?s*A.w:offset),y=A.y+(h?offset:s*A.h),u=B.x-(h?s*B.w:-offset),v=B.y-(h?-offset:s*B.h);
+if(diag){x+=s*(mobile.matches?1:-1)*A.w*.59;u-=s*(mobile.matches?1:-1)*B.w*.59}
+let path=add('path',{d:'M'+x+' '+y+' L'+u+' '+v,stroke:color,'stroke-opacity':.52,'stroke-width':1.6});
+add('path',{d:'M-7 -4L0 0L-7 4Z',fill:color,transform:'translate('+u+' '+v+') rotate('+Math.atan2(v-y,u-x)*180/Math.PI+')'});
+if(label&&(!mobile.matches||(!h&&!diag))){
+let t=add('text',{x:(x+u)/2+(h?0:diag?-40:9),y:h?(a<5?y-A.h-10:y+A.h+19):(y+v)/2+(diag?-22:4),'font-size':mobile.matches?10:12,'text-anchor':h||diag?'middle':'start',fill:'#525a61'});t.textContent=label;
+}
+return path}
+function stream(paths,c,duration,num=1){for(let j=0;j<num;j++)dots.push({paths:paths.map(p=>[p,p.getTotalLength()]),duration,shift:j/num,dot:add('circle',{r:4.8,stroke:'white','stroke-width':1.3,fill:colors[c]})})}
+const ml=mode===2;
+stream(['publish','match','invoke',ml?'state':'save'].map((l,i)=>link(i,i+1,0,l)),0,4800,3);
+stream([link(4,5,1,'',-13),link(5,4,1,window.innerWidth<1050?'':ml?'state / result':'batch / result',13)],1,3000);
+stream([link(9,8,2,'',-6),link(8,7,2,'',-6),link(7,6,2,'',-6),link(6,4,2,'',-10)],2,4800,2);
+stream([link(4,6,3,'query / result',10),link(6,7,3,'JSON',6),link(7,8,3,'HTTPS',6),link(8,9,3,'render',6)],3,4800,2)
+paint()
+}
+function paint(){for(let d of dots){let t=(elapsed/d.duration+d.shift)%1*d.paths.length,[p,len]=d.paths[Math.floor(t)],pt=p.getPointAtLength(len*(t%1));d.dot.setAttribute('cx',pt.x);d.dot.setAttribute('cy',pt.y)}}
+function frame(now){if(playing){elapsed+=Math.min(70,now-last)*$('speed').value;paint();requestAnimationFrame(frame)}last=now}
+function play(){ $('pause').innerHTML=playing?'<span>II</span>Pause':'<span>▶</span>Play';if(playing)requestAnimationFrame(frame)}
+$('pause').onclick=()=>{playing=!playing;play()};
+async function check(){
+request?.abort();let ctrl=request=new AbortController(),s=$('status'),id=unit.value,v=mode===2;
+if(location.protocol==='file:'){s.textContent='Open the hosted page to check saved readings.';$('check').hidden=true;return}
+s.textContent='Checking '+id+'…';
+const timer=setTimeout(()=>ctrl.abort(),12000);
+try{
+const r=await fetch(items[8][5],{cache:'no-store',signal:ctrl.signal});if(!r.ok)throw Error();
+const data=await r.json();if(ctrl!==request)return;
+const row=v?data.history[0]:data,stamp=v?row?.received:row?.timestamp;
+if(!stamp){s.textContent=id+' · No saved '+(v?'predictions':'readings')+' returned';return}
+let time=new Date(stamp).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+s.textContent=id+' · '+(v?'Last prediction':(data.status==='STALE'?'Last saved reading':'Latest reading')+' #'+row.seq)+' · '+time+' IST';
+}catch{if(request===ctrl)s.textContent=id+' · Could not reach the cloud service.'}finally{clearTimeout(timer)}}
+$('check').onclick=check;
+function switchTo(i){mode=i;at=0;tabs.forEach((t,j)=>t.setAttribute('aria-pressed',i===j));unit.replaceChildren(...(i===2?['EX-037']:['sim-01','sim-02','sim-03','mvp-01']).map(id=>new Option(id,id)));build()}
+tabs.forEach((t,i)=>t.onclick=()=>switchTo(i));unit.onchange=build;switchTo(0);play();new ResizeObserver(draw).observe(map);
+</script>
+</html>
