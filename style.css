@@ -1086,3 +1086,30 @@ section {
 }
 @media(max-width:365px){#crumb:after{content:"";padding-left:29px}}
 .tabs21{flex-wrap:wrap}.job .grow{min-width:min(200px,100%);overflow-wrap:anywhere}.job small{display:block;margin-top:4px}
+.comparison{container-type:inline-size;--accent:#ac6313}
+.comparison.normal{--accent:#087c64}
+.comparison.inspection{--accent:#b62435}
+.comparison p{line-height:1.5;color:#495563}
+.comparison table{border-collapse:collapse;width:100%;font-size:13px;margin:14px 0}
+.comparison th,.comparison td{text-align:right;padding:10px 0 10px 5px;border-bottom:1px solid var(--line);font-weight:400}
+.comparison th:first-child{text-align:left;padding-left:0;width:40%}
+.comparison td:nth-child(2){font-weight:700}
+.comparison thead,.comparison td:last-child,.comparison>small{color:#606c77}
+.comparison th small{display:block;font-size:11px;color:var(--accent);margin:2px 0 5px}
+.refBar{height:5px;background:#edf0f1;position:relative;border-radius:4px}
+.refBar i{display:block;height:100%;border-radius:4px;background:var(--accent)}
+.refBar:after{content:"";position:absolute;left:33.33%;top:-3px;height:11px;border-left:2px solid #1b2128}
+@container(max-width:290px){.comparison table{font-size:12px}.comparison th:first-child{width:36%}}
+.health26 .row{flex-wrap:wrap;gap:8px;padding-block:14px}
+.chartBody{padding:0 22px 18px}
+.chartBody svg{display:block;width:100%;font:12px Arial;fill:#465363;margin:12px 0}
+.healthKey,.healthBands{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;font-size:12px;color:#505c66}
+.healthKey b{font-weight:400}
+.healthKey b:before{content:"";display:inline-block;width:20px;margin-right:6px;vertical-align:middle;border-top:3px solid #183a36}
+.healthKey b:nth-child(2):before{border-top-style:dashed}
+.healthKey b:last-child:before{border-top:5px solid #b62435}
+.healthBands span{color:#08705b}
+.healthBands span:nth-child(2){color:#905604}
+.healthBands span:last-child{color:#a32a31}
+.chartBody p{margin:14px 0 0;font-weight:600;line-height:1.6}
+@media(max-width:700px){.chartBody{padding:0 12px 14px}.healthBands,.healthKey{gap:7px;font-size:11px}.healthKey b:before{width:13px}}

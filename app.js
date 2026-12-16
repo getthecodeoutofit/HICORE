@@ -617,56 +617,144 @@ function table() {
     "</section>"
   );
 }
-function explanation(c, m) {
-  const readings = {
-    pump: [
-      ["Case drain", "pump_case_drain_flow_lpm", "L/min"],
-      ["Vibration", "pump_vibration_rms_mm_s", "mm/s"],
-    ],
-    filter: [
-      ["Inlet pressure", "filter_inlet_pressure_bar_g", "bar"],
-      ["Outlet pressure", "filter_outlet_pressure_bar_g", "bar"],
-    ],
-    oil: [
-      ["Temperature", "oil_temperature_c", "°C"],
-      ["Oil level", "oil_level_pct", "%"],
-    ],
-  };
-  return (
-    '<div class="reason"><b>' +
-    (c.status === "normal" ? "No active alert" : fault[c.k]) +
-    "</b><p>" +
-    (c.limit
-      ? "The model reports that the reference limit was reached."
-      : c.status === "normal"
-        ? "The model reports normal component health."
-        : "The model flagged this component for review.") +
-    "</p>" + (c.evidence ? "<p>"+esc(c.evidence)+"</p>" : "") +
-    "<b>Factors raising risk</b><ul>" +
-    (c.drivers
-      ?.filter(Boolean)
-      .map((d,i) => "<li>" + esc(d) + (c.factors?.[i] ? " · +" + num(c.factors[i].log_odds_contribution,2)+" log odds ("+num(c.factors[i].source_horizon_h,0)+" h)" : "") + "</li>")
-      .join("") || "<li>No factors supplied</li>") +
-    "</ul>" +
-    readings[c.k]
-      .map(
-        ([label, k, u]) =>
-          '<div class="row">' +
-          label +
-          "<b>" +
-          (Number.isFinite(m.sensor?.[k])
-            ? num(m.sensor[k], 2) + " " + u
-            : "—") +
-          "</b></div>",
-      )
-      .join("") +
-    "</div>"
-  );
+function explanation(c,m){
+ const s=m.sensor||{};
+ const diff=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)?a-b:null;
+ const fields=[...references,["Pressure rise","rise",200,"bar",2]];
+ const values={...s,delta:diff(s.filter_inlet_pressure_bar_g,s.filter_outlet_pressure_bar_g),
+  rise:diff(s.pump_outlet_pressure_bar_g,s.pump_inlet_pressure_bar_g)};
+ const order={pump:[2,3,11,1,6],filter:[10,8,9,1,0],oil:[5,0,4]};
+ const reason={
+  pump:"Higher case drain can indicate internal leakage. Check delivery flow and pressure at the same load.",
+  filter:"A larger pressure drop across the filter at similar flow and temperature can indicate a restriction.",
+  oil:"More particles can indicate contamination or wear. Oil temperature and level help interpret the sample."
+ };
+ const drivers=(c.drivers||[]).map(x=>/wear trend/i.test(x)?'rate of wear':/mean wear/i.test(x)?'average wear':/wear estimate/i.test(x)?'estimated wear':/operating hours/i.test(x)?'operating hours':/window length/i.test(x)?'batch duration':null).filter(Boolean);
+ const basis=drivers.length&&c.status!=='normal'?'<p>Risk rose with '+drivers.slice(0,2).join(' and ')+'.</p>':'';
+ const rows=order[c.k].map(i=>{
+  const [name,key,base,u,d]=fields[i],v=values[key],ok=Number.isFinite(v);
+  const change=ok&&base>0?Math.round(100*(v/base-1)):null;
+  const label=change===null?'':change===0?'Near normal':Math.abs(change)+'% '+(change>0?'above':'below');
+  const fmt=x=>num(x,d)+' '+u;
+  return '<tr><th scope="row">'+(key==='delta'?'Pressure drop':name)+
+   (label?'<small>'+label+'</small><div class="refBar"><i style="width:'+Math.max(0,Math.min(100,(100+change)/3))+'%"></i></div>':'')+
+   '</th><td>'+(ok?fmt(v):'—')+'</td><td>'+fmt(base)+'</td></tr>';
+ }).join('');
+ return '<div class="reason comparison '+c.status+'"><b>'+(c.status==='normal'?'No active alert':fault[c.k])+
+  '</b><p>'+reason[c.k]+'</p>'+basis+'<table><thead><tr><th>Parameter</th><th>Now</th><th>Normal</th></tr></thead><tbody>'+rows+
+  '</tbody></table><small>Last reading in the prediction batch. The tick marks the healthy reference at fixed load.</small></div>';
+}
+
+// Keep compact scores, never the raw sensor arrays, while browsing archive pages.
+let batchZoom=false;
+const healthCache=new Map();
+async function fetchHealth(i,cache){
+ const g=generation;
+ cache.busy=true;cache.error=false;
+ try{
+  for(let j=0;j<4;j++){
+   if(g!==generation||chosen!==i||page!=='predictions')break;
+   const res=await fleet('history',i,null,cache.cursor);
+   if(!res.ok)throw Error();
+   const p=await res.json();
+   if(g!==generation)return;
+   for(const x of p.items){
+    if(x.machine_id!==ids[i]||x.status!=='SUCCESS'||!validHealth(x.health_index))continue;
+    cache.rows.set(x.generated_at,{date:x.generated_at,score:x.health_index,run:x.run_id,h:x.operating_hours});
+   }
+   cache.cursor=p.cursor;
+   if(!cache.cursor||Date.parse(p.items.at(-1)?.generated_at)<Date.now()-30*86400000){cache.cursor='';break}
+  }
+ }catch{cache.error=true}
+ finally{
+  cache.busy=false;
+  if(g===generation&&chosen===i&&page==='predictions')render();
+ }
+}
+function healthChart(m){
+ const demo=source==='demo',day=86400000,now=new Date();
+ const ordinal=d=>Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/day;
+ let cache=healthCache.get(chosen);
+ if(!demo&&cloudReady&&!cache&&page==='predictions'){
+  cache={rows:new Map(),cursor:''};healthCache.set(chosen,cache);fetchHealth(chosen,cache);
+ }
+ const rows=new Map(cache?.rows);
+ if(!demo)for(const r of records.values()){
+  if(r.i===chosen&&r.source===source&&!r.action&&validHealth(r.score))rows.set(r.date,r);
+ }
+ if(m&&!demo)rows.set(m.date,m);
+ const sorted=[...rows.values()].filter(r=>Number.isFinite(Date.parse(r.date))).sort((a,b)=>Date.parse(a.date)-Date.parse(b.date));
+ const daily=new Map();
+ for(const r of sorted){
+  const d=ordinal(new Date(r.date))-ordinal(now);
+  if(d>=-29&&d<=0)daily.set(d,r);
+ }
+ // Forecast in operating hours, without mixing simulation restarts.
+ const history=new Map();
+ if(m){
+  if(demo)for(const r of replay[chosen].slice(0,step+1))history.set(r.h,r.score);
+  else{
+   for(const r of sorted)if(r.run===m.run&&Number.isFinite(r.h)&&r.h<=m.h)history.set(r.h,r.score);
+   for(const r of m.timeline||[]){
+    const scores=keys.map(k=>r[k+'_health']);
+    if(scores.every(validHealth)&&Number.isFinite(r.operating_hours)&&r.operating_hours<=m.h)
+     history.set(r.operating_hours,Math.min(...scores));
+   }
+  }
+  history.set(m.h,m.score);
+ }
+ const series=[...history].sort((a,b)=>a[0]-b[0]),recent=series.slice(-6);
+ const zoom=batchZoom&&series.length>1;
+ const points=demo||zoom?series.map(([h,score])=>[(h-m.h)/cfg.daily,{score}]).filter(([d])=>d>=-29):[...daily];
+ const more=cache?.busy?'Loading batches…':cache?.error||cache?.cursor?'<button class="link" data-health-more="1">'+(cache.error?'Retry history':'Load older batches')+'</button>':'';
+ const toggle=series.length>1?'<button class="link" data-zoom-health="1">'+(zoom?'Show 30 days':'View batches')+'</button>':'';
+ const heading=head(zoom?'Machine health · Recent batches':'Machine health · 30 days','<div class="row">'+more+toggle+'</div>');
+ if(!points.length)return '<section>'+heading+empty('No saved health scores in the last 30 days')+'</section>';
+ const small=window.innerWidth<700,w=small?360:950,left=32,right=w-14,top=22,bottom=203;
+ const span=zoom?Math.max(.1,-points[0][0]):29;
+ const X=d=>left+(d<0?d/span*.75:d/28)*(right-left)+.75*(right-left),Y=v=>bottom-v*(bottom-top)/100;
+ const text=(x,y,str,anchor='middle')=>'<text x="'+x+'" y="'+y+'" text-anchor="'+anchor+'">'+str+'</text>';
+ const line=(x,y,u,v,style)=>'<line x1="'+x+'" y1="'+y+'" x2="'+u+'" y2="'+v+'" '+style+'/>';
+ const date=d=>new Date(now.getFullYear(),now.getMonth(),now.getDate()+d).toLocaleDateString('en-GB',{day:'numeric',month:'short'});
+ let svg='';
+ for(const [hi,lo,color] of [[100,70,'#eaf7f1'],[70,40,'#fff5df'],[40,0,'#fff0ef']])
+  svg+='<rect x="'+left+'" width="'+(right-left)+'" y="'+Y(hi)+'" height="'+(Y(lo)-Y(hi))+'" fill="'+color+'"/>';
+ for(const v of [100,70,40,20,0])svg+=text(left-5,Y(v)+4,v,'end')+line(left,Y(v),right,Y(v),v===20?'stroke="#cb7777" stroke-dasharray="4 4"':'stroke="#192732" opacity=".09"');
+ for(const d of zoom?[-span,-span/2,7]:small?[-29,-15,7]:[-29,-22,-15,-8,7])svg+=text(X(d),222,d===7?'+7 days':zoom?num(d*cfg.daily)+' h':demo?d+'d':date(d),d===7?'end':d===-span?'start':'middle');
+ svg+=line(X(0),top,X(0),bottom,'stroke="#556473" stroke-dasharray="3 3"')+text(X(0),14,zoom&&!demo&&issues[chosen]?'Last batch':'Today');
+ let prev;
+ for(const [d,r] of points){
+  if(prev&&(demo||zoom||d-prev[0]===1))svg+=line(X(prev[0]),Y(prev[1].score),X(d),Y(r.score),'stroke="#183a36" stroke-width="2.5"');
+  svg+='<circle cx="'+X(d)+'" cy="'+Y(r.score)+'" r="'+(d===0?4:2.5)+'" fill="#183a36"><title>'+(demo||zoom?num(-d*cfg.daily)+' h ago':date(d))+' · '+pct(r.score)+'</title></circle>';
+  prev=[d,r];
+ }
+ let note=m?'Waiting for three batches in this run':'Last saved scores · Forecast paused';
+ const fresh=m&&(demo||ordinal(new Date(m.date))===ordinal(now))&&!issues[chosen]&&prev[0]===0&&prev[1].score===m.score;
+ if(m&&!fresh)note='Showing saved batches · Forecast paused';
+ if(fresh&&recent.length>=3){
+  const avg=recent.reduce((a,r)=>a+r[0],0)/recent.length;
+  const rate=recent.reduce((a,[h,v])=>a+(h-avg)*v,0)/recent.reduce((a,[h])=>a+(h-avg)**2,0)*cfg.daily;
+  const end=rate<0?Math.min(7,-m.score/rate):rate>0?Math.min(7,(100-m.score)/rate):7;
+  const score=Math.max(0,Math.min(100,m.score+rate*end));
+  svg+=line(X(0),Y(m.score),X(end),Y(score),'stroke="#203d42" stroke-width="2.5" stroke-dasharray="5 4"');
+  if(end<7)svg+=line(X(end),Y(score),X(7),Y(score),'stroke="#203d42" stroke-width="2" stroke-dasharray="5 4"');
+  note='7-day estimate '+pct(score)+' · '+recent.length+' recent batches at '+cfg.daily+' h/day';
+ }
+ if(fresh){
+  const c=alerts([chosen],true)[0];
+  if(c?.status==='inspection'||c?.limit)note+=' · Inspect now';
+  else if(c?.status==='warning'&&c.range?.length===2&&c.range.every(Number.isFinite)&&c.range[1]>=c.range[0]&&c.range[0]>=0){
+   const [a,b]=c.range.map(v=>v/cfg.daily);
+   if(a<=7)svg+=line(X(a),bottom-3,X(Math.min(7,b)),bottom-3,'stroke="#b62435" stroke-width="6" stroke-linecap="round"');
+   note+=' · '+part[c.k]+' service window '+num(a)+'–'+num(b)+' days';
+  }
+ }
+ return '<section class="health26">'+heading+'<div class="chartBody"><div class="healthKey"><b>'+(zoom?'Batch · operating hours':demo?'Simulation · workdays':'Last batch per day')+'</b><b>Projected</b><b>Service window</b></div><svg role="img" aria-label="Machine health in percent. '+esc(note)+'" viewBox="0 0 '+w+' 232">'+svg+'</svg><div class="healthBands"><span>70–100% High</span><span>40–70% Moderate</span><span>Below 40% Low</span></div><p>'+esc(note)+'</p></div></section>';
 }
 function prediction() {
   const m = data[chosen];
   if(m?.device)return intelligence([chosen])+empty("ESP32 · Sensor trends only. Hydraulic service timing requires validated field models.")+(role==="driver"?"":'<button class="primaryWork" data-work="new">'+(role==='owner'?'Request inspection':'Schedule inspection')+'</button>');
-  if (!m) return '<section>'+empty("Waiting for a complete forecast for " + title(chosen))+'<div class="workbar">'+jump('history','View history',chosen)+'</div></section>';
+  if (!m) return (source==='cloud'&&page==='predictions'?healthChart(null):'')+'<section>'+empty("Waiting for a complete forecast for " + title(chosen))+'<div class="workbar">'+jump('history','View history',chosen)+'</div></section>';
   const driver = role === "driver";
   return (
     intelligence([chosen])+"<section>" +
@@ -780,7 +868,7 @@ function prediction() {
       })
       .join("") +
     "</div>" +
-    (!driver ? trend(chosen) : "")
+    (!driver ? healthChart(m)+trend(chosen) : "")
   );
 }
 let logFilter="all",historyTab="timeline";
@@ -1003,6 +1091,8 @@ function changePage(p) {
   window.scrollTo(0, 0);
 }
 function start() {
+  healthCache.clear();
+  batchZoom=false;
   generation++;
   feed.clear(); archive=[];arcCursor="";archiveMessage="";
   busy = new Set();
@@ -1067,6 +1157,8 @@ document.onchange = (e) => {
 document.onclick = (e) => {
   if(e.target.closest("dialog"))return;
   const b = e.target.closest("button");
+  if(b?.dataset.zoomHealth){batchZoom=!batchZoom;render();return}
+  if(b?.dataset.healthMore){b.disabled=true;return fetchHealth(chosen,healthCache.get(chosen))}
   if(b?.dataset.tab){historyTab=b.dataset.tab;jobMessage='';if(historyTab==='service')syncWork();render();return}
   if(b?.id==="resetLog"){from=to="";hist=-1;offset=0;logFilter="all";render();return}
   if(b?.dataset.review){location.href="review.html?from="+role;return}
