@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 116 116" fill="none">
+<title>HICORE</title>
+<defs><linearGradient id="green" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#00d34d"/><stop offset="1" stop-color="#009c49"/></linearGradient></defs>
+<g stroke="url(#green)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+<path d="M74 43 48 5 15 49A38 38 0 1 0 83 71"/>
+<path d="M24 82H40L54 67H67L84 50H103"/></g>
+<circle cx="108" cy="50" r="7" fill="#16483e"/>
+</svg>

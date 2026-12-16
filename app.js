@@ -765,25 +765,52 @@ function prediction() {
     (!driver ? trend(chosen) : "")
   );
 }
+let logFilter="all",historyTab="timeline";
+const logKinds={all:"All events",attention:"Needs attention",normal:"Healthy",reviewed:"Reviewed alerts"};
+function keepEvent(r){
+ if(logFilter==="all")return true;
+ if(r.action)return logFilter==="reviewed";
+ return logFilter==="attention"?["inspection","warning","uncertain"].includes(r.status):logFilter===r.status;
+}
+function datedRows(items,dateOf,renderRow){
+ let previous="";
+ return items.map((x,n)=>{
+   const d=new Date(dateOf(x));
+   const day=d.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric"});
+   const label=day===previous?"":'<div class="day21">'+day+'</div>';
+   previous=day;
+   return label+renderRow(x,d.toLocaleTimeString("en-GB"),n);
+ }).join("");
+}
+function historyRow(r,time){
+ const review=!!r.action;
+ const component=keys.filter(k=>r[k]&&r[k].status!=="normal").sort((a,b)=>rank(r[a].status)-rank(r[b].status))[0];
+ const event=review?esc(part[r.k]||r.k):component?part[component]:r.meta?.anomaly?"Pattern alert":"Health check";
+ const view=!review&&keys.some(k=>r[k])?'<button class="link" data-extra="snapshot" data-record="'+esc(String(r.id))+'" aria-label="View forecast for '+title(r.i)+' at '+time+'">Forecast '+icon("arrow",14)+'</button>':'';
+ return '<div class="line21"><div><b>'+title(r.i)+'</b><small>'+time+'</small></div><span>'+event+'</span><span class="meter21">'+(Number.isFinite(r.h)?num(r.h)+' h':'—')+'</span><b class="score21">'+(review?'':pct(r.score))+'</b><div>'+(review?'<span class="reviewed21">Reviewed</span>':tag(r.status))+'</div><div>'+view+'</div></div>';
+}
 function filtered() {
   const start = from ? +new Date(from + "T00:00:00") : -Infinity,
     end = to ? +new Date(to + "T23:59:59.999") : Infinity;
   return [...records.values()]
     .filter(
       (r) =>
-        r.source === source &&
+        r.source === source && keepEvent(r) &&
         (role === "driver" ? chosen === r.i : hist === -1 || hist === r.i) &&
         Date.parse(r.date) >= start &&
         Date.parse(r.date) <= end,
     )
-    .sort((a, b) => b.date.localeCompare(a.date));
+    .sort((a, b) => Date.parse(b.date)-Date.parse(a.date));
 }
 function historyPage() {
   if(source==="esp")return role==="driver"?empty("Device history is available to maintainers."):archivePanel();
+  const hasArchive=cloudReady&&role!=="driver"&&source==="cloud";
+  const tabs=hasArchive?'<div class="tabs21">'+["timeline","batches"].map((t,i)=>'<button data-tab="'+t+'" aria-pressed="'+(historyTab===t)+'">'+(i?'Saved batches':'Timeline')+'</button>').join("")+'</div>':'';
+  if(hasArchive&&historyTab==="batches")return tabs+archivePanel();
   const rows = filtered();
   offset = Math.min(offset, 30 * Math.floor(Math.max(0, rows.length - 1) / 30));
   return (
-    archivePanel() + '<section><div class="row pad filters">' +
+    tabs + '<section class="timeline21">'+head("Machine timeline",'<button id="resetLog" class="link">Clear filters</button>')+'<div class="row pad filters">' +
     (role === "driver"
       ? ""
       : select(
@@ -791,6 +818,7 @@ function historyPage() {
           { "-1": "All machines", ...machines() },
           hist,
         )) +
+    select("eventKind",logKinds,logFilter)+
     '<label>From <input id="from" type="date" value="' +
     from +
     '"></label><label>To <input id="to" type="date" value="' +
@@ -806,25 +834,8 @@ function historyPage() {
       ? "Simulation · Saved in this browser"
       : shared || "AWS simulation · Local and shared records") +
     " · Local time</div>" +
-    rows
-      .slice(offset, offset + 30)
-      .map(
-        (r) =>
-          '<div class="item log"><div class="grow"><b>' +
-          title(r.i) +
-          "</b><small>" +
-          new Date(r.date).toLocaleString() +
-          "</small></div><span>" +
-          num(r.h) +
-          " h</span><span>" +
-          pct(r.score) +
-          "</span>" +
-          (r.action
-            ? "<strong>" + esc(r.k + " " + r.action) + "</strong>"
-            : tag(r.status) + (keys.some(k=>r[k]) ? '<button class="link" data-extra="snapshot" data-record="'+esc(String(r.id))+'">Forecast</button>' : "")) +
-          "</div>",
-      )
-      .join("") +
+    (rows.length?'<div class="line21 headings21"><span>Machine / time</span><span>Event</span><span>Meter</span><span>Health</span><span>Status</span><span>Details</span></div>':'')+
+    datedRows(rows.slice(offset,offset+30),r=>r.date,historyRow)+
     (!rows.length
       ? empty(
           from && to && from > to
@@ -835,7 +846,7 @@ function historyPage() {
     '<div class="row pad"><button id="prev" ' +
     (!offset ? "disabled" : "") +
     ">Previous</button>Page " +
-    (1 + offset / 30) +
+    (1 + offset / 30) + " of " + Math.max(1,Math.ceil(rows.length/30)) +
     '<button id="next" ' +
     (offset + 30 >= rows.length ? "disabled" : "") +
     ">Next</button></div></section>"
@@ -976,7 +987,7 @@ function start() {
   issues = [];
   last = "";
   chosen = Math.min(chosen, all().length - 1);
-  hist = -1;
+  hist = -1;historyTab="timeline";logFilter="all";
   offset = 0;
   site = "All sites";
   filter = "all";
@@ -1013,8 +1024,10 @@ document.onchange = (e) => {
     case "status":
       filter = v;
       break;
+    case "eventKind": logFilter=v;offset=0;break;
     case "historyMachine":
       hist = +v;
+      if(hist>=0&&cloudReady&&source==="cloud"){archiveMachine=hist;loadArchive()}
       offset = 0;
       break;
     case "from":
@@ -1031,6 +1044,8 @@ document.onchange = (e) => {
 document.onclick = (e) => {
   if(e.target.closest("dialog"))return;
   const b = e.target.closest("button");
+  if(b?.dataset.tab){historyTab=b.dataset.tab;render();return}
+  if(b?.id==="resetLog"){from=to="";hist=-1;offset=0;logFilter="all";render();return}
   if(b?.dataset.review){location.href="review.html?from="+role;return}
   if(b?.dataset.extra)return extraAction(b);
   if(b?.hasAttribute("data-work"))return workAction(b);
@@ -1051,6 +1066,7 @@ document.onclick = (e) => {
       chosen = +i;
       site = "All sites";
     }
+    if(p==="history"){historyTab="timeline";logFilter="all";from=to=""}
     if (p === "history") hist = (i || b.closest(".trend")) ? chosen : -1;
     changePage(p);
   }
@@ -1085,6 +1101,7 @@ document.onclick = (e) => {
           : hist < 0
             ? "All machines"
             : title(hist),
+        logKinds[logFilter],
         from || "Start",
         to || "Latest",
       ].join("  /  "),
@@ -1373,7 +1390,8 @@ function archivePanel(){
  if(source==='demo'||role==='driver'||(source==='cloud'&&!cloudReady))return '';
  return '<section>'+head('Saved batches',select('archiveMachine',machines(),archiveMachine))+
  '<div class="workbar"><small>'+esc(archiveMessage||"Available while the machine is offline")+'</small></div>'+
- archive.map((x,n)=>'<div class="workbar job"><div class="grow"><b>'+timestamp(x.generated_at)+'</b><small>Readings '+num(x.first_seq,0)+'–'+num(x.seq,0)+' · '+(x.status==='OBSERVED'?'Device':pct(x.health_index))+(x.anomaly?' · Anomaly':'')+'</small></div>'+tag(x.overall)+'<button data-extra="batch" data-n="'+n+'">View</button></div>').join('')+
+ datedRows(archive.map((x,n)=>({x,n})).sort((a,b)=>Date.parse(b.x.generated_at)-Date.parse(a.x.generated_at)),r=>r.x.generated_at,({x,n},time)=>
+ '<div class="workbar job"><div class="grow"><b>'+time+' · '+title(archiveMachine)+'</b><small>Readings '+num(x.first_seq,0)+'–'+num(x.seq,0)+' · '+(x.status==='OBSERVED'?'Device':pct(x.health_index)+' health')+(x.anomaly?' · Anomaly':'')+'</small></div>'+tag(x.overall)+'<button data-extra="batch" data-n="'+n+'">View batch</button></div>')+
  (arcCursor?'<div class="workbar"><button data-extra="more">Older batches</button></div>':'')+'</section>';
 }
 function showBatch(x){

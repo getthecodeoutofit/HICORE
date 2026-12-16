@@ -8,6 +8,7 @@ function add(parent,tag,text){
  const node=document.createElement(tag);
  node.textContent=text;parent.appendChild(node);return node;
 }
+let skip=0;
 function show(){
  const i=Number(el('range').value),p=records[i];
  if(!p)return;
@@ -31,12 +32,33 @@ function show(){
   if(Number.isFinite(c.health)){const bar=add(card,'progress','');bar.max=100;bar.value=c.health;bar.setAttribute('aria-label',k+' health')}
   add(card,'p',Number.isFinite(c.hours)?'Estimated remaining life · '+c.hours.toFixed(1)+' model hours':'Remaining life unavailable');
  }
+ historyRows();
+}
+function historyRows(){
+ const kind=el('kind').value;
+ const items=records.map((r,n)=>({r,n})).reverse().filter(({r})=>kind==='all'||(kind==='pattern'?r.anomaly_flag===true:r.maintenance_state===(kind==='urgent'?'Urgent maintenance':'Insufficient data')));
+ if(skip>=items.length)skip=0;
  el('rows').replaceChildren();
- for(const r of records.slice(Math.max(0,i-19),i+1).reverse()){
+ el('count').textContent=items.length?(skip+1)+'–'+Math.min(items.length,skip+20)+' of '+items.length+' · Select a time to review':'No matching predictions';
+ el('older').disabled=skip+20>=items.length;
+ el('latest').textContent=skip?'Newer':'Latest';
+ let day='';
+ for(const {r,n} of items.slice(skip,skip+20)){
+  const t=utc(r.timestamp),date=t.slice(0,10);
+  if(day!==date){
+   day=date;const group=add(el('rows'),'tr','');group.className='group';
+   add(group,'td',new Date(r.timestamp).toLocaleDateString('en-GB',{timeZone:'UTC',day:'numeric',month:'short',year:'numeric'})+' · UTC').colSpan=4;
+  }
   const tr=add(el('rows'),'tr','');
-  for(const v of [utc(r.timestamp),fmt(r.pump.health),fmt(r.filter.health),clean(r.maintenance_state)])add(tr,'td',v);
+  tr.setAttribute('aria-current',String(n===Number(el('range').value)));
+  const btn=add(add(tr,'td',''),'button',t.slice(11));
+  btn.onclick=()=>{el('range').value=n;show();el('report').scrollIntoView({block:'start'})};
+  for(const v of [fmt(r.pump.health),fmt(r.filter.health),clean(r.maintenance_state)])add(tr,'td',v);
  }
 }
+el('kind').onchange=()=>{skip=0;historyRows()};
+el('older').onclick=()=>{skip+=20;historyRows()};
+el('latest').onclick=()=>{if(skip){skip-=20;historyRows()}else{el('range').value=records.length-1;el('kind').value='all';show()}};
 function load(rows){
  const selected=records[Number(el('range').value)]?.timestamp;
  const follow=Number(el('range').value)===records.length-1;
@@ -47,14 +69,14 @@ function load(rows){
  show();
 }
 function reset(){
- version++;clearTimeout(timer);records=[];el('report').hidden=true;el('notice').textContent='';
+ skip=0;el("kind").value="all";version++;clearTimeout(timer);records=[];el('report').hidden=true;el('notice').textContent='';
 }
 function switchSource(){
  reset();el('access').value='';
  el('connect').hidden=el('mode').value==='demo';
  if(el('connect').hidden)load(recorded);
 }
-el('range').oninput=show;
+el('range').oninput=()=>{el('kind').value='all';skip=20*Math.floor((records.length-1-Number(el('range').value))/20);show()};
 el('mode').onchange=switchSource;
 el('machine').oninput=el('access').oninput=reset;
 el('stop').onclick=()=>{reset();el('access').value=''};
