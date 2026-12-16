@@ -13,7 +13,30 @@ export default async function(req,res){
  if((writing&&op==="settings"&&!elevated)||((src==="esp"||["job","jobs"].includes(op))&&!elevated&&!match(secret,team)))return res.status(403).json({error:"Access key required"});
  if(writing&&JSON.stringify(req.body||{}).length>24000)return res.status(413).end();
  try{
-  const r=await fetch(url+"?"+new URLSearchParams({op,src,machine,cursor}),{method:req.method,headers:{"Content-Type":"application/json",Authorization:key},body:writing?JSON.stringify(req.body):undefined,redirect:"error",signal:AbortSignal.timeout(10500)});
-  return res.status(r.status).json(await r.json());
+  // The existing AWS job store only accepts four fleet IDs. Demo records
+  // have their own key prefix, never a production batch or training reference.
+  const sim=src==="demo";
+  const jobs=op==="job"||op==="jobs";
+  if(sim&&!jobs)return res.status(400).end();
+  let payload=req.body, unit=machine;
+  if(op==="job"){
+   if(!payload||payload.source!==src||typeof payload.id!=="string"||/^demo-/.test(payload.id))return res.status(400).end();
+   if(sim){
+    const i=payload.machine;
+    if(!Number.isInteger(i)||i<0||i>5||!/^[a-zA-Z0-9-]{1,55}$/.test(payload.id))return res.status(400).end();
+    payload={...payload,id:'demo-'+i+'-'+payload.id,source:'cloud',machine:0,batchRef:''};
+    unit="sim-01";
+   }
+  }
+  const r=await fetch(url+"?"+new URLSearchParams({op,src:sim?"cloud":src,machine:unit,cursor}),{method:req.method,headers:{"Content-Type":"application/json",Authorization:key},body:writing?JSON.stringify(payload):undefined,redirect:"error",signal:AbortSignal.timeout(10500)});
+  const data=await r.json();
+  if(op==="jobs"&&r.ok){
+   data.items=data.items.flatMap(j=>{
+    const m=/^demo-([0-5])-(.+)$/.exec(j.id);
+    if(!sim)return m?[]:[j];
+    return m?[{...j,source:"demo",machine:Number(m[1]),id:m[2]}]:[];
+   });
+  }
+  return res.status(r.status).json(data);
  }catch{return res.status(502).json({error:"Fleet service unavailable"})}
 }

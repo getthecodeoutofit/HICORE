@@ -471,7 +471,26 @@ function summary() {
 const reviewed = new Set();
 const alertId = (i, k) =>
   [source, i, data[i].run, k, data[i][k].status].join("|");
-const acknowledged = (x) => reviewed.has(alertId(x.i, x.k));
+const auditLog=new Map();
+const acknowledged = (x) => reviewed.has(alertId(x.i, x.k)) || (sessionKey&&[...auditLog.values()].some(r=>r.ref===alertId(x.i,x.k)));
+async function reviewAlert(ack,event){
+ const [j,k]=ack.split('-'),m=data[j];
+ if(!event&&m?.[k]){
+  event={id:'review-'+crypto.randomUUID(),ref:alertId(+j,k),source,i:+j,k,h:m.h,score:m.score,action:'reviewed',date:stamp()};
+  for(const key of keys)if(m[key]){
+   const {status,score,hours,limit,risk}=m[key];event[key]={status,score,hours,limit,risk};
+  }
+ }
+ if(!event||source!==event.source)return;
+ if(local||role==='driver'){save(event);render();return}
+ if(!sessionKey)return extraAction({dataset:{extra:'access'},resume:()=>reviewAlert(ack,event)});
+ try{
+  const response=await fleet('job',event.i,{source,machine:event.i,id:event.id,task:'Alert review',prediction:JSON.stringify(event),photos:[]});
+  if(!response.ok)throw Error();
+  if(sessionKey&&event.source===source)auditLog.set(event.id,event);
+  render();
+ }catch{alert('Review could not be saved. Check your connection and retry.')}
+}
 function queue(short = false) {
   const a = alerts();
   const signals=scope().filter(hasSignal).length;
@@ -647,7 +666,7 @@ function explanation(c, m) {
 }
 function prediction() {
   const m = data[chosen];
-  if(m?.device)return intelligence([chosen])+empty("ESP32 · Sensor trends only. Hydraulic service timing requires validated field models.")+(role==="driver"?"":'<button class="primaryWork" data-work="new">Schedule inspection</button>');
+  if(m?.device)return intelligence([chosen])+empty("ESP32 · Sensor trends only. Hydraulic service timing requires validated field models.")+(role==="driver"?"":'<button class="primaryWork" data-work="new">'+(role==='owner'?'Request inspection':'Schedule inspection')+'</button>');
   if (!m) return '<section>'+empty("Waiting for a complete forecast for " + title(chosen))+'<div class="workbar">'+jump('history','View history',chosen)+'</div></section>';
   const driver = role === "driver";
   return (
@@ -786,13 +805,13 @@ function historyRow(r,time){
  const review=!!r.action;
  const component=keys.filter(k=>r[k]&&r[k].status!=="normal").sort((a,b)=>rank(r[a].status)-rank(r[b].status))[0];
  const event=review?esc(part[r.k]||r.k):component?part[component]:r.meta?.anomaly?"Pattern alert":"Health check";
- const view=!review&&keys.some(k=>r[k])?'<button class="link" data-extra="snapshot" data-record="'+esc(String(r.id))+'" aria-label="View forecast for '+title(r.i)+' at '+time+'">Forecast '+icon("arrow",14)+'</button>':'';
+ const view=keys.some(k=>r[k])?'<button class="link" data-extra="snapshot" data-record="'+esc(String(r.id))+'" aria-label="View forecast for '+title(r.i)+' at '+time+'">Forecast '+icon("arrow",14)+'</button>':'';
  return '<div class="line21"><div><b>'+title(r.i)+'</b><small>'+time+'</small></div><span>'+event+'</span><span class="meter21">'+(Number.isFinite(r.h)?num(r.h)+' h':'—')+'</span><b class="score21">'+(review?'':pct(r.score))+'</b><div>'+(review?'<span class="reviewed21">Reviewed</span>':tag(r.status))+'</div><div>'+view+'</div></div>';
 }
 function filtered() {
   const start = from ? +new Date(from + "T00:00:00") : -Infinity,
     end = to ? +new Date(to + "T23:59:59.999") : Infinity;
-  return [...records.values()]
+  return [...records.values(),...(sessionKey?auditLog.values():[])]
     .filter(
       (r) =>
         r.source === source && keepEvent(r) &&
@@ -803,10 +822,16 @@ function filtered() {
     .sort((a, b) => Date.parse(b.date)-Date.parse(a.date));
 }
 function historyPage() {
-  if(source==="esp")return role==="driver"?empty("Device history is available to maintainers."):archivePanel();
-  const hasArchive=cloudReady&&role!=="driver"&&source==="cloud";
-  const tabs=hasArchive?'<div class="tabs21">'+["timeline","batches"].map((t,i)=>'<button data-tab="'+t+'" aria-pressed="'+(historyTab===t)+'">'+(i?'Saved batches':'Timeline')+'</button>').join("")+'</div>':'';
-  if(hasArchive&&historyTab==="batches")return tabs+archivePanel();
+  if(source==="esp"&&role==="driver")return empty("Device history is available to maintainers.");
+  const tabsList=source==="esp"?["batches"]:["timeline"];
+  if(role!=="driver"){
+   if(source==="cloud"&&cloudReady)tabsList.push("batches");
+   tabsList.push("service");
+  }
+  const active=tabsList.includes(historyTab)?historyTab:tabsList[0];
+  const tabs=tabsList.length===1?"":'<div class="tabs21">'+tabsList.map(t=>'<button data-tab="'+t+'" aria-pressed="'+(active===t)+'">'+({timeline:'Timeline',batches:'Saved batches',service:'Maintenance'})[t]+'</button>').join("")+'</div>';
+  if(active==="batches")return tabs+archivePanel();
+  if(active==="service")return tabs+maintenance(true);
   const rows = filtered();
   offset = Math.min(offset, 30 * Math.floor(Math.max(0, rows.length - 1) / 30));
   return (
@@ -831,9 +856,9 @@ function historyPage() {
     rows.length +
     " records · " +
     (source === "demo"
-      ? "Simulation · Saved in this browser"
+      ? "Simulation · Local forecasts"
       : shared || "AWS simulation · Local and shared records") +
-    " · Local time</div>" +
+    (sessionKey?" · Shared reviews":"")+" · Local time</div>" +
     (rows.length?'<div class="line21 headings21"><span>Machine / time</span><span>Event</span><span>Meter</span><span>Health</span><span>Status</span><span>Details</span></div>':'')+
     datedRows(rows.slice(offset,offset+30),r=>r.date,historyRow)+
     (!rows.length
@@ -951,7 +976,7 @@ function render() {
           "</div>"
         : role === "driver"
           ? prediction()
-          : role==="developer"?settingsPage():sensors() + queue() + table(),
+          : role==="developer"?settingsPage():inbox()+sensors() + queue() + table(),
     machines: table,
     alerts: queue,
     predictions: prediction,
@@ -959,7 +984,7 @@ function render() {
     history: historyPage,
   }[page]();
   if(role==="developer" && ["home","settings"].includes(page)) $("#tools").innerHTML="";
-  if((cloudReady||source==="esp") && source!=="demo" && (role==="developer"||page==="maintenance"||source==="esp"||page==="history"))$("#tools").insertAdjacentHTML("beforeend",'<button data-extra="access">'+(sessionKey?"Disconnect":"Connect")+'</button>');
+  if(!local&&role!=="driver"&&(role==="developer"||page==="maintenance"||source==="esp"||page==="history"||page==="predictions"||page==="alerts"||sessionKey))$("#tools").insertAdjacentHTML("beforeend",'<button data-extra="access">'+(sessionKey?"Disconnect":"Connect")+'</button>');
   animateDials(previous);
   if ($("#readings") && !feed.has(chosen)) tickSensors();
   if (
@@ -976,7 +1001,7 @@ function changePage(p) {
   filter = "all";
   document.body.classList.remove("open");
   if (p === "history") {archiveMachine=Math.min(chosen,3);syncHistory();}
-  if(p==="maintenance")syncWork();
+  if(p==="maintenance"||p==="alerts"||p==="history"||(p==="home"&&role==="mechanic"))syncWork();
   window.scrollTo(0, 0);
 }
 function start() {
@@ -991,7 +1016,7 @@ function start() {
   offset = 0;
   site = "All sites";
   filter = "all";
-  if (source === "demo") simulate();
+  if (source === "demo"){simulate();syncWork()}
   else {
     shared = "Browser history only";
     render();
@@ -1005,13 +1030,13 @@ document.onchange = (e) => {
   switch (e.target.id) {
     case "archiveMachine": archiveMachine=+v;loadArchive();return;
     case "role":
-      if(role==='developer'&&v!=='developer'&&sessionKey){sessionKey='';jobs=jobs.filter(j=>j.source==='demo');feed.clear();archive=[];if(source==='esp')data=[];}
-      role = v;
+      if((v==='driver'||role==='developer')&&v!==role&&sessionKey){sessionKey='';auditLog.clear();jobs=[];jobMessage='';feed.clear();archive=[];if(source==='esp')data=[];}
+      role = v;jobMessage='';
       site = "All sites";
       changePage("home");
       break;
     case "source":
-      source = v;
+      source = v;jobMessage='';workIssue='';
       return start();
     case "site":
       site = v;
@@ -1044,7 +1069,7 @@ document.onchange = (e) => {
 document.onclick = (e) => {
   if(e.target.closest("dialog"))return;
   const b = e.target.closest("button");
-  if(b?.dataset.tab){historyTab=b.dataset.tab;render();return}
+  if(b?.dataset.tab){historyTab=b.dataset.tab;jobMessage='';if(historyTab==='service')syncWork();render();return}
   if(b?.id==="resetLog"){from=to="";hist=-1;offset=0;logFilter="all";render();return}
   if(b?.dataset.review){location.href="review.html?from="+role;return}
   if(b?.dataset.extra)return extraAction(b);
@@ -1061,7 +1086,8 @@ document.onclick = (e) => {
     render();
     return;
   }
-  if (p) {
+  if(p) {
+    jobMessage='';
     if (i) {
       chosen = +i;
       site = "All sites";
@@ -1074,20 +1100,7 @@ document.onclick = (e) => {
     changePage("machines");
     filter = f;
   }
-  if (ack) {
-    const [j, k] = ack.split("-"),
-      m = data[j];
-    save({
-      id: m.id + "-" + k,
-      ref: alertId(+j, k),
-      source,
-      i: +j,
-      k,
-      h: m.h,
-      action: "reviewed",
-      date: stamp(),
-    });
-  }
+  if(ack){b.disabled=true;return reviewAlert(ack).finally(()=>{b.disabled=false})}
   if (b.id === "menu") return document.body.classList.toggle("open");
   if (b.id === "prev") offset -= 30;
   if (b.id === "next") offset += 30;
@@ -1107,8 +1120,9 @@ document.onclick = (e) => {
       ].join("  /  "),
     );
   if (b.id === "refresh") {
+    if(source==='demo'&&['maintenance','history'].includes(page)&&sessionKey)syncWork();
     if (source !== "demo") {
-      if(page==="history")syncHistory();if(page==="maintenance")syncWork();refresh();
+      if(page==="history")syncHistory();if(page==="maintenance"||page==="history")syncWork();refresh();
       return;
     }
     if (step === 32) {
@@ -1126,6 +1140,7 @@ openHistory().then(() => {
   start();
   setInterval(() => {
     if (!document.hidden) {
+      if(sessionKey&&!requestBusy&&!workDialog.open&&Date.now()-lastSync>15000&&(page==='maintenance'||page==='history'||(page==='home'&&role==='mechanic')))syncWork();
       if (source !== "demo") {if(performance.now()>=nextPoll){nextPoll=performance.now()+cfg.refresh*1000-80;refresh()}}
       else if (!paused && performance.now()>=nextReplay) {
         nextReplay=performance.now()+cfg.refresh*1000-80;
@@ -1213,17 +1228,122 @@ function outlook(c,m,driver){
    }
  }
  return '<div class="outlook"><small>Health trend</small><p>'+line+'</p>'+
- (!driver?'<button data-work="new" data-component="'+k+'">Schedule inspection</button>':'')+'</div>';
+ (!driver?'<button data-work="new" data-component="'+k+'">'+(role==='owner'?'Request inspection':'Schedule inspection')+'</button>':'')+'</div>';
 }
 
-// Jobs and photographs stay in this browser. Keep form outside the polling view.
+// Shared jobs use the fleet API. Photographs remain local. Keep form outside the polling view.
 let workDB, jobs=[], workIssue="Opening records…";
 const workDialog=document.createElement('dialog');
 workDialog.id='workDialog';
 document.body.appendChild(workDialog);
 const workDate=s=>new Date(s).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'});
-const overdue=j=>!j.completed&&Date.parse(j.dueAt)<Date.now();
-const scopedJobs=()=>cloudReady&&source!=='demo'&&!sessionKey?[]:jobs.filter(j=>j.source===source&&scope().includes(j.machine)).sort((a,b)=>Number(!!a.completed)-Number(!!b.completed)||Date.parse(a.dueAt)-Date.parse(b.dueAt));
+const overdue=j=>!j.completed&&!!j.dueAt&&Date.parse(j.dueAt)<Date.now();
+let localJobs=[],workEpoch=0,lastSync=0,requestBusy=false,jobMessage='';
+const pendingJob=j=>!j.completed&&!j.dueAt;
+const requestedAt=j=>/^r\d{13}-/.test(j.id)?Number(j.id.slice(1,14)):0;
+const jobTime=j=>j.completed||j.dueAt||requestedAt(j);
+const jobRank=j=>j.completed?3:pendingJob(j)?0:overdue(j)?1:2;
+const sharedWork=()=>!local;
+const scopedJobs=()=>sharedWork()&&!sessionKey?[]:jobs.filter(j=>j.source===source&&scope().includes(j.machine)).sort((a,b)=>jobRank(a)-jobRank(b)||(jobRank(a)===1||jobRank(a)===2?1:-1)*(+new Date(jobTime(a)) - +new Date(jobTime(b))));
+function jobLine(j){
+ const pending=pendingJob(j);
+ const caption=j.completed?'Completed':pending?'Requested':overdue(j)?'Overdue':'Scheduled';
+ const detail=pending?'Awaiting assignment · '+workDate(requestedAt(j)):(j.tech||'Unassigned')+' · '+workDate(jobTime(j));
+ const action=role==='mechanic'&&!j.completed?(pending?'Assign & schedule':'Update'):'View';
+ return '<div class="workbar job"><div class="grow"><b>'+title(j.machine)+' · '+esc(j.task)+'</b><small>'+esc(detail)+'</small>'+
+ (j.completed&&j.replaced&&j.replaced!=='None'?'<small>Replaced · '+esc(j.replaced)+'</small>':'')+'</div><span class="tag '+(j.completed?'normal':overdue(j)?'inspection':'uncertain')+'">'+caption+'</span><button data-work="'+esc(j.id)+'">'+action+'</button></div>';
+}
+function inbox(){
+ const list=scopedJobs().filter(pendingJob);
+ if(!list.length)return sharedWork()&&!sessionKey?'<section>'+head('Inspection requests','<button data-extra="access">Connect to view</button>')+'</section>':'';
+ return '<section>'+head('Inspection requests · '+list.length,jump('maintenance','All jobs'))+list.map(jobLine).join('')+'</section>';
+}
+function missingJobs(){
+ return localJobs.filter(j=>j.source===source&&!jobs.some(x=>x.id===j.id&&x.source===source));
+}
+function maintenance(history=false){
+ const allJobs=scopedJobs(), done=allJobs.filter(j=>j.completed);
+ const open=allJobs.filter(j=>!j.completed);
+ const canEdit=role==='mechanic'&&!history;
+ const titleText=history?'Maintenance history':role==='owner'?'Inspection requests':'Maintenance jobs';
+ const locked=sharedWork()&&!sessionKey;
+ if(locked)return '<section>'+head(titleText,'<button class="primaryWork" data-extra="access">Connect</button>')+empty('Use your team key to see shared requests and maintenance records.')+'</section>';
+ const past=history?done.filter(j=>hist<0||j.machine===hist):done;
+ const missing=sharedWork()&&sessionKey&&!workIssue?missingJobs().length:0;
+ return '<section>'+head(titleText,canEdit?'<button class="primaryWork" data-work="new">+ New job</button>':!history?jump('predictions','Request inspection'):'')+
+ (history?'<div class="workbar">'+select('historyMachine',{'-1':'All machines',...machines()},hist)+'</div>':'')+
+ '<div class="workbar"><span>'+(history?'':open.filter(pendingJob).length+' requested · '+open.filter(j=>!pendingJob(j)).length+' scheduled · '+open.filter(overdue).length+' overdue · ')+past.length+' completed</span><button data-work="report" '+((history?past:allJobs).length?'':'disabled')+'>Print / Save PDF</button></div>'+
+ '<div class="workbar"><small role="status">'+esc(workIssue||jobMessage||(sharedWork()?'Shared with your team · Photos stay on this device':'Saved on this device only'))+'</small>'+
+ (missing?'<button data-work="import">Upload '+missing+' local job'+(missing===1?'':'s')+'</button>':'')+'</div>'+
+ (!history&&open.length?'<div class="day21">Open requests and jobs</div>'+open.map(jobLine).join(''):'')+
+ (past.length?datedRows(past,j=>j.completed,jobLine):history||!open.length?empty(history?'No completed maintenance yet.':'No inspections yet.'):'')+'</section>';
+}
+async function saveWork(j){
+ if(sharedWork()){
+  if(!sessionKey)throw Error('Connect to save a shared job.');
+  const r=await fleet('job',j.machine,{...j,photos:[]});
+  if(!r.ok)throw Error('Cloud save failed. Reconnect and try again.');
+ }
+ workEpoch++;
+ jobs=jobs.filter(x=>x.id!==j.id||x.source!==j.source).concat(j);
+ if(!sharedWork()||j.photos.length){
+  try{
+   await new Promise((resolve,reject)=>{
+    const tx=workDB.transaction('jobs','readwrite');
+    tx.oncomplete=resolve;tx.onabort=()=>reject(Error('Storage unavailable.'));
+    tx.objectStore('jobs').put(j);
+   });
+   localJobs=localJobs.filter(x=>x.id!==j.id).concat(j);
+  }catch{
+   if(!sharedWork())throw Error('Could not save on this device.');
+   jobMessage='Job saved in cloud. Photos could not be saved locally.';
+  }
+ }
+}
+async function requestInspection(k){
+ if(requestBusy)return;
+ requestBusy=true;
+ const i=chosen,origin=source,m=current(i),component=part[k]||'General';
+ const prediction=m.date&&!m.device?(m[k]?fault[k]+' · '+states[m[k].status]+' · '+due(m[k]):states[m.status])+' · '+timestamp(m.date):'No forecast';
+ try{
+  if(sharedWork()&&!await syncWork())throw Error('Cannot check the shared queue. Please reconnect.');
+  if(origin!==source)return;
+  const existing=jobs.find(j=>j.machine===i&&j.component===component&&j.source===origin&&!j.completed);
+  if(!existing)await saveWork({id:'r'+Date.now()+'-'+crypto.randomUUID(),source:origin,machine:i,component,task:component+' inspection',tech:'',dueAt:null,completed:null,photos:[],batchRef:m.meta?.record||'',prediction});
+  jobMessage=existing?'An open inspection already exists for this component.':sharedWork()?'Request sent to Maintainer · Awaiting assignment':'Request saved to the local Maintainer queue.';
+ }catch(err){jobMessage='Request not sent. '+err.message}
+ finally{requestBusy=false}
+ site='All sites';changePage('maintenance');render();
+}
+async function syncWork(){
+ if(!sharedWork()||!sessionKey||role==='driver')return false;
+ const g=generation,key=sessionKey,epoch=++workEpoch,origin=source;
+ let cursor='',rows=[];
+ lastSync=Date.now();
+ try{
+  do{
+   const r=await fleet('jobs',0,null,cursor);
+   if(!r.ok)throw Error();
+   const x=await r.json();rows.push(...x.items);cursor=x.cursor;
+  }while(cursor&&g===generation&&epoch===workEpoch);
+  if(g!==generation||key!==sessionKey||epoch!==workEpoch)return false;
+  for(const row of rows){
+   if(!row.id.startsWith('review-'))continue;
+   try{
+    const r=JSON.parse(row.prediction);
+    if(r.id===row.id&&r.source===origin&&r.i===row.machine&&keys.includes(r.k)&&r.action==='reviewed'&&Number.isFinite(Date.parse(r.date)))auditLog.set(r.id,r);
+   }catch{}
+  }
+  jobs=jobs.filter(x=>x.source!==origin).concat(rows.filter(j=>!j.id.startsWith('review-')).map(j=>({...j,photos:localJobs.find(x=>x.id===j.id&&x.source===origin)?.photos||[]})));
+  workIssue='';
+ }catch{
+  if(epoch===workEpoch)workIssue='Shared records unavailable. Check your connection.';
+  if(page==='maintenance'||page==='history')render();
+  return false;
+ }
+ if(page==='maintenance'||page==='alerts'||page==='history'||(page==='home'&&role==='mechanic'))updateView();
+ return true;
+}
 function initWork(){
  try{
   const req=indexedDB.open('hicore-maintenance',1);
@@ -1231,23 +1351,16 @@ function initWork(){
   req.onsuccess=()=>{
    workDB=req.result;
    const read=workDB.transaction('jobs').objectStore('jobs').getAll();
-   read.onsuccess=()=>{jobs=read.result;workIssue='';if(page==='maintenance')render()};
+   read.onsuccess=()=>{localJobs=read.result;if(local)jobs=localJobs.slice();if(workIssue==='Opening records…')workIssue='';if(page==='maintenance')render()};
    read.onerror=workFailed;
   };
   req.onerror=workFailed;
  }catch{workFailed()}
 }
-function workFailed(){workIssue='Job storage unavailable. Allow browser storage and reload.';if(page==='maintenance')render()}
-function maintenance(){
- const list=scopedJobs(), done=list.filter(j=>j.completed).length;
- return '<section>'+head('Maintenance jobs','<button class="primaryWork" data-work="new">+ New job</button>')+
- '<div class="workbar"><span>'+ (list.length-done)+' open · '+list.filter(overdue).length+' overdue · '+done+' completed</span><button data-work="report" '+(list.length?'':'disabled')+'>Print / Save PDF</button></div>'+
- '<div class="workbar"><small>'+ (workIssue||(source!=='demo'&&cloudReady?(sessionKey?'Shared jobs · Photos stay on this browser':'Connect with a team key to see shared jobs'):'Jobs and photos are saved on this browser only.'))+'</small></div>'+
- (list.map(j=>'<div class="workbar job"><div class="grow"><b>'+title(j.machine)+' · '+esc(j.task)+'</b><small>'+esc(j.tech)+' · '+workDate(j.dueAt)+'</small></div><span class="tag '+(j.completed?'normal':overdue(j)?'inspection':'uncertain')+'">'+(j.completed?'Completed':overdue(j)?'Overdue':'Scheduled')+'</span><button data-work="'+j.id+'">'+(j.completed?'View':'Update')+'</button></div>').join('')||empty('No jobs scheduled for this fleet.'))+'</section>';
-}
+function workFailed(){if(!local){workIssue='';return}workIssue='Job storage unavailable. Allow browser storage and reload.';if(page==='maintenance')render()}
 const workFields={task:'Job',tech:'Technician',component:'Component',prediction:'Prediction at booking',parts:'Spare parts replaced',cost:'Cost (₹)',down:'Downtime (hours)',correct:'Was the prediction correct?',actual:'Actual fault',cause:'Root cause',replaced:'Component replaced',action:'Action taken'};
 function reportBody(list){
- return list.map(j=>'<article><h3>'+title(j.machine)+' · '+area(j.machine)+'</h3><p>Scheduled '+workDate(j.dueAt)+' · '+(j.completed?'Completed '+workDate(j.completed):overdue(j)?'Overdue':'Open')+'</p>'+
+ return list.map(j=>'<article><h3>'+title(j.machine)+' · '+area(j.machine)+'</h3><p>'+(requestedAt(j)?'Requested '+workDate(requestedAt(j))+' · ':'')+(j.dueAt?'Scheduled '+workDate(j.dueAt):'Awaiting assignment')+' · '+(j.completed?'Completed '+workDate(j.completed):overdue(j)?'Overdue':'Open')+'</p>'+
  Object.entries(workFields).map(([k,label])=>'<div><b>'+label+'</b> &nbsp; '+esc(j[k]||'—')+'</div>').join('')+
  j.photos.map(photo=>'<img alt="Inspection" src="'+photo+'">').join('')+'</article>').join('');
 }
@@ -1266,22 +1379,34 @@ async function photograph(file){
  canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);image.close();
  return canvas.toDataURL('image/jpeg',.8);
 }
-function workAction(button,previousBatch=null){
+async function workAction(button,previousBatch=null){
  const id=button.dataset.work;
  if(role==='driver')return;
- if(source!=='demo'&&cloudReady&&!sessionKey)return extraAction({dataset:{extra:'access'}});
- if(id==='report')return showReport(scopedJobs());
+ if(sharedWork()&&!sessionKey)return extraAction({dataset:{extra:'access'},resume:()=>workAction(button,previousBatch)});
+ if(id==='report')return showReport(scopedJobs().filter(j=>page!=='history'||(j.completed&&(hist<0||j.machine===hist))));
+ if(id==='import'){
+  button.disabled=true;
+  try{
+   if(!await syncWork())return;
+   const list=missingJobs(),key=sessionKey;
+   for(const j of list){if(source!==j.source||key!==sessionKey)throw Error();await saveWork(j)}
+   jobMessage='Uploaded '+list.length+' maintenance records. Photos stay on this device.';
+  }catch{workIssue='Upload interrupted. Refresh to check saved records.'}
+  render();return;
+ }
  const job=jobs.find(j=>j.id===id&&j.source===source);
- if(job?.completed)return showReport([job]);
- if(workIssue)return alert(workIssue);
+ if(job&&(job.completed||role!=='mechanic'))return showReport([job]);
+ if(id!=='new'&&!job)return;
+ if(role!=='mechanic')return requestInspection(button.dataset.component);
+ if(workIssue&&!sharedWork())return alert(workIssue);
  const origin=source,selected=previousBatch?ids.indexOf(previousBatch.machine_id):job?.machine??(scope().includes(chosen)?chosen:scope()[0]);
  const component=job?.component||part[button.dataset.component]||'General';
  const field=(k,type='text',extra='')=>'<label>'+workFields[k]+'<input name="'+k+'" type="'+type+'" value="'+esc(job?.[k]??(k==='task'&&component!=='General'?component+' inspection':''))+'" '+extra+'></label>';
  const options=(k,values,current='')=>'<label>'+workFields[k]+'<select name="'+k+'">'+values.map(v=>'<option '+(current===v?'selected':'')+' value="'+esc(v)+'">'+esc(v||'Select')+'</option>').join('')+'</select></label>';
  const components=Object.values(part);
- const when=job?new Date(job.dueAt):new Date(Date.now()+86400000);
+ const when=job?.dueAt?new Date(job.dueAt):new Date(Date.now()+86400000);
  const date=new Date(+when-when.getTimezoneOffset()*60000).toISOString().slice(0,16);
- workDialog.innerHTML='<form id="jobForm"><div class="row"><h2>'+(job?'Update job':'New maintenance job')+'</h2><button type="button" id="dismiss">Close</button></div><div class="workform"><label>Machine<select name="unit" '+(job?'disabled':'')+'>'+scope().map(i=>'<option value="'+i+'" '+(selected===i?'selected':'')+'>'+title(i)+'</option>').join('')+'</select></label>'+
+ workDialog.innerHTML='<form id="jobForm"><div class="row"><h2>'+(job?(pendingJob(job)?'Assign inspection':'Update job'):'New maintenance job')+'</h2><button type="button" id="dismiss">Close</button></div><div class="workform"><label>Machine<select name="unit" '+(job?'disabled':'')+'>'+scope().map(i=>'<option value="'+i+'" '+(selected===i?'selected':'')+'>'+title(i)+'</option>').join('')+'</select></label>'+
  options('component',['General',...components],component)+field('task','text','required maxlength="120"')+field('tech','text','required maxlength="80"')+
  '<label>Scheduled date & time<input type="datetime-local" name="dueAt" value="'+date+'" required></label>'+
  field('parts')+field('cost','number','min="0" step=".01"')+field('down','number','min="0" step=".01"')+
@@ -1319,16 +1444,8 @@ function workAction(button,previousBatch=null){
    }
    if(j.photos.length+e.images.files.length>6)throw Error('Maximum 6 photos per job.');
    for(const file of e.images.files)j.photos.push(await photograph(file));
-   if(origin!=="demo"&&cloudReady){
-    const res=await fleet("job",j.machine,{...j,photos:[]});
-    if(!res.ok)throw Error("Cloud save failed. Connect with a valid team key and try again.");
-   }
-   await new Promise((resolve,reject)=>{
-    const tx=workDB.transaction('jobs','readwrite');
-    tx.oncomplete=resolve;tx.onabort=()=>reject(Error('Storage unavailable. Try fewer photos.'));
-    tx.objectStore('jobs').put(j);
-   });
-   jobs=jobs.filter(x=>x.id!==j.id).concat(j);
+   jobMessage='';
+   await saveWork(j);
    workDialog.close();site="All sites";changePage('maintenance');render();
   }catch(err){form.querySelector('[role=alert]').textContent=err.message}
   finally{saveButton.disabled=false}
@@ -1406,7 +1523,7 @@ function showBatch(x){
  }).join('');
  workDialog.innerHTML='<div class="row"><h2>'+title(archiveMachine)+' · '+timestamp(x.generated_at)+'</h2><button data-close>Close</button></div><p>'+x.sample_count+' readings · '+(x.anomaly?'Unusual pattern':'Batch record')+'</p>'+parts+
  (x.matches||[]).map(t=>'<p>Similar pattern · '+esc(t.peer)+' · '+esc(t.component)+' · '+esc(t.basis)+'</p>').join('')+
- (role==='mechanic'?rows+'<div class="row"><button data-csv>Export batch CSV</button><button data-inspect class="primaryWork">Schedule inspection</button></div>':'');
+ (role==='mechanic'?rows+'<div class="row"><button data-csv>Export batch CSV</button><button data-inspect class="primaryWork">'+(role==='owner'?'Request inspection':'Schedule inspection')+'</button></div>':'');
  workDialog.querySelector('[data-close]').onclick=()=>workDialog.close();
  if(role==='mechanic')workDialog.querySelector('[data-inspect]').onclick=()=>{
   workDialog.close();site='All sites';workAction({dataset:{work:'new'}},x);
@@ -1442,29 +1559,12 @@ function settingsPage(){
    tiles(['batch','stale','risk','drift'],cloudReady)+
    '<div class="workbar"><small>'+(cloudReady?'Batch size applies to incoming readings. Sensor refresh is independent.':'Connect the fleet API to change batch size and alert thresholds. Display settings are saved on this device.')+'</small></div></section>';
 }
-async function syncWork(){
- if(!cloudReady||source==='demo'||!sessionKey)return;
- const g=generation;let cursor='',rows=[];
- try{
-  do{
-   const r=await fleet('jobs',0,null,cursor);if(!r.ok)throw Error();
-   const x=await r.json();rows.push(...x.items);cursor=x.cursor;
-  }while(cursor&&g===generation);
-  if(g!==generation)return;
-  for(const j of rows){
-   const old=jobs.find(x=>x.id===j.id);
-   jobs=jobs.filter(x=>x.id!==j.id).concat({...j,photos:old?.photos||[]});
-  }
-  if(workDB)workIssue='';
- }catch{workIssue='Shared jobs unavailable. Check access.'}
- if(page==='maintenance')render();
-}
 function extraAction(b){
  const op=b.dataset.extra;
- if(op==='snapshot')return showSaved(records.get(b.dataset.record));
+ if(op==='snapshot')return showSaved(records.get(b.dataset.record)||auditLog.get(b.dataset.record));
  if(op==='more')return loadArchive(true);
  if(op==='batch')return showBatch(archive[+b.dataset.n]);
- if(op==='access'&&sessionKey){sessionKey='';jobs=jobs.filter(j=>j.source==='demo');workIssue='';start();return}
+ if(op==='access'&&sessionKey){sessionKey='';auditLog.clear();jobs=[];jobMessage='';workIssue='';start();return}
  const config=op==='config';
  workDialog.innerHTML='<form><div class="row"><h2>'+(config?'Edit fleet settings':'Cloud access')+'</h2><button type="button" data-close>Close</button></div>'+
  (config?'<div class="workform">'+Object.entries(fields17).filter(([k])=>cloudReady||['interval','refresh','daily'].includes(k)).map(([k,[label,min,max]])=>'<label>'+label+' ('+min+'–'+max+')<input name="'+k+'" required type="number" min="'+min+'" max="'+max+'" value="'+cfg[k]+'"></label>').join('')+'</div>':'')+
@@ -1479,12 +1579,15 @@ function extraAction(b){
     localStorage.setItem('display17',JSON.stringify({interval:cfg.interval,refresh:cfg.refresh,daily:cfg.daily}));
     workDialog.close();render();return;
    }
-   if(!cloudReady)throw Error('Connect the AWS service first.');
+   if(config&&!cloudReady)throw Error('Connect the AWS service first.');
    const r=config?await fleet('settings',0,Object.fromEntries(Object.keys(fields17).map(k=>[k,Number(fd.get(k))]))):await fleet('jobs',0);
    if(!r.ok)throw Error('Check access key and cloud configuration.');
    if(config)cfg=await r.json();
-   workDialog.close();start();render()
-  }catch(e){sessionKey=old;workDialog.querySelector('[role=alert]').textContent=e.message}
+   workDialog.close();workDialog.innerHTML='';
+   if(config){start();render();return}
+   if(b.resume){workIssue='';await b.resume();render();return}
+   await syncWork();if(page==='history')syncHistory();if(source==='esp')refresh();render()
+  }catch(e){sessionKey=old;const msg=workDialog.querySelector('[role=alert]');if(msg)msg.textContent=e.message;else{workIssue=e.message;render()}}
  };
  workDialog.showModal();
 }

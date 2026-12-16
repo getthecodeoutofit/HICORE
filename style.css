@@ -1082,3 +1082,4 @@ section {
 .line21 .score21{font-size:15px}
 }
 @media(max-width:365px){#crumb:after{content:"";padding-left:29px}}
+.tabs21{flex-wrap:wrap}.job .grow{min-width:min(200px,100%);overflow-wrap:anywhere}.job small{display:block;margin-top:4px}
