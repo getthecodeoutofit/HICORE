@@ -751,10 +751,65 @@ function healthChart(m){
  }
  return '<section class="health26">'+heading+'<div class="chartBody"><div class="healthKey"><b>'+(zoom?'Batch · operating hours':demo?'Simulation · workdays':'Last batch per day')+'</b><b>Projected</b><b>Service window</b></div><svg role="img" aria-label="Machine health in percent. '+esc(note)+'" viewBox="0 0 '+w+' 232">'+svg+'</svg><div class="healthBands"><span>70–100% High</span><span>40–70% Moderate</span><span>Below 40% Low</span></div><p>'+esc(note)+'</p></div></section>';
 }
+function machineActions(m){
+ if(!['owner','mechanic'].includes(role))return '';
+ const owner=role==='owner', stale=!m||!!issues[chosen];
+ const focus=!stale&&!m.device?alerts([chosen])[0]:null;
+ const signal=!stale&&hasSignal(chosen);
+ const open=jobs.filter(j=>j.source===source&&j.machine===chosen&&!j.completed)
+   .sort((a,b)=>Number(overdue(b))-Number(overdue(a))||jobRank(a)-jobRank(b));
+ const job=focus?open.find(j=>j.component===part[focus.k]):signal?open.find(j=>j.component==='General'):open[0];
+ const k=focus?.k||keys.find(key=>part[key]===job?.component);
+ const component=part[k]||'General';
+ const urgent=focus?.limit||focus?.status==='inspection';
+ const plan=focus?.status==='warning';
+ const review=!!(focus||signal||job);
+ const steps=[];
+ let button='';
+ if(job){
+  const assigned=job.tech||'the maintenance team';
+  if(urgent&&!owner)steps.push(pendingJob(job)?'Assign a technician for immediate inspection.':'Contact the technician to prioritise this inspection now.');
+  else if(overdue(job))steps.push(owner?'Follow up with '+assigned+' on the overdue inspection.':'Review the overdue job and confirm a new time.');
+  else if(pendingJob(job))steps.push(owner?'Confirm a time with the maintainer for the open request.':'Assign a technician and set the inspection time.');
+  else steps.push(owner?'Reserve downtime for '+workDate(job.dueAt)+'.':'Confirm the inspection with '+assigned+' for '+workDate(job.dueAt)+'.');
+  button='<button data-work="'+esc(job.id)+'">'+(owner?'View request':pendingJob(job)?'Assign & schedule':'Update job')+'</button>';
+ }else if(review){
+  steps.push(owner?(urgent?'Request an inspection now.':plan?'Request an inspection before the estimated service window.':'Ask the maintainer to review the unusual readings.'):
+    (urgent?'Prioritise this inspection now.':plan?'Schedule a check before the estimated service window.':'Review the latest batch against the previous one.'));
+  button='<button class="primaryWork" data-work="new" data-component="'+(k||'')+'">'+(owner?'Request inspection':'Schedule inspection')+'</button>';
+ }
+ if(stale){
+  steps.push(owner?'Confirm whether the machine is running and reporting.':'Check the sender connection and the last received reading.',
+    owner?'Check History for the last completed batch.':'Verify the next complete batch before assessing health.');
+ }else if(review){
+  if(owner){
+   steps.push(urgent?'Coordinate downtime with the site lead now.':({
+    pump:'Ask the operator to report slower hydraulic response.',
+    filter:'Ask the operator to report any filter warning.',
+    oil:'Ask the operator to report high oil temperature.'
+   }[k]||'Ask the operator about recent changes in workload.'));
+   steps.push('Review the findings and any repair costs with the maintainer.');
+  }else{
+   steps.push({
+    pump:'Compare case drain, vibration and delivery flow at a similar load.',
+    filter:'Compare filter pressure drop at similar flow and oil temperature.',
+    oil:'Review particle count and temperature. Confirm with an oil sample.'
+   }[k]||'Compare sensor changes with a previous batch at similar load.');
+   steps.push('Record findings, parts and prediction feedback in the job.');
+  }
+ }else{
+  steps.push(owner?'Keep the planned maintenance date.':'Compare the latest readings with the last routine check.',
+    owner?'Review new alerts after the next shift.':'Log any changes at the next scheduled inspection.');
+ }
+ if(!button)button=jump(stale||owner?'history':'sensors',stale||owner?'View history':'View sensors',chosen);
+ const context=[title(chosen),component!=='General'?component:'',stale?'Awaiting data':focus?due(focus):signal?'Review readings':job?'Open inspection':'Routine checks'].filter(Boolean).join(' · ');
+ return '<section class="machineActions"><div><h2>What to do</h2><small>'+esc(context)+'</small><ol>'+
+  steps.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ol></div>'+button+'</section>';
+}
 function prediction() {
   const m = data[chosen];
-  if(m?.device)return intelligence([chosen])+empty("ESP32 · Sensor trends only. Hydraulic service timing requires validated field models.")+(role==="driver"?"":'<button class="primaryWork" data-work="new">'+(role==='owner'?'Request inspection':'Schedule inspection')+'</button>');
-  if (!m) return (source==='cloud'&&page==='predictions'?healthChart(null):'')+'<section>'+empty("Waiting for a complete forecast for " + title(chosen))+'<div class="workbar">'+jump('history','View history',chosen)+'</div></section>';
+  if(m?.device)return intelligence([chosen])+machineActions(m)+empty("ESP32 · Sensor trends only. Hydraulic service timing requires validated field models.")+(role==='developer'?'<button class="primaryWork" data-work="new">Schedule inspection</button>':'');
+  if (!m) return machineActions(m)+(source==='cloud'&&page==='predictions'?healthChart(null):'')+'<section>'+empty("Waiting for a complete forecast for " + title(chosen))+'<div class="workbar">'+jump('history','View history',chosen)+'</div></section>';
   const driver = role === "driver";
   return (
     intelligence([chosen])+"<section>" +
@@ -768,7 +823,7 @@ function prediction() {
     " local" +
     " " +
     esc(m.version) +
-    '</div></div></section><div class="cards">' +
+    '</div></div></section>'+machineActions(m)+'<div class="cards">' +
     alerts([chosen], true)
       .map((c) => {
         const range = c.range,
@@ -1087,7 +1142,7 @@ function changePage(p) {
   filter = "all";
   document.body.classList.remove("open");
   if (p === "history") {archiveMachine=Math.min(chosen,3);syncHistory();}
-  if(p==="maintenance"||p==="alerts"||p==="history"||(p==="home"&&role==="mechanic"))syncWork();
+  if(p==="predictions"||p==="maintenance"||p==="alerts"||p==="history"||(p==="home"&&role==="mechanic"))syncWork();
   window.scrollTo(0, 0);
 }
 function start() {
@@ -1230,7 +1285,7 @@ openHistory().then(() => {
   start();
   setInterval(() => {
     if (!document.hidden) {
-      if(!local&&!requestBusy&&!workDialog.open&&Date.now()-lastSync>15000&&(page==='maintenance'||page==='history'||(page==='home'&&role==='mechanic')))syncWork();
+      if(!local&&!requestBusy&&!workDialog.open&&Date.now()-lastSync>15000&&(page==='predictions'||page==='maintenance'||page==='history'||(page==='home'&&role==='mechanic')))syncWork();
       if (source !== "demo") {if(performance.now()>=nextPoll){nextPoll=performance.now()+cfg.refresh*1000-80;refresh()}}
       else if (!paused && performance.now()>=nextReplay) {
         nextReplay=performance.now()+cfg.refresh*1000-80;
@@ -1428,7 +1483,7 @@ async function syncWork(){
   if(page==='maintenance'||page==='history')render();
   return false;
  }
- if(page==='maintenance'||page==='alerts'||page==='history'||(page==='home'&&role==='mechanic'))updateView();
+ if(page==='predictions'||page==='maintenance'||page==='alerts'||page==='history'||(page==='home'&&role==='mechanic'))updateView();
  return true;
 }
 function initWork(){
@@ -1438,7 +1493,7 @@ function initWork(){
   req.onsuccess=()=>{
    workDB=req.result;
    const read=workDB.transaction('jobs').objectStore('jobs').getAll();
-   read.onsuccess=()=>{localJobs=read.result;if(local)jobs=localJobs.slice();if(workIssue==='Opening records…')workIssue='';if(page==='maintenance')render()};
+   read.onsuccess=()=>{localJobs=read.result;if(local)jobs=localJobs.slice();if(workIssue==='Opening records…')workIssue='';if(page==='maintenance'||page==='predictions')render()};
    read.onerror=workFailed;
   };
   req.onerror=workFailed;
