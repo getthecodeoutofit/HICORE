@@ -751,60 +751,81 @@ function healthChart(m){
  }
  return '<section class="health26">'+heading+'<div class="chartBody"><div class="healthKey"><b>'+(zoom?'Batch · operating hours':demo?'Simulation · workdays':'Last batch per day')+'</b><b>Projected</b><b>Service window</b></div><svg role="img" aria-label="Machine health in percent. '+esc(note)+'" viewBox="0 0 '+w+' 232">'+svg+'</svg><div class="healthBands"><span>70–100% High</span><span>40–70% Moderate</span><span>Below 40% Low</span></div><p>'+esc(note)+'</p></div></section>';
 }
+function inspectionFor(m,k){
+ const list=jobs.filter(j=>j.source===source&&j.machine===chosen&&j.component===(part[k]||'General'));
+ return list.find(j=>!j.completed)||list.find(j=>j.completed&&(
+   (m?.meta?.record&&j.batchRef===m.meta.record)||
+   (m?.date&&Date.parse(j.completed)>=Date.parse(m.date))));
+}
 function machineActions(m){
  if(!['owner','mechanic'].includes(role))return '';
- const owner=role==='owner', stale=!m||!!issues[chosen];
- const focus=!stale&&!m.device?alerts([chosen])[0]:null;
- const signal=!stale&&hasSignal(chosen);
+ const owner=role==='owner',issue=issues[chosen]||'';
+ const card=(state,action,button='')=>'<section class="machineActions"><div><h2>What to do</h2><small>'+
+  esc(title(chosen)+' · '+state)+'</small><p>'+esc(action)+'</p></div>'+button+'</section>';
+ const history=jump('history','View history',chosen);
+ if(!m||issue){
+  if(!issue||issue.startsWith('Collecting'))return card(issue||'Waiting for readings',m?.device||source==='esp'?'Wait for the next sensor batch.':'Wait for the first complete batch. The forecast will appear automatically.');
+  if(issue.startsWith('Offline')||issue.startsWith('Stale'))return card('No recent readings',owner?
+   'Ask the operator whether the machine is running. If it is, tell the maintainer that readings have stopped.':
+   'Check the last reading in History, then verify the machine’s data connection.',history);
+  return card('Forecast unavailable','Refresh the dashboard before making a service decision.',history);
+ }
+ const focus=m.device?null:alerts([chosen])[0],urgent=focus?.limit||focus?.status==='inspection';
+ const plan=focus?.status==='warning',signal=hasSignal(chosen);
  const open=jobs.filter(j=>j.source===source&&j.machine===chosen&&!j.completed)
-   .sort((a,b)=>Number(overdue(b))-Number(overdue(a))||jobRank(a)-jobRank(b));
- const job=focus?open.find(j=>j.component===part[focus.k]):signal?open.find(j=>j.component==='General'):open[0];
- const k=focus?.k||keys.find(key=>part[key]===job?.component);
- const component=part[k]||'General';
- const urgent=focus?.limit||focus?.status==='inspection';
- const plan=focus?.status==='warning';
- const review=!!(focus||signal||job);
- const steps=[];
- let button='';
+  .sort((a,b)=>Number(overdue(b))-Number(overdue(a))||jobRank(a)-jobRank(b));
+ const job=(focus||signal?inspectionFor(m,focus?.k):null)||(!urgent&&!plan?open[0]:null);
+ const name=job?.component||part[focus?.k]||'General';
+ const k=keys.find(key=>part[key]===name);
+ const check={
+  pump:'Compare case drain and delivery flow at the same load.',
+  filter:'Compare filter pressure drop at the same flow and oil temperature.',
+  oil:'Check the particle count and oil temperature against the last healthy batch.'
+ }[k]||'Compare the unusual readings with the last similar batch.';
+ const label=k?name+' · ':'';
+ if(workIssue==='Opening records…'&&(job||plan||urgent))return card(label+'Checking jobs','Checking for an existing inspection…');
+ if(workIssue&&(job||plan||urgent)){
+  return card(label+(urgent?'Inspect now':'Job status unavailable'),urgent?
+   (owner?'Contact the maintainer now to confirm an immediate inspection.':'Confirm who can inspect the machine now.'):
+   'Check Maintenance for an existing job before booking another inspection.',jump('maintenance','Check jobs',chosen));
+ }
  if(job){
-  const assigned=job.tech||'the maintenance team';
-  if(urgent&&!owner)steps.push(pendingJob(job)?'Assign a technician for immediate inspection.':'Contact the technician to prioritise this inspection now.');
-  else if(overdue(job))steps.push(owner?'Follow up with '+assigned+' on the overdue inspection.':'Review the overdue job and confirm a new time.');
-  else if(pendingJob(job))steps.push(owner?'Confirm a time with the maintainer for the open request.':'Assign a technician and set the inspection time.');
-  else steps.push(owner?'Reserve downtime for '+workDate(job.dueAt)+'.':'Confirm the inspection with '+assigned+' for '+workDate(job.dueAt)+'.');
-  button='<button data-work="'+esc(job.id)+'">'+(owner?'View request':pendingJob(job)?'Assign & schedule':'Update job')+'</button>';
- }else if(review){
-  steps.push(owner?(urgent?'Request an inspection now.':plan?'Request an inspection before the estimated service window.':'Ask the maintainer to review the unusual readings.'):
-    (urgent?'Prioritise this inspection now.':plan?'Schedule a check before the estimated service window.':'Review the latest batch against the previous one.'));
-  button='<button class="primaryWork" data-work="new" data-component="'+(k||'')+'">'+(owner?'Request inspection':'Schedule inspection')+'</button>';
+  const view=text=>'<button data-work="'+esc(job.id)+'">'+text+'</button>';
+  if(job.completed)return card(label+'Inspection completed',owner?'Review the inspection findings before requesting more work.':
+   'Compare the next batch with the inspection findings.',view('View report'));
+  if(overdue(job))return card(label+'Inspection overdue',owner?
+   'Contact '+(job.tech||'the maintainer')+' now to confirm whether the inspection took place.':
+   'Record the result if the inspection is done. Otherwise, set a new time'+(urgent?' for immediate inspection.':'.'),view(owner?'View job':'Update job'));
+  if(pendingJob(job))return card(label+(owner?'Request sent':'Awaiting assignment'),owner?
+   (urgent?'Call the maintainer now to prioritise this request.':'Wait for the maintainer to confirm a time.'):
+   (urgent?'Assign a technician to inspect this machine now.':'Assign a technician and confirm the inspection time.'),view(owner?'View request':'Assign & schedule'));
+  const time=workDate(job.dueAt);
+  if(urgent)return card(label+'Inspect now',owner?'Ask the maintainer to bring forward the inspection booked for '+time+'.':
+   'Contact '+(job.tech||'the technician')+' to move the '+time+' inspection to now.',view(owner?'View job':'Update job'));
+  return card(label+'Booked for '+time,owner?'Reserve the machine for the scheduled inspection.':
+   (!job.tech?'Assign a technician to this inspection.':check),view(owner?'View job':'Update job'));
  }
- if(stale){
-  steps.push(owner?'Confirm whether the machine is running and reporting.':'Check the sender connection and the last received reading.',
-    owner?'Check History for the last completed batch.':'Verify the next complete batch before assessing health.');
- }else if(review){
-  if(owner){
-   steps.push(urgent?'Coordinate downtime with the site lead now.':({
-    pump:'Ask the operator to report slower hydraulic response.',
-    filter:'Ask the operator to report any filter warning.',
-    oil:'Ask the operator to report high oil temperature.'
-   }[k]||'Ask the operator about recent changes in workload.'));
-   steps.push('Review the findings and any repair costs with the maintainer.');
-  }else{
-   steps.push({
-    pump:'Compare case drain, vibration and delivery flow at a similar load.',
-    filter:'Compare filter pressure drop at similar flow and oil temperature.',
-    oil:'Review particle count and temperature. Confirm with an oil sample.'
-   }[k]||'Compare sensor changes with a previous batch at similar load.');
-   steps.push('Record findings, parts and prediction feedback in the job.');
-  }
- }else{
-  steps.push(owner?'Keep the planned maintenance date.':'Compare the latest readings with the last routine check.',
-    owner?'Review new alerts after the next shift.':'Log any changes at the next scheduled inspection.');
+ if(urgent||plan){
+  const timing=urgent?'now':Number.isFinite(focus.hours)&&focus.hours>0?'soon. Service is estimated in about '+Math.max(1,Math.round(focus.hours))+' operating hours':'at the next available service slot';
+  const action=owner?'Ask the maintainer to inspect the '+name.toLowerCase()+' '+timing+'.':
+   (urgent?'Arrange an immediate inspection. ':'Book a check '+timing+'. ')+check;
+  return card(label+(urgent?'Inspect now':'Plan service'),action,
+   '<button class="primaryWork" data-work="new" data-component="'+focus.k+'">'+(owner?'Request inspection':'Schedule inspection')+'</button>');
  }
- if(!button)button=jump(stale||owner?'history':'sensors',stale||owner?'View history':'View sensors',chosen);
- const context=[title(chosen),component!=='General'?component:'',stale?'Awaiting data':focus?due(focus):signal?'Review readings':job?'Open inspection':'Routine checks'].filter(Boolean).join(' · ');
- return '<section class="machineActions"><div><h2>What to do</h2><small>'+esc(context)+'</small><ol>'+
-  steps.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ol></div>'+button+'</section>';
+ if(focus||signal||m.status==='uncertain')return card(label+'Monitor',owner?
+  'Review the next batch. If the alert repeats, ask the maintainer to check it.':check,
+  owner?history:jump('sensors','View sensors',chosen));
+ if(m.device)return card('Sensor monitoring',owner?'No sensor change flagged. Keep the regular service schedule.':
+  'Check the latest sensor readings at the next routine inspection.');
+ return card('Healthy',owner?'No extra inspection needed. Keep the regular service schedule.':
+  'No fault flagged. Continue routine checks.');
+}
+function componentAction(c,m){
+ if(issues[chosen]||c.status==='normal'||c.status==='uncertain')return '';
+ const job=inspectionFor(m,c.k);
+ if(job)return '<button data-work="'+esc(job.id)+'">'+(job.completed?'View report':role==='owner'?'View request':pendingJob(job)?'Assign & schedule':'Update job')+'</button>';
+ if(workIssue)return '';
+ return '<button data-work="new" data-component="'+c.k+'">'+(role==='owner'?'Request inspection':'Schedule inspection')+'</button>';
 }
 function prediction() {
   const m = data[chosen];
@@ -1373,7 +1394,7 @@ function outlook(c,m,driver){
    }
  }
  return '<div class="outlook"><small>Health trend</small><p>'+line+'</p>'+
- (!driver?'<button data-work="new" data-component="'+k+'">'+(role==='owner'?'Request inspection':'Schedule inspection')+'</button>':'')+'</div>';
+ (!driver?componentAction(c,m):'')+'</div>';
 }
 
 // Shared jobs use the fleet API. Photographs remain local. Keep form outside the polling view.
@@ -1480,7 +1501,7 @@ async function syncWork(){
   workIssue='';
  }catch{
   if(epoch===workEpoch)workIssue='Shared records unavailable. Check your connection.';
-  if(page==='maintenance'||page==='history')render();
+  if(page==='maintenance'||page==='history'||page==='predictions')render();
   return false;
  }
  if(page==='predictions'||page==='maintenance'||page==='alerts'||page==='history'||(page==='home'&&role==='mechanic'))updateView();

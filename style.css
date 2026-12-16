@@ -1116,9 +1116,7 @@ section {
 .machineActions{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:16px 22px}
 .machineActions h2{display:inline;margin-right:12px}
 .machineActions small{color:#56636e}
-.machineActions ol{list-style:none;counter-reset:action;padding:0;margin:10px 0 0;display:grid;gap:5px;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
-.machineActions li{display:flex;align-items:baseline;gap:9px}
-.machineActions li:before{counter-increment:action;content:counter(action);border-radius:50%;background:#e6f5ef;color:#066849;text-align:center;font-weight:600;font-size:12px;flex:0 0 19px;line-height:19px}
+.machineActions p{margin:7px 0 0;line-height:1.5;overflow-wrap:anywhere}
 .machineActions button{flex:none}
 @media(max-width:760px){
  .machineActions{align-items:stretch;flex-direction:column;padding:15px}
