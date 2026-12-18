@@ -1,5 +1,11 @@
 const el=id=>document.getElementById(id);
-if(new URLSearchParams(location.search).get('from')==='mechanic')el('back').href='mechanic.html';
+const query=new URLSearchParams(location.search);
+const originProfile=Directory.byId(query.get('demo'));
+if(originProfile)el('back').href='fleet.html?demo='+originProfile.id;
+else if(query.has('from'))el('back').href=(query.get('from')==='mechanic'?'mechanic':'developer')+'.html'+
+  (query.get('preview')==='1'?'?preview=1':query.get('source')==='esp'?'?source=esp':'');
+else el('back').textContent='Demo accounts';
+if(location.protocol==='file:')el('mode').querySelector('[value=aws]').disabled=true;
 const fmt=v=>Number.isFinite(v)?v.toFixed(1)+'%':'Pending';
 const clean=v=>v?String(v).replaceAll('_',' ').replace(/^./,c=>c.toUpperCase()):'Pending';
 const utc=t=>new Date(t).toISOString().slice(0,19).replace('T',' ');

@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>HICORE | Cloud data flow</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#fbfbf9;color:#181d23;font:15px system-ui,sans-serif;--line:#dedfdb;--blue:#2772cd;--purple:#8146ce;--green:#008159;--orange:#bd6107}
+*{box-sizing:border-box}body{margin:0}
 .wrap{width:min(1190px,92%);margin:auto}header{background:#161a1e;color:white}header .wrap,.brand,.line,nav,.tools,footer,.key{display:flex;align-items:center;gap:12px}header .wrap{height:62px;color:#c4c9cb}a{color:inherit;text-decoration:none}.brand{letter-spacing:3px;font-weight:600;color:white;font-size:18px;margin-right:6px;gap:8px}.brand svg{width:32px}.brand circle{fill:#a2e6b8}header small{margin-left:auto;border:1px solid #3e4349;border-radius:20px;padding:5px 12px;color:#e5ece8}header small:before,.key i{display:inline-block;width:8px;height:8px;border-radius:50%;background:#67dba8;margin-right:7px;content:""}
 h1,h2,p{margin:0}h1{font-size:clamp(30px,3.3vw,48px);line-height:1.1;letter-spacing:-.045em;font-weight:650;max-width:740px}p{color:#59616a;line-height:1.55}.intro{padding:30px 0 21px}.intro p{margin:11px 0 20px;font-size:16px}.line,footer{justify-content:space-between;flex-wrap:wrap}nav,.tools{gap:6px;flex-wrap:wrap}button,select{font:inherit;font-size:14px;font-weight:550;color:inherit;background:white;border:1px solid var(--line);border-radius:9px;padding:9px 14px;cursor:pointer}button:hover,select:hover{border-color:#83918d}button[aria-pressed=true]{background:#20262a;color:white;border-color:#20262a}button:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid #479fde;outline-offset:3px}#pause{min-width:95px}#pause span{font-size:11px;margin-right:7px}
 .canvas{background:#f2f1ed radial-gradient(#dadbd675 .85px,transparent 1px) 0 0/17px 17px;border-block:1px solid var(--line)}#map{position:relative;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:122px 5.8%;padding:43px 0 33px}#paths{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}.node{--c:var(--blue);position:relative;display:grid;justify-items:center;align-content:center;gap:4px;min-height:110px;padding:13px 3px 11px;background:#fff;border-radius:13px;box-shadow:0 2px 4px #24333708;font-weight:400}
@@ -13,15 +13,11 @@ h1,h2,p{margin:0}h1{font-size:clamp(30px,3.3vw,48px);line-height:1.1;letter-spac
 @media(max-width:950px){.node strong{font-size:14px}.node small,.node b{font-size:12px}#map{column-gap:4%}#detail{gap:14px}.key{gap:12px}}
 @media(max-width:780px){.wrap{width:92%}header .wrap{height:53px;font-size:13px;gap:7px}.brand{font-size:15px;letter-spacing:2px}.brand svg{width:26px}header small{padding:4px 7px;font-size:10px}.intro{padding:20px 0 14px}.intro p{font-size:14px;margin:9px 0 13px}button,select{font-size:13px;padding:8px 10px}.line{gap:9px}#map{grid-template-columns:repeat(2,minmax(0,1fr));gap:36px 14%;padding:30px 0 20px}.node{min-height:82px;padding:8px 2px;gap:2px}.node svg{width:20px;height:20px}.node em{left:5px;top:6px;font-size:10px}.key{font-size:12px;gap:8px 14px}.key span:last-child{margin:0;width:100%}#detail{grid-template-columns:1fr;padding-top:17px}#step{margin:0}#detail>div:first-child{display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap}h2{font-size:19px}footer{align-items:flex-start;flex-direction:column}.tag{margin-bottom:4px}}
 </style>
-<header><div class="wrap"><a class="brand" href="https://hicore.vercel.app/"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 116 116" fill="none">
-
-<defs><linearGradient id="green" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#00d34d"/><stop offset="1" stop-color="#009c49"/></linearGradient></defs>
-<g stroke="url(#green)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
-<path d="M74 43 48 5 15 49A38 38 0 1 0 83 71"/>
-<path d="M24 82H40L54 67H67L84 50H103"/></g>
-<circle cx="108" cy="50" r="7" fill="#16483e"/>
-</svg>
- HICORE</a>Cloud data flow<small>Walkthrough</small></div></header>
+<script src="directory.js"></script>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="extra.css">
+<body class="flow">
+<header><div class="wrap"><a class="brand" href="index.html"><img src="mark.svg" alt="">HICORE</a>Cloud data flow<small>Walkthrough</small></div></header>
 <main>
 <section class="wrap intro">
 <h1 id="title"></h1><p id="subtitle"></p>
@@ -37,7 +33,7 @@ h1,h2,p{margin:0}h1{font-size:clamp(30px,3.3vw,48px);line-height:1.1;letter-spac
 <div><span class="tag">Receives</span><p id="input"></p><code id="route"></code></div>
 <div><span class="tag">What happens next</span><p id="desc"></p></div></section>
 </main>
-<footer class="wrap"><strong>AWS Sydney</strong><span id="status" role="status"></span><button id="check">Check AWS</button><a id="open">Open dashboard →</a></footer>
+<footer class="wrap"><strong>AWS Sydney</strong><span id="status" role="status"></span><button id="check">Check AWS</button><a href="data.html" id="guide">Data guide</a><a id="open">Open dashboard</a></footer>
 <script>
 const $=id=>document.getElementById(id),tabs=[...document.querySelectorAll('nav button')],unit=$('unit'),map=$('map'),svg=$('paths'),mobile=matchMedia('(max-width:780px)');
 const icons=[
@@ -52,7 +48,7 @@ const icons=[
 'M12 3 2 20h20Z',
 'M2 4h20v14H2zM9 21h6m-3-3v3M6 14v-3m5 3V8m5 6V6'
 ];
-const colors=['#2772cd','#8146ce','#bd6107','#008159'];
+const colors=['var(--blue)','var(--purple)','var(--amber)','var(--green)'];
 let mode=0,at=0,items=[],nodes=[],dots=[],elapsed=0,last=0,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,request;
 function build(){
 const v=mode===2,e=mode===1,id=unit.value,topic=(v?'hicore/v2/':e?'hicore-device/':'hicore/')+id+'/telemetry',api=v?'/review':'/fleet',url=v?'/api/review?machine='+id:'/api/fleet?op=live&src='+(e?'esp':'cloud')+'&machine='+id;
@@ -68,15 +64,16 @@ items=[
 [4,'AWS Lambda',v?'Review reader':'Fleet API handler',v?'Latest 20 results':'Read by machine','An authorized request from API Gateway.',v?'bridge.api':'handler.handler',v?'A separate reader queries DynamoDB for up to 20 recent prediction summaries and returns them to API Gateway.':'The same fleet function handles reads. It queries DynamoDB for the requested machine and returns the latest sample, forecast or saved history.'],
 [7,'API Gateway','AWS HTTP API','GET '+api,'A server request from Vercel.',api,'API Gateway invokes the Lambda read handler. The handler checks authorization and sends a JSON response back through the gateway.'],
 [8,'Vercel','Website server','Server-side key','A dashboard request for '+id+'.',url,'The server adds the private AWS service key and forwards the request to API Gateway. Only the response data travels back to the browser.'],
-[9,v?'Model Review':e?'Sensors':'Dashboard','Your browser',v?'Poll every 3 s':e?'1 s default':'1 s / 5 s defaults','JSON from the Vercel function.',v?'review.html':e?'Maintainer · Sensors':'Sensors · Predictions',v?'Model Review asks for recent results every three seconds. These estimates use simulated data.':'The browser asks for sensor readings every second and fleet results every five seconds by default. A refresh can return the same data until the next reading or batch arrives.']
+[9,v?'Model Review':e?'Sensors':'Dashboard','Your browser',v?'Poll every 10 s':e?'1 s default':'1 s / 5 s defaults','JSON from the Vercel function.',v?'review.html':e?'Maintainer · Sensors':'Sensors · Predictions',v?'Model Review asks for recent results every ten seconds. These estimates use simulated data.':'The browser asks for sensor readings every second and fleet results every five seconds by default. A refresh can return the same data until the next reading or batch arrives.']
 ];
 nodes.forEach(n=>n.remove());
 nodes=items.map(([icon,title,sub,value],i)=>{
 let n=document.createElement('button');n.className='node';n.style.setProperty('--c',colors[i<5?0:i===5?1:3]);
 n.innerHTML='<em>'+String(i+1).padStart(2,'0')+'</em><svg viewBox="0 0 24 24" fill="'+(icon===8?'currentColor':'none')+'" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="'+icons[icon]+'"/></svg><strong>'+title+'</strong><small>'+sub+'</small><b>'+value+'</b>';
 n.onclick=()=>{select(i);if(mobile.matches)$('detail').scrollIntoView({block:'nearest'})};map.append(n);return n});
-$('open').href='https://hicore.vercel.app/'+(v?'review.html':'');
-select(at);draw();check();
+$('open').href=v?'review.html'+(location.protocol==='file:'?'?preview=1':''):'mechanic.html?source='+(e?'esp':'cloud')+'&machine='+id+'#sensors';
+$('guide').href='data.html#'+(v?'v2':e?'esp':'fleet');
+select(at);draw();request?.abort();request=null;$('status').textContent=location.protocol==='file:'?'Open the hosted page to check readings.':'Select Check AWS to read the latest saved timestamp.'; if(location.protocol==='file:')$('check').hidden=true;
 }
 function select(i){
 at=(i+10)%10;nodes.forEach((n,j)=>n.setAttribute('aria-current',j===at));
@@ -129,4 +126,5 @@ $('check').onclick=check;
 function switchTo(i){mode=i;at=0;tabs.forEach((t,j)=>t.setAttribute('aria-pressed',i===j));unit.replaceChildren(...(i===2?['EX-037']:['sim-01','sim-02','sim-03','mvp-01']).map(id=>new Option(id,id)));build()}
 tabs.forEach((t,i)=>t.onclick=()=>switchTo(i));unit.onchange=build;switchTo(0);play();new ResizeObserver(draw).observe(map);
 </script>
+</body>
 </html>

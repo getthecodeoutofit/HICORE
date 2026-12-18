@@ -25,7 +25,7 @@ function save(r) {
 async function openHistory() {
   try {
     db = await new Promise((resolve, reject) => {
-      const req = indexedDB.open("hicore-log", 1);
+      const req = indexedDB.open(member?"hicore-tour-log":"hicore-log", 1);
       req.onupgradeneeded = () =>
         req.result.createObjectStore("records", { keyPath: "id" });
       req.onsuccess = () => resolve(req.result);
@@ -41,6 +41,7 @@ async function openHistory() {
       };
       req.onerror = reject;
     });
+    if(member)return;
     const old = JSON.parse(localStorage.getItem("hicore-history") || "{}");
     for (const r of old.archive || [])
       save({

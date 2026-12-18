@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Data &amp; models · HICORE</title>
+<link rel="icon" href="mark.svg">
+<script src="directory.js"></script>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="extra.css">
+<style>
+body{margin:0}header{border-bottom:1px solid var(--line)}
+.wrap{max-width:1200px;margin:auto;padding:0 24px}
+.bar,nav,.buttons{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.bar{padding-block:16px;justify-content:space-between}
+h1{margin:32px 0 8px}h2{margin:0 0 12px}p{margin:0 0 16px}
+nav{margin:24px 0 18px}
+button{font:500 14px var(--font);border:1px solid var(--line);cursor:pointer}
+.cols{display:grid;grid-template-columns:1fr 1.2fr;gap:18px;margin-bottom:30px;align-items:start}
+section{min-width:0;padding:22px;border:1px solid var(--line);border-radius:15px}
+code{padding:10px 12px;display:block;overflow-wrap:anywhere;border-radius:8px;font-size:14px;margin:8px 0 18px}
+textarea{width:100%;min-height:380px;padding:14px;font:14px/1.5 ui-monospace,monospace;background:var(--canvas);border:1px solid var(--strong);border-radius:10px;resize:vertical;color:var(--ink);margin:10px 0}
+li{margin-bottom:12px;font-size:15px}
+ul{padding-left:20px}
+p,small,li{line-height:1.55}
+.note{padding:16px;border-radius:10px;background:var(--raised);font-size:14px;color:var(--ink);margin:15px 0 0}
+#feedback{white-space:pre-wrap;overflow-wrap:anywhere}
+#feedback[data-ok=true]{color:var(--green)}
+#feedback[data-ok=false]{color:var(--red)}
+#heading{color:var(--muted)}
+@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}.wrap{padding-inline:16px}section{padding:16px}nav{gap:6px}button{padding:9px 10px}textarea{font-size:13px}.bar{gap:8px}.wordmark{font-size:17px;gap:5px}}
+</style>
+</head>
+<body>
+<header><div class="wrap bar">
+<a class="wordmark" href="index.html"><img src="mark.svg" width="36" alt="">HICORE</a>
+<a href="flow.html">Cloud data flow</a>
+<select id="colorMode" aria-label="Appearance"><option value="dark">Dark</option><option value="light">Light</option><option value="system">Match device</option></select>
+</div></header>
+<main class="wrap">
+  <h1>Data &amp; models</h1>
+  <p>Choose the stream you are sending. The sample profiles already include simulated readings.</p>
+  <nav aria-label="Input stream"><button data-source="fleet">AWS fleet</button><button data-source="esp">ESP32 rig</button><button data-source="v2">V2 review</button></nav>
+  <div class="cols">
+    <section>
+      <h2 id="title"></h2>
+      <div class="bar"><label for="unit">Machine</label><select id="unit"></select></div>
+      <small>AWS IoT Core · Sydney</small>
+      <code id="topic"></code>
+      <p id="cadence"></p>
+      <h2>What runs in AWS</h2><ul id="models"></ul>
+      <p id="note" class="note"></p>
+      <div class="bar"><a id="destination" href="fleet.html">Open dashboard</a></div>
+    </section>
+    <section>
+      <h2>Check a telemetry message</h2>
+      <label for="sample">Paste one JSON packet. The check runs only in your browser.</label>
+      <textarea id="sample" autocomplete="off" spellcheck="false"></textarea>
+      <div class="buttons">
+        <button class="primary" id="check">Check format</button>
+        <button id="example">Reset example</button>
+        <button id="export">Save JSON</button>
+      </div>
+      <p class="note" id="feedback" role="status"></p>
+    </section>
+  </div>
+</main>
+<script src="packets.js"></script>
+<script src="data.js"></script>
+</body>
+</html>

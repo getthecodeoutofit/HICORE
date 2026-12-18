@@ -1,46 +1,87 @@
 <!doctype html>
 <html lang="en">
-  <link rel="icon" href="hicore.svg"><meta charset="utf-8" /><meta
-    name="viewport"
-    content="width=device-width, initial-scale=1"
-  /><title>HICORE | Fleet</title
-  ><link rel="stylesheet" href="style.css" />
-  <body>
-    <aside>
-      <strong class="logo"><img src="hicore.svg" width="39" height="39" alt="">HICORE</strong>
-      <nav></nav>
-      <footer>
-        <label for="source">Data source</label
-        ><select id="source">
-          <option value="demo">Simulation</option>
-          <option value="cloud">AWS fleet</option><option value="esp">ESP32</option></select
-        ><small id="connection"></small>
-      </footer>
-    </aside>
-    <div class="shell">
-      <header>
-        <button id="menu" aria-label="Toggle menu">☰</button
-        ><span id="crumb"></span>
-        <div class="grow"></div>
-        <button data-page="alerts" aria-label="Open alerts" id="bell"></button
-        ><b id="avatar"></b
-        ><select id="role" aria-label="Switch role">
-          <option value="owner">Fleet owner</option>
-          <option value="driver">Driver</option>
-          <option value="mechanic">Maintainer</option><option value="developer">Developer</option>
-        </select>
-      </header>
-      <main>
-        <div class="row top">
-          <h1></h1>
-          <div class="row" id="tools"></div>
-        </div>
-        <div id="error" role="status"></div>
-        <div id="content"></div>
-      </main>
-    </div>
-    <script src="replay.js"></script>
-    <script src="history.js"></script>
-    <script src="app.js"></script>
-  </body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#060b14">
+  <title>Sign in · HICORE</title>
+  <link rel="icon" href="mark.svg">
+  <script>
+    // Keep existing links from machines, saved shortcuts and other dashboards.
+    const params=new URLSearchParams(location.search);
+    if(['preview','machine','source','demo','role'].some(k=>params.has(k))||
+       /^#(predictions|history|maintenance|alerts|sensors|machines|fleet|settings|calendar|reports)(\/|$)/.test(location.hash)){
+      location.replace('fleet.html'+location.search+location.hash);
+    }
+  </script>
+  <script src="directory.js"></script>
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="entry.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <a class="wordmark" href="index.html"><img alt="" src="mark.svg" width="38" height="38">HICORE</a>
+  <div class="tools">
+    <a href="fleet.html?source=cloud" id="liveLink">AWS fleet</a>
+    <select id="colorMode" aria-label="Appearance"><option value="dark">Dark</option><option value="light">Light</option><option value="system">Match device</option></select>
+  </div>
+</header>
+<main id="main">
+  <section class="access">
+    <img src="mark.svg" alt="" width="56" height="56">
+    <h1>Sign in to HICORE</h1>
+    <p>Customers see their fleet. HICORE-certified mechanics see bookings and their service calendar.</p>
+    <label for="account">Demo account</label>
+    <select id="account"></select>
+    <label for="mail">Email</label>
+    <output id="mail" for="account"></output>
+    <a class="launch" id="openAccount" href="fleet.html?demo=jason">Open demo</a>
+    <div class="footlinks"><a href="flow.html">Cloud data flow</a><a href="review.html?preview=1">Model review</a></div>
+  </section>
+  <section class="directory" aria-labelledby="accounts">
+    <h2 id="accounts">Demo accounts</h2>
+    <p>Choose a profile to explore the sample fleet. No password needed.</p>
+    <div id="groups"></div>
+  </section>
+</main>
+<footer>HICORE predictions support scheduled inspections. Always confirm the condition of the machine. &nbsp; <a href="data.html">Data &amp; models</a></footer>
+<script>
+  const menu=document.getElementById('account'), list=document.getElementById('groups');
+  for(const [group,items] of [['Customers',Directory.customers],['HICORE-certified mechanics',Directory.mechanics],['HICORE',[Directory.admin]]]){
+    const heading=document.createElement('h3'),grid=document.createElement('div');
+    heading.textContent=group;
+    grid.className='profiles';
+    list.append(heading,grid);
+    const options=document.createElement('optgroup');options.label=group;menu.append(options);
+    for(const p of items){
+      options.append(new Option(p.name,p.id));
+      const b=document.createElement('button');
+      b.type='button';b.dataset.account=p.id;
+      b.innerHTML='<b>'+p.name+'</b><span>'+p.detail+'</span><small>'+p.email+'</small>';
+      b.onclick=()=>{
+        menu.value=p.id;selectAccount();
+        const link=document.getElementById('openAccount');
+        if(matchMedia('(max-width: 840px)').matches)link.scrollIntoView({block:'center'});
+        link.focus({preventScroll:true});
+      };
+      grid.append(b);
+    }
+  }
+  function selectAccount(){
+    const active=Directory.byId(menu.value);
+    document.getElementById('mail').textContent=active.email;
+    const link=document.getElementById('openAccount');
+    link.href='fleet.html?demo='+active.id;
+    link.textContent='Open demo as '+active.name;
+    for(const b of list.querySelectorAll('button'))b.setAttribute('aria-pressed',b.dataset.account===active.id);
+  }
+  menu.onchange=selectAccount;
+  selectAccount();
+  if(location.protocol==='file:'){
+    document.getElementById('liveLink').textContent='Fleet replay';
+    document.getElementById('liveLink').href='fleet.html?preview=1';
+  }
+</script>
+</body>
 </html>

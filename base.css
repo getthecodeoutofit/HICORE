@@ -1,0 +1,32 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Rajdhani:wght@500;600;700&display=swap');
+:root, :root[data-theme="dark"] {
+  color-scheme:dark;
+  --canvas:#060b14; --surface:#0c1524; --inset:#070e1a; --raised:#101d2e;
+  --line:#1c2a41; --strong:#354c69; --ink:#e8eef7; --muted:#9aaac2; --blue:#a9cdfa;
+  --accent-ink:#061020; --tint:#162c49; --green:#63deba; --ok-bg:#0d302e;
+  --amber:#ffc26b; --warn-bg:#352919; --red:#ff928e; --danger-bg:#391f2b;
+  --font:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --display:Rajdhani,"Arial Narrow",var(--font);
+  --select:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Cpath d='M3 5l4 4 4-4' stroke='%23a4b7d0' stroke-width='1.5' fill='none'/%3E%3C/svg%3E");
+}
+:root[data-theme="light"] {
+  color-scheme:light; --canvas:#f3f6fa; --surface:#fff; --inset:#f6f9fd; --raised:#edf3fa;
+  --line:#dbe3ed; --strong:#a2b5ca; --ink:#112236; --muted:#52657a; --blue:#165497;
+  --accent-ink:white; --tint:#e4efff; --green:#006548; --ok-bg:#dcf9ee;
+  --amber:#8d4c00; --warn-bg:#fff1da; --red:#a92533; --danger-bg:#ffeaec;
+  --select:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Cpath d='M3 5l4 4 4-4' stroke='%23445569' stroke-width='1.5' fill='none'/%3E%3C/svg%3E");
+}
+:root[data-theme="light"] img[src="mark.svg"]{content:url(hicore.svg)}
+*{box-sizing:border-box}
+html{background:var(--canvas);color:var(--ink);font-family:var(--font);font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+a{color:var(--blue);text-decoration:none}
+a:hover{text-decoration:underline}
+.skip{position:fixed;z-index:20;left:12px;top:10px;transform:translateY(-170%);background:var(--surface);padding:10px 16px}
+.skip:focus{transform:none}
+select{appearance:none;background:var(--inset) var(--select) no-repeat right 12px center;color:var(--ink);border:1px solid var(--line);border-radius:10px;font:500 14px var(--font);padding:0 34px 0 12px;min-height:40px;max-width:100%;cursor:pointer}
+select:disabled{opacity:.7}
+.wordmark, .logo{font:500 21px var(--display);letter-spacing:.17em;color:var(--ink);display:flex;align-items:center;gap:11px}
+.wordmark:hover,.logo:hover{text-decoration:none}
+button,select,a{touch-action:manipulation}

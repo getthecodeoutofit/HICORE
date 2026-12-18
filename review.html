@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><link rel="icon" href="hicore.svg"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en"><link rel="icon" href="mark.svg"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>HICORE | Model review</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f5f7f9;color:#202832;font:15px/1.5 Arial,sans-serif;font-variant-numeric:tabular-nums}
@@ -22,7 +22,11 @@ td,th{padding:10px 8px;border-top:1px solid #eee;white-space:nowrap}th{color:#66
 #state{border-color:#008759}#range{accent-color:#008759}
 @media(max-width:640px){#log{padding:14px}thead{display:none}tr{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid #e1e6ea;align-items:center;padding:7px 0}td{border:0;padding:4px;font-size:13px;white-space:normal}td:nth-child(4){grid-area:1/2;text-align:right}td:nth-child(2):before{content:"Pump · "}td:nth-child(3):before{content:"Filter · "}td:nth-child(3){text-align:right}.group td{grid-column:1/-1;padding:9px}.brand img{width:32px}}
 </style>
-<header><b class="brand"><img src="hicore.svg" width="39" height="39" alt="">HICORE</b><a id="back" href="developer.html">← Back to dashboard</a></header>
+<script src="directory.js"></script>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="extra.css">
+<body class="review">
+<header><a class="brand" href="index.html"><img src="mark.svg" width="39" height="39" alt="">HICORE</a><a href="data.html#v2">Data guide</a><a id="back" href="index.html">Back to dashboard</a></header>
 <main>
 <div class="bar"><h1>Model review</h1><select aria-label="Source" id="mode"><option value="aws">AWS telemetry</option><option value="demo">Recorded simulation</option></select></div>
 <form hidden id="connect"><label>Machine ID<input required id="machine" value="EX-037" pattern="(EX|DEV)-[0-9]{3}"></label><button>Load readings</button><button id="stop" type="button">Pause</button></form>
@@ -33,6 +37,7 @@ td,th{padding:10px 8px;border-top:1px solid #eee;white-space:nowrap}th{color:#66
 <p id="advice" style="margin-bottom:16px"></p><div class="grid" id="cards"></div>
 <section id="log"><div class="bar"><h2>Prediction history</h2><select id="kind" aria-label="Filter predictions"><option value="all">All predictions</option><option value="urgent">Urgent maintenance</option><option value="pattern">Unusual patterns</option><option value="pending">Insufficient data</option></select></div><small id="count"></small><table><thead><tr><th>Time · UTC</th><th>Pump health</th><th>Filter health</th><th>Maintenance outlook</th></tr></thead><tbody id="rows"></tbody></table><div class="bar" style="margin:14px 0 0"><button id="older">Older</button><button id="latest">Latest</button></div></section>
 </div>
-<small>Models trained on simulated equipment. Remaining life is an uncalibrated estimate in model hours. Confirm conditions by inspection before making service decisions.</small>
+<small>The five V2 models use simulated equipment data. Remaining life is an uncalibrated estimate in model hours. Confirm conditions by inspection before making service decisions.</small>
 </main>
-<script src="recorded.js"></script><script src="review.js"></script></html>
+<script src="recorded.js"></script><script src="review.js"></script></body>
+</html>
