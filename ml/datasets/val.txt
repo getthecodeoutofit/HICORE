@@ -1,0 +1,13 @@
+normal_operation_201
+filter_clogging_204
+pump_degradation_207
+oil_degradation_210
+overheating_213
+combined_faults_216
+sensor_noise_variants_219
+node_1_222
+node_2_225
+node_3_228
+node_4_231
+node_5_234
+raw_1s_237
