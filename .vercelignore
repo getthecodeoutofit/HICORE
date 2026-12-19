@@ -12,3 +12,6 @@ cloud-config.json
 .env*
 *.key
 *.pem
+README.md
+tests/
+.vscode/

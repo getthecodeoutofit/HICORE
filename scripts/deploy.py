@@ -92,6 +92,8 @@ else:
  run('sam','build','-t','template.json','--build-dir','.aws-sam/build')
  run('sam','deploy','--stack-name',stack,'--region',region,'--resolve-s3','--resolve-image-repos','--capabilities','CAPABILITY_IAM','--no-fail-on-empty-changeset','--no-confirm-changeset','--parameter-overrides','Origin='+origin,'Email='+email,'Endpoint='+endpoint,'Signing='+sign.read_text())
 s=state();out=outputs(s);out.update(Account=account,Region=region,StackArn=s['StackId'])
+for k,v in out.items():
+ if k.endswith('ErrorsArn') and not v.startswith('arn:'):out[k]=f'arn:aws:cloudwatch:{region}:{account}:alarm:{v}'
 for i in range(1,6):
  a=out[f'Node{i}']
  arns=iot.list_thing_principals(thingName=a)['principals']
@@ -99,9 +101,9 @@ for i in range(1,6):
 Path('certs/root.pem').write_bytes(urllib.request.urlopen('https://www.amazontrust.com/repository/AmazonRootCA1.pem',timeout=20).read())
 Path('cloud-config.json').write_text(json.dumps(out,indent=2))
 public=dict(HICORE_CLOUD_URL=out['ApiUrl'],HICORE_WS_URL=out['WsUrl'],HICORE_REGION=region,HICORE_MACHINE_IDS=','.join(out[f'Node{i}'] for i in range(1,6)),HICORE_FEATURES=out['Features'],HICORE_LIVE=out['Live'],HICORE_HISTORY=out['History'],HICORE_PRED=out['Pred'],HICORE_API_ID=out['Rest'])
-Path('.env.example').write_text(''.join(k+'='+v+'\n' for k,v in {**out,**public}.items())+'HICORE_CLOUD_TOKEN=\nHICORE_WS_SIGNING=\nAWS_ROLE_ARN=\n')
 if managed:public['AWS_ROLE_ARN']=out['DashboardRoleArn']
-else:public.update(HICORE_CLOUD_TOKEN=boto3.client('apigateway').get_api_key(apiKey=out['Access'],includeValue=True)['value'],HICORE_WS_SIGNING=sign.read_text())
+Path('.env.example').write_text(''.join(k+'='+v+'\n' for k,v in {**out,**public}.items())+'HICORE_CLOUD_TOKEN=\nHICORE_WS_SIGNING=\n')
+if not managed:public.update(HICORE_CLOUD_TOKEN=boto3.client('apigateway').get_api_key(apiKey=out['Access'],includeValue=True)['value'],HICORE_WS_SIGNING=sign.read_text())
 if not Path('index.html').exists():os.chdir('frontend')
 for key,value in public.items():
  run('vercel','env','add',key,'production','--force','--yes',data=value)
