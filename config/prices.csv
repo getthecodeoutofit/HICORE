@@ -1,4 +1,5 @@
 component,currency,price,labor,downtime_hours,assumption
-filter,INR,1200,500,2,"Illustrative parts and labor, unverified local rates"
-pump,INR,55000,6000,12,"Illustrative parts and labor, unverified local rates"
-oil,INR,9000,1200,3,"Illustrative parts and labor, unverified local rates"
+filter,INR,4500,800,2,Estimate one return element
+pump,INR,340000,16000,18,Estimate one main assembly
+oil,INR,235,2800,4,Estimate per litre times 250 L
+downtime,INR,2500,0,1,Estimated lost contribution per hour

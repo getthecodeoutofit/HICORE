@@ -1,0 +1,17 @@
+{
+  "machine":"20 t twin variable-displacement axial piston, return bypass, HM 46",
+  "tank_l":250,"tank_height_cm":70,"viscosity":[46,23,6.8],
+  "flow_ref":300,"clean_dp":0.78,"relief":350,"bypass":3.5,
+  "expected_flow":[[0,0],[25,80],[40,94],[80,380],[200,330],[320,260],[350,230],[400,220]],
+  "anchors":{
+    "oil_temp_c":[[20,25],[35,60],[45,80],[55,95],[65,110]],
+    "flow_lpm":[[0,0],[30,450]],
+    "oil_cleanliness_iso4um":[[0,14],[20,16],[40,18],[60,20],[80,22],[100,24]],
+    "oil_level_pct":[[0,0],[100,100]],
+    "vibration_rms_mms":[[0,0],[0.7,2.8],[1.8,4.5],[4.5,7.1],[10,15]],
+    "filter_dp_bar":[[0,0],[4,6]],
+    "pump_dp_bar":[[0,0],[10,400]]
+  },
+  "operating":{"cold":[15,35],"normal":[50,80],"idle":[25,40],"dig":[80,320],"pump_life_h":[6000,10000],"filter_life_h":[300,1000],"oil_life_h":[1200,2400]},
+  "horizons":[8,50,250,1000]
+}

@@ -1,1 +1,1 @@
-{"warning":[70,10,40,16,1.8,1.5,4.5],"critical":[85,7,70,10,4.5,2.5,3.5],"direction":[1,-1,1,-1,1,1,-1],"health":[0.5,0.2],"horizon_h":1}
+{"oil_temp_c":[85,95,1],"oil_cleanliness_iso4um":[19,21,1],"oil_level_pct":[35,25,-1],"vibration_rms_mms":[4.5,7.1,1],"filter_dp_bar":[2,3.5,1],"pump_vol_eff_index":[0.90,0.85,-1]}

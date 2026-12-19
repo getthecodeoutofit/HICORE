@@ -21,3 +21,17 @@ raw/
 *.dump
 *.zip
 Config.h
+
+*.pem
+*.p12
+*.pfx
+*.bin
+*.onnx
+*.joblib
+raw/
+ml/datasets/
+ml/models/
+ml/work/
+*.parquet
+*.sqlite*
+firmware/**/secrets.h
