@@ -1,0 +1,87 @@
+import boto3,os,time,hmac,logging
+from decimal import Decimal
+from boto3.dynamodb.conditions import Key
+from boto3.dynamodb.types import TypeSerializer
+from botocore.exceptions import ClientError
+from cloud.lambdas.clean import *
+env=os.environ
+db=boto3.resource('dynamodb')
+def table(k):return db.Table(env[k])
+def native(obj):return json.loads(json.dumps(obj,default=lambda v:int(v) if v%1==0 else float(v)))
+def item(obj):return json.loads(json.dumps(obj,allow_nan=False),parse_float=Decimal)
+def rows(k,a,n=31,before=2**53):
+ return native(table(k).query(KeyConditionExpression=Key('asset_id').eq(a)&Key('ts_epoch_ms').between(1,before),ScanIndexForward=False,Limit=n,ConsistentRead=True)['Items'][::-1])
+def reject(event,reason):
+ logging.error('Rejected %s',reason)
+ boto3.client('sqs').send_message(QueueUrl=env['Dead'],MessageBody=json.dumps(dict(reason=reason,event=event))[:120000])
+def ingest(e,ctx):
+ try:
+  if e['topic_asset'] not in assets:raise ValueError('topic')
+  limit=e.get('ts_epoch_ms')
+  if type(limit)!=int:raise ValueError('ts_epoch_ms')
+  before=limit-1 if abs(limit-e['received'])<=300000 else e['received']
+  d=clean(e,rows('History',e['topic_asset'],21,max(1,before)))
+ except (ValueError,TypeError,KeyError,OverflowError) as exc:
+  reject(e,str(exc));return 'rejected'
+ writes=[]
+ for k,data in [('History',d),('Live',dict(d,expires=e['received']//1000+86400))]:
+  writes.append({'Put':dict(TableName=env[k],Item={key:TypeSerializer().serialize(val) for key,val in item(data).items()},ConditionExpression='attribute_not_exists(asset_id)')})
+ if 'device_ms' in d:
+  writes.append({'Put':dict(TableName=env['Live'],Item={'asset_id':{'S':'dedup#'+d['asset_id']+'#'+str(d['seq'])},'ts_epoch_ms':{'N':str(d['device_ms'])},'expires':{'N':str(e['received']//1000+86400)}},ConditionExpression='attribute_not_exists(asset_id)')})
+ try:boto3.client('dynamodb').transact_write_items(TransactItems=writes)
+ except ClientError as ex:
+  if any(x.get('Code')=='ConditionalCheckFailed' for x in ex.response.get('CancellationReasons',[])):return 'duplicate'
+  raise
+ return 'stored'
+def changed(event):
+ return {r['dynamodb']['Keys']['asset_id']['S'] for r in event['Records'] if r['eventName']=='INSERT' and r['dynamodb']['Keys']['asset_id']['S'] in assets}
+def predict(e,ctx):
+ from ml.infer import infer
+ for a in changed(e):
+  batch=rows('History',a,31)
+  if len(batch)<6:continue
+  if not batch[-1]['pump_on']:
+   boto3.client('iot-data',endpoint_url='https://'+env['Endpoint']).publish(topic='hicore/'+a+'/alerts',qos=1,payload=json.dumps(dict(status=batch[-1]['status'],ts_epoch_ms=batch[-1]['ts_epoch_ms'])).encode())
+   continue
+  result=infer(batch);ts=result['ts_epoch_ms']
+  table('Pred').put_item(Item=item(result))
+  try:table('Pred').put_item(Item=item(dict(result,ts_epoch_ms=0,observed_ms=ts)),ConditionExpression='attribute_not_exists(observed_ms) OR observed_ms <= :t',ExpressionAttributeValues={':t':ts})
+  except ClientError as err:
+   if err.response['Error']['Code']=='ConditionalCheckFailedException':continue
+   raise
+  alert=dict(status=result['status'],components=result['components'],ts_epoch_ms=ts)
+  boto3.client('iot-data',endpoint_url='https://'+env['Endpoint']).publish(topic='hicore/'+a+'/alerts',qos=1,payload=json.dumps(alert).encode())
+def latest(a):
+ x=table('Pred').get_item(Key=dict(asset_id=a,ts_epoch_ms=0)).get('Item')
+ return native(x) if x else None
+def bundle(a,n):
+ l=rows('Live',a,1)
+ return dict(asset_id=a,live=l[-1] if l and l[-1]['expires']>time.time() else None,history=rows('History',a,n) if n else [],prediction=latest(a))
+def reply(body,code=200):
+ return dict(statusCode=code,headers={'Access-Control-Allow-Origin':env['Origin'],'Content-Type':'application/json'},body=json.dumps(body))
+def api(e,ctx):
+ path=e['path'].split('/')[-1];q=e.get('queryStringParameters') or {};a=q.get('asset',assets[0])
+ if a not in assets:return reply({},400)
+ if path=='assets':return reply(assets)
+ if path=='thresholds':return reply(dict(thresholds=T,spec=S))
+ if path=='fleet':return reply([bundle(k,0) for k in assets])
+ if path=='status':return reply(bundle(a,90))
+ if path=='live':return reply([r for r in rows('Live',a,1) if r['expires']>time.time()])
+ if path in ['history','predictions']:
+  return reply(rows(dict(live='Live',history='History',predictions='Pred')[path],a,1 if path=='live' else 120,int(q.get('before',2**53))))
+ return reply({},404)
+def socket(e,ctx):
+ rc=e['requestContext'];cid=rc['connectionId']
+ if rc['routeKey']=='$disconnect':table('Clients').delete_item(Key={'id':cid})
+ else:
+  q=e.get('queryStringParameters') or {};t=q.get('t','')
+  if not t.isdecimal() or abs(time.time()-int(t))>60 or not hmac.compare_digest(hmac.new(env['Signing'].encode(),t.encode(),'sha256').hexdigest(),q.get('sig','')):return reply({},403)
+  table('Clients').put_item(Item={'id':cid,'expires':int(time.time())+7300})
+ return reply({})
+def push(e,ctx):
+ ids=changed(e)
+ if not ids:return
+ ws=boto3.client('apigatewaymanagementapi',endpoint_url=env['WsHttp'])
+ for row in table('Clients').scan()['Items']:
+  try:ws.post_to_connection(ConnectionId=row['id'],Data=json.dumps(sorted(ids)).encode())
+  except ws.exceptions.GoneException:table('Clients').delete_item(Key={'id':row['id']})

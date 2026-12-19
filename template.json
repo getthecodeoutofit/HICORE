@@ -1,0 +1,1735 @@
+{
+  "Transform": "AWS::Serverless-2016-10-31",
+  "Parameters": {
+    "Endpoint": {
+      "Type": "String"
+    },
+    "Origin": {
+      "Type": "String"
+    },
+    "Signing": {
+      "Type": "String",
+      "NoEcho": true
+    },
+    "Email": {
+      "Type": "String"
+    }
+  },
+  "Resources": {
+    "Live": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "TableName": {
+          "Fn::Sub": "${AWS::StackName}-live_readings"
+        },
+        "BillingMode": "PAY_PER_REQUEST",
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "asset_id",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "ts_epoch_ms",
+            "AttributeType": "N"
+          }
+        ],
+        "KeySchema": [
+          {
+            "AttributeName": "asset_id",
+            "KeyType": "HASH"
+          },
+          {
+            "AttributeName": "ts_epoch_ms",
+            "KeyType": "RANGE"
+          }
+        ],
+        "TimeToLiveSpecification": {
+          "AttributeName": "expires",
+          "Enabled": true
+        },
+        "StreamSpecification": {
+          "StreamViewType": "KEYS_ONLY"
+        }
+      }
+    },
+    "History": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "TableName": {
+          "Fn::Sub": "${AWS::StackName}-history_readings"
+        },
+        "BillingMode": "PAY_PER_REQUEST",
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "asset_id",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "ts_epoch_ms",
+            "AttributeType": "N"
+          }
+        ],
+        "KeySchema": [
+          {
+            "AttributeName": "asset_id",
+            "KeyType": "HASH"
+          },
+          {
+            "AttributeName": "ts_epoch_ms",
+            "KeyType": "RANGE"
+          }
+        ],
+        "StreamSpecification": {
+          "StreamViewType": "KEYS_ONLY"
+        }
+      }
+    },
+    "Pred": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "TableName": {
+          "Fn::Sub": "${AWS::StackName}-predictions"
+        },
+        "BillingMode": "PAY_PER_REQUEST",
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "asset_id",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "ts_epoch_ms",
+            "AttributeType": "N"
+          }
+        ],
+        "KeySchema": [
+          {
+            "AttributeName": "asset_id",
+            "KeyType": "HASH"
+          },
+          {
+            "AttributeName": "ts_epoch_ms",
+            "KeyType": "RANGE"
+          }
+        ],
+        "StreamSpecification": {
+          "StreamViewType": "KEYS_ONLY"
+        }
+      }
+    },
+    "Clients": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "TableName": {
+          "Fn::Sub": "${AWS::StackName}-connections"
+        },
+        "BillingMode": "PAY_PER_REQUEST",
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "id",
+            "AttributeType": "S"
+          }
+        ],
+        "KeySchema": [
+          {
+            "AttributeName": "id",
+            "KeyType": "HASH"
+          }
+        ],
+        "TimeToLiveSpecification": {
+          "AttributeName": "expires",
+          "Enabled": true
+        }
+      }
+    },
+    "Dead": {
+      "Type": "AWS::SQS::Queue",
+      "Properties": {
+        "MessageRetentionPeriod": 1209600
+      }
+    },
+    "Notify": {
+      "Type": "AWS::SNS::Topic",
+      "Properties": {
+        "Subscription": [
+          {
+            "Protocol": "email",
+            "Endpoint": {
+              "Ref": "Email"
+            }
+          }
+        ]
+      }
+    },
+    "Budget": {
+      "Type": "AWS::Budgets::Budget",
+      "Properties": {
+        "Budget": {
+          "BudgetType": "COST",
+          "TimeUnit": "MONTHLY",
+          "BudgetLimit": {
+            "Amount": 40,
+            "Unit": "USD"
+          }
+        },
+        "NotificationsWithSubscribers": [
+          {
+            "Notification": {
+              "NotificationType": "ACTUAL",
+              "ComparisonOperator": "GREATER_THAN",
+              "Threshold": 80
+            },
+            "Subscribers": [
+              {
+                "SubscriptionType": "EMAIL",
+                "Address": {
+                  "Ref": "Email"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "Rest": {
+      "Type": "AWS::Serverless::Api",
+      "Properties": {
+        "StageName": "prod",
+        "Auth": {
+          "ApiKeyRequired": true,
+          "AddApiKeyRequiredToCorsPreflight": false
+        },
+        "Cors": {
+          "AllowOrigin": {
+            "Fn::Sub": "'${Origin}'"
+          },
+          "AllowMethods": "'GET,OPTIONS'",
+          "AllowHeaders": "'Content-Type,X-Api-Key'"
+        }
+      }
+    },
+    "Access": {
+      "Type": "AWS::ApiGateway::ApiKey",
+      "Properties": {
+        "Enabled": true
+      }
+    },
+    "Plan": {
+      "Type": "AWS::ApiGateway::UsagePlan",
+      "Properties": {
+        "ApiStages": [
+          {
+            "ApiId": {
+              "Ref": "Rest"
+            },
+            "Stage": "prod"
+          }
+        ],
+        "Throttle": {
+          "RateLimit": 20,
+          "BurstLimit": 40
+        }
+      },
+      "DependsOn": "RestprodStage"
+    },
+    "Bind": {
+      "Type": "AWS::ApiGateway::UsagePlanKey",
+      "Properties": {
+        "KeyId": {
+          "Ref": "Access"
+        },
+        "KeyType": "API_KEY",
+        "UsagePlanId": {
+          "Ref": "Plan"
+        }
+      }
+    },
+    "Ws": {
+      "Type": "AWS::ApiGatewayV2::Api",
+      "Properties": {
+        "Name": {
+          "Ref": "AWS::StackName"
+        },
+        "ProtocolType": "WEBSOCKET",
+        "RouteSelectionExpression": "$request.body.action"
+      }
+    },
+    "Ingest": {
+      "Type": "AWS::Serverless::Function",
+      "Properties": {
+        "Timeout": 15,
+        "MemorySize": 256,
+        "Environment": {
+          "Variables": {
+            "Live": {
+              "Ref": "Live"
+            },
+            "History": {
+              "Ref": "History"
+            },
+            "Dead": {
+              "Ref": "Dead"
+            }
+          }
+        },
+        "Events": {},
+        "Policies": [
+          {
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "dynamodb:PutItem"
+                ],
+                "Resource": [
+                  {
+                    "Fn::GetAtt": [
+                      "Live",
+                      "Arn"
+                    ]
+                  },
+                  {
+                    "Fn::GetAtt": [
+                      "History",
+                      "Arn"
+                    ]
+                  }
+                ]
+              },
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "dynamodb:Query"
+                ],
+                "Resource": [
+                  {
+                    "Fn::GetAtt": [
+                      "History",
+                      "Arn"
+                    ]
+                  }
+                ]
+              },
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "sqs:SendMessage"
+                ],
+                "Resource": [
+                  {
+                    "Fn::GetAtt": [
+                      "Dead",
+                      "Arn"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "CodeUri": "build/runtime",
+        "Runtime": "python3.12",
+        "Handler": "cloud.lambdas.app.ingest"
+      }
+    },
+    "IngestLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/lambda/${Ingest}"
+        },
+        "RetentionInDays": 14
+      }
+    },
+    "Predict": {
+      "Type": "AWS::Serverless::Function",
+      "Properties": {
+        "Timeout": 45,
+        "MemorySize": 1024,
+        "Environment": {
+          "Variables": {
+            "History": {
+              "Ref": "History"
+            },
+            "Pred": {
+              "Ref": "Pred"
+            },
+            "Endpoint": {
+              "Ref": "Endpoint"
+            }
+          }
+        },
+        "Events": {
+          "Window": {
+            "Type": "DynamoDB",
+            "Properties": {
+              "Stream": {
+                "Fn::GetAtt": [
+                  "History",
+                  "StreamArn"
+                ]
+              },
+              "StartingPosition": "LATEST",
+              "BatchSize": 100,
+              "MaximumBatchingWindowInSeconds": 30,
+              "MaximumRetryAttempts": 3,
+              "DestinationConfig": {
+                "OnFailure": {
+                  "Type": "SQS",
+                  "Destination": {
+                    "Fn::GetAtt": [
+                      "Dead",
+                      "Arn"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "Policies": [
+          {
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "dynamodb:Query"
+                ],
+                "Resource": [
+                  {
+                    "Fn::GetAtt": [
+                      "History",
+                      "Arn"
+                    ]
+                  }
+                ]
+              },
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "dynamodb:PutItem"
+                ],
+                "Resource": [
+                  {
+                    "Fn::GetAtt": [
+                      "Pred",
+                      "Arn"
+                    ]
+                  }
+                ]
+              },
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "iot:Publish"
+                ],
+                "Resource": [
+                  {
+                    "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/hicore/*/alerts"
+                  }
+                ]
+              },
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "sqs:SendMessage"
+                ],
+                "Resource": [
+                  {
+                    "Fn::GetAtt": [
+                      "Dead",
+                      "Arn"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "PackageType": "Image",
+        "ImageConfig": {
+          "Command": [
+            "cloud.lambdas.app.predict"
+          ]
+        }
+      },
+      "Metadata": {
+        "DockerContext": "build/runtime",
+        "Dockerfile": "Dockerfile",
+        "DockerTag": "forecast"
+      }
+    },
+    "PredictLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/lambda/${Predict}"
+        },
+        "RetentionInDays": 14
+      }
+    },
+    "Read": {
+      "Type": "AWS::Serverless::Function",
+      "Properties": {
+        "Timeout": 15,
+        "MemorySize": 256,
+        "Environment": {
+          "Variables": {
+            "Live": {
+              "Ref": "Live"
+            },
+            "History": {
+              "Ref": "History"
+            },
+            "Pred": {
+              "Ref": "Pred"
+            },
+            "Origin": {
+              "Ref": "Origin"
+            }
+          }
+        },
+        "Events": {
+          "Get": {
+            "Type": "Api",
+            "Properties": {
+              "RestApiId": {
+                "Ref": "Rest"
+              },
+              "Path": "/{route}",
+              "Method": "get"
+            }
+          }
+        },
+        "Policies": [
+          {
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "dynamodb:Query",
+                  "dynamodb:GetItem"
+                ],
+                "Resource": [
+                  {
+                    "Fn::GetAtt": [
+                      "Live",
+                      "Arn"
+                    ]
+                  },
+                  {
+                    "Fn::GetAtt": [
+                      "History",
+                      "Arn"
+                    ]
+                  },
+                  {
+                    "Fn::GetAtt": [
+                      "Pred",
+                      "Arn"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "CodeUri": "build/runtime",
+        "Runtime": "python3.12",
+        "Handler": "cloud.lambdas.app.api"
+      }
+    },
+    "ReadLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/lambda/${Read}"
+        },
+        "RetentionInDays": 14
+      }
+    },
+    "Socket": {
+      "Type": "AWS::Serverless::Function",
+      "Properties": {
+        "Timeout": 15,
+        "MemorySize": 256,
+        "Environment": {
+          "Variables": {
+            "Clients": {
+              "Ref": "Clients"
+            },
+            "Signing": {
+              "Ref": "Signing"
+            },
+            "Origin": {
+              "Ref": "Origin"
+            }
+          }
+        },
+        "Events": {},
+        "Policies": [
+          {
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "dynamodb:PutItem",
+                  "dynamodb:DeleteItem"
+                ],
+                "Resource": [
+                  {
+                    "Fn::GetAtt": [
+                      "Clients",
+                      "Arn"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "CodeUri": "build/runtime",
+        "Runtime": "python3.12",
+        "Handler": "cloud.lambdas.app.socket"
+      }
+    },
+    "SocketLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/lambda/${Socket}"
+        },
+        "RetentionInDays": 14
+      }
+    },
+    "Push": {
+      "Type": "AWS::Serverless::Function",
+      "Properties": {
+        "Timeout": 15,
+        "MemorySize": 256,
+        "Environment": {
+          "Variables": {
+            "Clients": {
+              "Ref": "Clients"
+            },
+            "WsHttp": {
+              "Fn::Sub": "https://${Ws}.execute-api.${AWS::Region}.amazonaws.com/prod"
+            }
+          }
+        },
+        "Events": {
+          "LiveUpdates": {
+            "Type": "DynamoDB",
+            "Properties": {
+              "Stream": {
+                "Fn::GetAtt": [
+                  "Live",
+                  "StreamArn"
+                ]
+              },
+              "StartingPosition": "LATEST",
+              "BatchSize": 100,
+              "MaximumBatchingWindowInSeconds": 2,
+              "MaximumRetryAttempts": 3,
+              "DestinationConfig": {
+                "OnFailure": {
+                  "Type": "SQS",
+                  "Destination": {
+                    "Fn::GetAtt": [
+                      "Dead",
+                      "Arn"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "Forecast": {
+            "Type": "DynamoDB",
+            "Properties": {
+              "Stream": {
+                "Fn::GetAtt": [
+                  "Pred",
+                  "StreamArn"
+                ]
+              },
+              "StartingPosition": "LATEST",
+              "BatchSize": 100,
+              "MaximumBatchingWindowInSeconds": 1,
+              "MaximumRetryAttempts": 3,
+              "DestinationConfig": {
+                "OnFailure": {
+                  "Type": "SQS",
+                  "Destination": {
+                    "Fn::GetAtt": [
+                      "Dead",
+                      "Arn"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "Policies": [
+          {
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "dynamodb:Scan",
+                  "dynamodb:DeleteItem"
+                ],
+                "Resource": [
+                  {
+                    "Fn::GetAtt": [
+                      "Clients",
+                      "Arn"
+                    ]
+                  }
+                ]
+              },
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "execute-api:ManageConnections"
+                ],
+                "Resource": [
+                  {
+                    "Fn::Sub": "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${Ws}/prod/POST/@connections/*"
+                  }
+                ]
+              },
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "sqs:SendMessage"
+                ],
+                "Resource": [
+                  {
+                    "Fn::GetAtt": [
+                      "Dead",
+                      "Arn"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "CodeUri": "build/runtime",
+        "Runtime": "python3.12",
+        "Handler": "cloud.lambdas.app.push"
+      }
+    },
+    "PushLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/lambda/${Push}"
+        },
+        "RetentionInDays": 14
+      }
+    },
+    "IngestErrors": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "Namespace": "AWS/Lambda",
+        "MetricName": "Errors",
+        "Dimensions": [
+          {
+            "Name": "FunctionName",
+            "Value": {
+              "Ref": "Ingest"
+            }
+          }
+        ],
+        "Statistic": "Maximum",
+        "Period": 300,
+        "EvaluationPeriods": 1,
+        "Threshold": 1,
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "TreatMissingData": "notBreaching",
+        "AlarmActions": [
+          {
+            "Ref": "Notify"
+          }
+        ]
+      }
+    },
+    "PredictErrors": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "Namespace": "AWS/Lambda",
+        "MetricName": "Errors",
+        "Dimensions": [
+          {
+            "Name": "FunctionName",
+            "Value": {
+              "Ref": "Predict"
+            }
+          }
+        ],
+        "Statistic": "Maximum",
+        "Period": 300,
+        "EvaluationPeriods": 1,
+        "Threshold": 1,
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "TreatMissingData": "notBreaching",
+        "AlarmActions": [
+          {
+            "Ref": "Notify"
+          }
+        ]
+      }
+    },
+    "ReadErrors": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "Namespace": "AWS/Lambda",
+        "MetricName": "Errors",
+        "Dimensions": [
+          {
+            "Name": "FunctionName",
+            "Value": {
+              "Ref": "Read"
+            }
+          }
+        ],
+        "Statistic": "Maximum",
+        "Period": 300,
+        "EvaluationPeriods": 1,
+        "Threshold": 1,
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "TreatMissingData": "notBreaching",
+        "AlarmActions": [
+          {
+            "Ref": "Notify"
+          }
+        ]
+      }
+    },
+    "SocketErrors": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "Namespace": "AWS/Lambda",
+        "MetricName": "Errors",
+        "Dimensions": [
+          {
+            "Name": "FunctionName",
+            "Value": {
+              "Ref": "Socket"
+            }
+          }
+        ],
+        "Statistic": "Maximum",
+        "Period": 300,
+        "EvaluationPeriods": 1,
+        "Threshold": 1,
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "TreatMissingData": "notBreaching",
+        "AlarmActions": [
+          {
+            "Ref": "Notify"
+          }
+        ]
+      }
+    },
+    "PushErrors": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "Namespace": "AWS/Lambda",
+        "MetricName": "Errors",
+        "Dimensions": [
+          {
+            "Name": "FunctionName",
+            "Value": {
+              "Ref": "Push"
+            }
+          }
+        ],
+        "Statistic": "Maximum",
+        "Period": 300,
+        "EvaluationPeriods": 1,
+        "Threshold": 1,
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "TreatMissingData": "notBreaching",
+        "AlarmActions": [
+          {
+            "Ref": "Notify"
+          }
+        ]
+      }
+    },
+    "Rejected": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "Namespace": "AWS/SQS",
+        "MetricName": "ApproximateNumberOfMessagesVisible",
+        "Dimensions": [
+          {
+            "Name": "QueueName",
+            "Value": {
+              "Fn::GetAtt": [
+                "Dead",
+                "QueueName"
+              ]
+            }
+          }
+        ],
+        "Statistic": "Maximum",
+        "Period": 300,
+        "EvaluationPeriods": 1,
+        "Threshold": 1,
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "TreatMissingData": "notBreaching",
+        "AlarmActions": [
+          {
+            "Ref": "Notify"
+          }
+        ]
+      }
+    },
+    "Integration": {
+      "Type": "AWS::ApiGatewayV2::Integration",
+      "Properties": {
+        "ApiId": {
+          "Ref": "Ws"
+        },
+        "IntegrationType": "AWS_PROXY",
+        "IntegrationUri": {
+          "Fn::Sub": "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${Socket.Arn}/invocations"
+        }
+      }
+    },
+    "Connect": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "Ws"
+        },
+        "RouteKey": "$connect",
+        "Target": {
+          "Fn::Sub": "integrations/${Integration}"
+        }
+      }
+    },
+    "Disconnect": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "Ws"
+        },
+        "RouteKey": "$disconnect",
+        "Target": {
+          "Fn::Sub": "integrations/${Integration}"
+        }
+      }
+    },
+    "Stage": {
+      "Type": "AWS::ApiGatewayV2::Stage",
+      "Properties": {
+        "ApiId": {
+          "Ref": "Ws"
+        },
+        "StageName": "prod",
+        "AutoDeploy": true
+      }
+    },
+    "SocketInvoke": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "Socket"
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceArn": {
+          "Fn::Sub": "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${Ws}/*"
+        }
+      }
+    },
+    "Rule": {
+      "Type": "AWS::IoT::TopicRule",
+      "Properties": {
+        "TopicRulePayload": {
+          "Sql": "SELECT *, topic(2) AS topic_asset, timestamp() AS received FROM 'hicore/+/telemetry'",
+          "AwsIotSqlVersion": "2016-03-23",
+          "RuleDisabled": false,
+          "Actions": [
+            {
+              "Lambda": {
+                "FunctionArn": {
+                  "Fn::GetAtt": [
+                    "Ingest",
+                    "Arn"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "Invoke": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "Ingest"
+        },
+        "Principal": "iot.amazonaws.com",
+        "SourceArn": {
+          "Fn::GetAtt": [
+            "Rule",
+            "Arn"
+          ]
+        },
+        "SourceAccount": {
+          "Ref": "AWS::AccountId"
+        }
+      }
+    },
+    "Node1": {
+      "Type": "AWS::IoT::Thing",
+      "Properties": {
+        "ThingName": "hicore-node-1"
+      }
+    },
+    "Node1Policy": {
+      "Type": "AWS::IoT::Policy",
+      "Properties": {
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": [
+                "iot:Connect"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:client/hicore-node-1"
+                }
+              ]
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "iot:Publish"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/hicore/hicore-node-1/telemetry"
+                },
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/hicore/hicore-node-1/status"
+                }
+              ]
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "iot:Subscribe"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/hicore/hicore-node-1/alerts"
+                },
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/hicore/hicore-node-1/cmd"
+                }
+              ]
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "iot:Receive"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/hicore/hicore-node-1/alerts"
+                },
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/hicore/hicore-node-1/cmd"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "Node2": {
+      "Type": "AWS::IoT::Thing",
+      "Properties": {
+        "ThingName": "hicore-node-2"
+      }
+    },
+    "Node2Policy": {
+      "Type": "AWS::IoT::Policy",
+      "Properties": {
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": [
+                "iot:Connect"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:client/hicore-node-2"
+                }
+              ]
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "iot:Publish"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/hicore/hicore-node-2/telemetry"
+                },
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/hicore/hicore-node-2/status"
+                }
+              ]
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "iot:Subscribe"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/hicore/hicore-node-2/alerts"
+                },
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/hicore/hicore-node-2/cmd"
+                }
+              ]
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "iot:Receive"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/hicore/hicore-node-2/alerts"
+                },
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/hicore/hicore-node-2/cmd"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "Node3": {
+      "Type": "AWS::IoT::Thing",
+      "Properties": {
+        "ThingName": "hicore-node-3"
+      }
+    },
+    "Node3Policy": {
+      "Type": "AWS::IoT::Policy",
+      "Properties": {
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": [
+                "iot:Connect"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:client/hicore-node-3"
+                }
+              ]
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "iot:Publish"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/hicore/hicore-node-3/telemetry"
+                },
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/hicore/hicore-node-3/status"
+                }
+              ]
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "iot:Subscribe"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/hicore/hicore-node-3/alerts"
+                },
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/hicore/hicore-node-3/cmd"
+                }
+              ]
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "iot:Receive"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/hicore/hicore-node-3/alerts"
+                },
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/hicore/hicore-node-3/cmd"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "Node4": {
+      "Type": "AWS::IoT::Thing",
+      "Properties": {
+        "ThingName": "hicore-node-4"
+      }
+    },
+    "Node4Policy": {
+      "Type": "AWS::IoT::Policy",
+      "Properties": {
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": [
+                "iot:Connect"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:client/hicore-node-4"
+                }
+              ]
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "iot:Publish"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/hicore/hicore-node-4/telemetry"
+                },
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/hicore/hicore-node-4/status"
+                }
+              ]
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "iot:Subscribe"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/hicore/hicore-node-4/alerts"
+                },
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/hicore/hicore-node-4/cmd"
+                }
+              ]
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "iot:Receive"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/hicore/hicore-node-4/alerts"
+                },
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/hicore/hicore-node-4/cmd"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "Node5": {
+      "Type": "AWS::IoT::Thing",
+      "Properties": {
+        "ThingName": "hicore-node-5"
+      }
+    },
+    "Node5Policy": {
+      "Type": "AWS::IoT::Policy",
+      "Properties": {
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": [
+                "iot:Connect"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:client/hicore-node-5"
+                }
+              ]
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "iot:Publish"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/hicore/hicore-node-5/telemetry"
+                },
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/hicore/hicore-node-5/status"
+                }
+              ]
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "iot:Subscribe"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/hicore/hicore-node-5/alerts"
+                },
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/hicore/hicore-node-5/cmd"
+                }
+              ]
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "iot:Receive"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/hicore/hicore-node-5/alerts"
+                },
+                {
+                  "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/hicore/hicore-node-5/cmd"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "Live": {
+      "Value": {
+        "Ref": "Live"
+      }
+    },
+    "LiveArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Live",
+          "Arn"
+        ]
+      }
+    },
+    "History": {
+      "Value": {
+        "Ref": "History"
+      }
+    },
+    "HistoryArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "History",
+          "Arn"
+        ]
+      }
+    },
+    "Pred": {
+      "Value": {
+        "Ref": "Pred"
+      }
+    },
+    "PredArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Pred",
+          "Arn"
+        ]
+      }
+    },
+    "Clients": {
+      "Value": {
+        "Ref": "Clients"
+      }
+    },
+    "ClientsArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Clients",
+          "Arn"
+        ]
+      }
+    },
+    "IngestArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Ingest",
+          "Arn"
+        ]
+      }
+    },
+    "PredictArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Predict",
+          "Arn"
+        ]
+      }
+    },
+    "ReadArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Read",
+          "Arn"
+        ]
+      }
+    },
+    "SocketArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Socket",
+          "Arn"
+        ]
+      }
+    },
+    "PushArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Push",
+          "Arn"
+        ]
+      }
+    },
+    "Node1": {
+      "Value": {
+        "Ref": "Node1"
+      }
+    },
+    "Node1Policy": {
+      "Value": {
+        "Ref": "Node1Policy"
+      }
+    },
+    "Node2": {
+      "Value": {
+        "Ref": "Node2"
+      }
+    },
+    "Node2Policy": {
+      "Value": {
+        "Ref": "Node2Policy"
+      }
+    },
+    "Node3": {
+      "Value": {
+        "Ref": "Node3"
+      }
+    },
+    "Node3Policy": {
+      "Value": {
+        "Ref": "Node3Policy"
+      }
+    },
+    "Node4": {
+      "Value": {
+        "Ref": "Node4"
+      }
+    },
+    "Node4Policy": {
+      "Value": {
+        "Ref": "Node4Policy"
+      }
+    },
+    "Node5": {
+      "Value": {
+        "Ref": "Node5"
+      }
+    },
+    "Node5Policy": {
+      "Value": {
+        "Ref": "Node5Policy"
+      }
+    },
+    "Access": {
+      "Value": {
+        "Ref": "Access"
+      }
+    },
+    "Rest": {
+      "Value": {
+        "Ref": "Rest"
+      }
+    },
+    "Ws": {
+      "Value": {
+        "Ref": "Ws"
+      }
+    },
+    "Endpoint": {
+      "Value": {
+        "Ref": "Endpoint"
+      }
+    },
+    "NotifyArn": {
+      "Value": {
+        "Ref": "Notify"
+      }
+    },
+    "DeadArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Dead",
+          "Arn"
+        ]
+      }
+    },
+    "RuleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Rule",
+          "Arn"
+        ]
+      }
+    },
+    "ApiUrl": {
+      "Value": {
+        "Fn::Sub": "https://${Rest}.execute-api.${AWS::Region}.amazonaws.com/prod"
+      }
+    },
+    "WsUrl": {
+      "Value": {
+        "Fn::Sub": "wss://${Ws}.execute-api.${AWS::Region}.amazonaws.com/prod"
+      }
+    },
+    "IngestRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "IngestRole",
+          "Arn"
+        ]
+      }
+    },
+    "IngestLogsArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "IngestLogs",
+          "Arn"
+        ]
+      }
+    },
+    "PredictRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "PredictRole",
+          "Arn"
+        ]
+      }
+    },
+    "PredictLogsArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "PredictLogs",
+          "Arn"
+        ]
+      }
+    },
+    "ReadRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "ReadRole",
+          "Arn"
+        ]
+      }
+    },
+    "ReadLogsArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "ReadLogs",
+          "Arn"
+        ]
+      }
+    },
+    "SocketRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "SocketRole",
+          "Arn"
+        ]
+      }
+    },
+    "SocketLogsArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "SocketLogs",
+          "Arn"
+        ]
+      }
+    },
+    "PushRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "PushRole",
+          "Arn"
+        ]
+      }
+    },
+    "PushLogsArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "PushLogs",
+          "Arn"
+        ]
+      }
+    },
+    "IngestErrorsArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "IngestErrors",
+          "Arn"
+        ]
+      }
+    },
+    "PredictErrorsArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "PredictErrors",
+          "Arn"
+        ]
+      }
+    },
+    "ReadErrorsArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "ReadErrors",
+          "Arn"
+        ]
+      }
+    },
+    "SocketErrorsArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "SocketErrors",
+          "Arn"
+        ]
+      }
+    },
+    "PushErrorsArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "PushErrors",
+          "Arn"
+        ]
+      }
+    },
+    "RejectedArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Rejected",
+          "Arn"
+        ]
+      }
+    },
+    "Node1Arn": {
+      "Value": {
+        "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:thing/${Node1}"
+      }
+    },
+    "Node1PolicyArn": {
+      "Value": {
+        "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:policy/${Node1Policy}"
+      }
+    },
+    "Node2Arn": {
+      "Value": {
+        "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:thing/${Node2}"
+      }
+    },
+    "Node2PolicyArn": {
+      "Value": {
+        "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:policy/${Node2Policy}"
+      }
+    },
+    "Node3Arn": {
+      "Value": {
+        "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:thing/${Node3}"
+      }
+    },
+    "Node3PolicyArn": {
+      "Value": {
+        "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:policy/${Node3Policy}"
+      }
+    },
+    "Node4Arn": {
+      "Value": {
+        "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:thing/${Node4}"
+      }
+    },
+    "Node4PolicyArn": {
+      "Value": {
+        "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:policy/${Node4Policy}"
+      }
+    },
+    "Node5Arn": {
+      "Value": {
+        "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:thing/${Node5}"
+      }
+    },
+    "Node5PolicyArn": {
+      "Value": {
+        "Fn::Sub": "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:policy/${Node5Policy}"
+      }
+    },
+    "HistoryStreamArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "History",
+          "StreamArn"
+        ]
+      }
+    },
+    "PredStreamArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Pred",
+          "StreamArn"
+        ]
+      }
+    },
+    "LiveStreamArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Live",
+          "StreamArn"
+        ]
+      }
+    }
+  }
+}
