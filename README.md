@@ -1,33 +1,45 @@
 # HICORE • 3 MechMinds
 
-A water-loop demonstration for synthetic hydraulic condition monitoring. Bench and full-scale profiles represent proxies. No conversion establishes real oil contamination, certified vibration velocity or remaining service life. Use calibrated instrumentation and an independent protection system for physical equipment.
+## What is running
 
-```mermaid
+Open [Node 2](https://hicore.vercel.app/#m-hicore-node-2) and use the HICORE admin demo account shown on the page. If the site opens Home, use Today and select a rig. The five assets are hicore-node-1 through hicore-node-5. Node 1 is reserved for the real gateway. Nodes 2–5 use separate simulated streams. Readings become stale after two minutes without a publisher. Restart the demo below to see movement.
+
+The water loop cannot physically reach the displayed excavator pressures or temperatures. The values are excavator equivalents for a synthetic demonstration. LDR cleanliness is an estimated ISO 4406 4 μm proxy only. Analog RMS depends on transducer calibration. Pressure comes from potentiometers. None of these proxies establishes a maintenance deadline or a safe operating limit. Do not use this MVP to protect machinery.
+
+The active AWS region is Sydney (ap-southeast-2). The existing stack is hicore-rig-v2. Its tables end in live_readings, history_readings, features_5min, predictions and connections. Run python -m scripts.discover in a Git checkout to regenerate the non-secret outputs and ARN inventory in cloud-config.json and .env.example. They are populated in the private handoff.
+
+~~~mermaid
 flowchart TD
- UNO[UNO sensors] -->|500 kbps CAN| GW[ESP32 TWAI]
- GW -->|MQTT or HTTPS| IoT[AWS IoT Core]
- Sim[Python simulator] --> IoT
- IoT --> Rule --> Ingest
- Ingest --> Live[(Live 24 h)]
- Ingest --> History[(History)]
- Ingest --> Rejects[SQS]
- History -->|Stream| ML[Lambda ONNX]
- ML --> Forecast[(Predictions)]
- ML -->|IoT alerts| GW
- Live --> API[REST]
- History --> API
- Forecast --> API
- Live --> Push[WebSocket invalidation]
- Forecast --> Push
- Push --> UI[Dashboard]
- API --> Vercel --> UI
-```
+ UNO[UNO sensors] -->|CAN| ESP[ESP32]
+ ESP -->|MQTT or HTTPS| IOT[AWS IoT Core]
+ SIM[PC simulators] --> IOT
+ IOT --> RULE[Topic rule]
+ RULE --> IN[Ingest Lambda]
+ IN --> DLQ[SQS rejects]
+ IN --> LIVE[(Live readings)]
+ IN --> HIST[(History)]
+ HIST --> AGG[Aggregate Lambda]
+ AGG --> FEAT[(Five-minute features)]
+ FEAT --> ML[Prediction Lambda]
+ ML --> PRED[(Forecast history and latest)]
+ ML -->|Alerts via IoT| ESP
+ HIST --> REST[REST API]
+ LIVE --> REST
+ PRED --> REST
+ LIVE --> PUSH[WebSocket push]
+ PRED --> PUSH
+ REST --> PROXY[Vercel proxy]
+ PROXY --> UI[Dashboard]
+ PUSH --> UI
+~~~
 
 ## Inspecting the supplied dashboard
 
 The ZIP root is a static HTML, CSS and JavaScript application with ES module Vercel functions. Preserved under frontend. Login, home globe, today, sites, machine, jobs, calendar, mechanics, alerts, service, costs, history, savings, units and data views share index.html. js/app.js renders the health SVG, site and fleet summaries, cost charts, service cards and navigation. js/globe.js and globe-data.js render the map. js/sample-data.js supplies demo assets and channel metadata. js/auth.js provides demo role selection. js/api.js fetches fleet and status from /api/data, estimates clock offset and maps the response to machines. api/data.js and api/_cloud.js previously used HICORE_CLOUD_URL, HICORE_CLOUD_TOKEN, AWS_ROLE_ARN, VERCEL_OIDC_TOKEN and HICORE_MACHINE_IDS. No browser AWS SDK. No CSV reader or CSV existed in the ZIP. The separately uploaded 01_healthy.csv is a schema example. The replacement frontend/01_healthy.csv is an offline compatibility export. Empty particle counts mean unmeasured. Gauge pairs use a hypothetical zero reference for differential values. Never interpret them as four physical sensors.
 
-Original fields include machine_id, assessed_at, last_reading_at, condition, health, health_daily, problem, service_hours, inspect_now, part_scores, evidence, sensor_fault, learning, component_risk, readings, normal, engine_hours, queued_readings, signal and note. The adapter maps available measurements into oil_temperature_c, oil_flow_lpm, oil_level_pct, pump_vibration_rms_mm_s, filter_delta_p_bar, pump_pressure_rise_bar, turbidity_ldr, oil_level_cm and vibration. There is no case drain, RPM, particle, air or water-in-oil measurement. Five rig assets are visible to admin and the SEM demo owner under Today. Sample fleet remains separate. Machine view reuses the same chart, splits observed and forecast x scales at Latest and shows the selected channel, alerts and component panels. Past points are equally spaced by sample index. Forecast points use elapsed minutes. Live health is 100 times one minus the highest one-hour event probability. The chart is a sensor forecast, not a long-term health guarantee.
+Original fields include machine_id, assessed_at, last_reading_at, condition, health, health_daily, problem, service_hours, inspect_now, part_scores, evidence, sensor_fault, learning, component_risk, readings, normal, engine_hours, queued_readings, signal and note. The adapter maps available measurements into oil_temperature_c, oil_flow_lpm, oil_level_pct, pump_vibration_rms_mm_s, filter_delta_p_bar, pump_pressure_rise_bar, turbidity_ldr, oil_level_cm and vibration. There is no case drain, RPM, particle, air or water-in-oil measurement. Five rig assets are visible to admin and the SEM demo owner under Today. Sample fleet remains separate. Machine view reuses the same chart, splits observed and forecast x scales at Latest and shows the selected channel, alerts and component panels. Chart observations use sample order. Four equal-width forecast steps have explicit operating-hour labels. The shaded persistence range uses recent spread and has no calibrated coverage. With trained models it displays an 80% residual interval. The optional Raw bench checkbox removes the future segment. Filter and efficiency forecasts use normalized channels. The health display uses the strongest eight-hour risk only when a trained model exists. No RUL or event probabilities are invented in baseline mode.
+
+Modified relative to the GitHub dashboard are frontend/index.html, frontend/js/rig.js, frontend/api/_cloud.js, frontend/api/_rig.js, frontend/spec.json and frontend/01_healthy.csv. The existing GitHub version already included integration in frontend/config.js, frontend/js/app.js, frontend/js/api.js, frontend/api/data.js and supporting role checks. The root deployment retains legacy routes. The source archive provides a standalone frontend folder. Use the Git branch to redeploy with the legacy root routes.
 
 ## Connections
 
@@ -48,117 +60,136 @@ Original fields include machine_id, assessed_at, last_reading_at, condition, hea
 
 The original UNO build used ADXL345 I²C. This version requires the specified analog A3 sensor instead. No digital SW-420 conversion is implied. Keep pump power and switching external. The sketch infers run state from pulses or pressure. Disconnect power before rewiring. Use the separate power rails with common signal reference. CAN frame definitions are in [CAN_MAP.md](CAN_MAP.md).
 
-## Measurement contract
 
-Set profile in config/sensor_specs.json to bench or full-scale, then run python -m scripts.configure, regenerate, validate, retrain and reflash both boards. One deployment accepts one profile. Thresholds in config/thresholds.json are bench values. Both values and thresholds scale by the same multiplier.
+The build target is the original ESP32 DevKit with native TWAI, matching the uploaded firmware. An ESP32-S3 or a gateway-side MCP2515 needs different pins or a different driver. Check the actual board first. See the [TI transceiver data sheet](https://www.ti.com/lit/ds/symlink/sn65hvd230.pdf). The UNO library dependencies are installed by PlatformIO.
 
-| Field | Raw measurement | Conversion | Warning / critical | Full multiplier |
-|---|---|---|---|---|
-| oil_temp_c | temp_ticks −880…2000 | ticks / 16 °C, 750 ms conversion, 1 Hz | ≥70 / 85 | 1 |
-| flow_lpm | flow_pulses_per_s 0 or 8…225 | divide by 7.5, 450 pulses/L | ≤10 / 7 running | 12 |
-| turbidity_pct | turbidity_raw 0…1023 | clamp 100 × (850 − count) / 730, optional inversion | ≥40 / 70 | 1 |
-| oil_level_cm | echo_us, 2…400 cm valid | 30 − echo × (331.3 + 0.606 T) / 20000, floor zero | ≤16 / 10 | 4 |
-| vibration_rms_mms | vibration_raw_rms 0…512 | 0.05 mm/s per count, uncalibrated | ≥1.8 / 4.5 | 1 |
-| filter_dp_bar | filter_dp_raw 0…1023 | ×4/1023 | ≥1.5 / 2.5 running | 2 |
-| pump_dp_bar | pump_dp_raw 0…1023 | ×10/1023 | ≤4.5 / 3.5 running | 30 |
+## Conversion contract
 
-Noise and resolution arrays follow field order. Noise is in engineering units for temperature, flow and level and counts for ADC channels. Oil temperature approximates air temperature for sonar. Timeout is a zero sentinel with a cleared health bit. The viscosity proxy is log-linear through 46, 23 and 6.8 cSt at 40, 60 and 100 °C. It is an assumption for this synthetic grade. Replace the curve for a different oil.
+The generator computes operating conditions, inverse maps them to the bench, applies sensor effects, then maps measured counts forward. config/sensor_specs.json defines raw limits. config/excavator_profile.json defines the equivalent machine, anchor tables and flow reference. config/thresholds.json sets thresholds. scripts.configure generates header constants and the browser spec. The profile hash covers canonical profile and sensor JSON. The threshold hash is separate. The gateway transmits both. Ingest flags hash differences and recalculates from raw. The UI hides incompatible data. The ONNX loader rejects incompatible metadata.
 
-MQTT topic prefix is hicore/{asset_id}/. Telemetry at telemetry uses QoS 1. Device status uses status. Cloud alerts use alerts. cmd and CAN 0x1F0 are reserved. HTTPS fallback publishes to the same telemetry topic at 8443 with mutual TLS. MQTT is needed for incoming alerts. The firmware buffers up to 128 RAM and 512 LittleFS packets with oldest-first replay. It drops new samples at capacity and indicates a fault. Time before first NTP sync is reconstructed using uptime, unreliable across a power cycle. Old replay beyond ±300 seconds is re-timestamped with device_ms retained. Same-asset same-ms collisions keep the first sample. Skewed duplicates use an extra 24 h idempotency marker.
+| Channel | Stage 1 | Stage 2 anchors | Warning / critical |
+|---|---|---|---|
+| Temperature | ticks divided by 16 °C | 20→25, 35→60, 45→80, 55→95, 65→110 | 85 / 95 °C |
+| Flow | pulses per second divided by 7.5 | 0→0, 30→450 L/min | assessed through efficiency |
+| Pump ΔP | ADC × 10/1023 bar | 0→0, 10→400 bar | efficiency ≤0.90 / ≤0.85 under load |
+| Filter ΔP | ADC × 4/1023 bar | 0→0, 4→6 bar | 2 / 3.5 bar, cold warning suppressed below 40 °C |
+| Vibration | centered RMS × 0.05 | 0→0, 0.7→2.8, 1.8→4.5, 4.5→7.1, 10→15 | 4.5 / 7.1 mm/s |
+| Level | 100 × (38 − gap in cm) / 30 | percent passes through, equivalent height 70 cm | ≤35 / ≤25% |
+| LDR cleanliness proxy | 100 × (850 − count) / 730 | 0→14, 20→16, 40→18, 60→20, 80→22, 100→24 | 19 / 21 |
 
-Payload includes asset_id, machine_id, device_id, timestamp (UTC), ts_epoch_ms, seq, fw_version, source (real or sim), scaling_profile, pump_on, all table columns, dp_ratio (filter / pump, zero if denominator zero), sensor_ok, fault_flag and status. The rule adds topic_asset and received. The server recalculates values, flags mismatches and flatlines, and substitutes prior valid samples for marked dropouts and isolated optical, sonar or vibration outliers. Original invalid counts are retained under original. Unrecoverable records go to SQS. A conservative flatline flag may also fire on a genuinely stable potentiometer. /assets, /thresholds, /fleet, /status, /live, /history and /predictions use GET with x-api-key and query asset. History and predictions support before in epoch ms. The dashboard proxy adds the API key. WebSocket messages invalidate cached data and the dashboard re-fetches via REST. Polling continues as a fallback.
+Interpolation clamps at the endpoints. A 10-bit pump ADC step is 10/1023 bench bar and 400/1023 equivalent bar. Sonar gap uses echo microseconds × (331.3 + 0.606 × bench temperature)/20000. Oil temperature approximates air temperature. The VG 46 reference viscosity interpolates logarithmically through 46, 23 and 6.8 cSt at 40, 60 and 100 °C. Filter normalization multiplies ΔP by 46/viscosity and 300/flow. Pump efficiency divides observed flow by the configured pressure-bin command. The ratio is filter ΔP over pump ΔP. Zero denominators return zero. Pressure ripple uses sample dispersion in the cloud. The machine reference assumes a 250 L tank, two axial-piston main pumps, return bypass at 3.5 bar and relief at 350 bar.
 
+The telemetry topic is hicore/{asset_id}/telemetry with MQTT QoS 1 over TLS on 8883 or the same topic via HTTPS with client certificate on 8443. The adjacent suffixes are status, alerts and optional cmd. Each client uses its thing name. See CAN_MAP.md for frame layout including the eight-bit counter. The gateway packages UTC timestamp, ts_epoch_ms, asset_id, machine_id, device_id, seq, fw_version, source, pump_on, units_profile, scaling_profile, profile_hash, thresholds_hash, temp_ticks, bench_temp_c, flow_pulses_per_s, turbidity_raw, echo_us, vibration_raw_rms, filter_dp_raw, pump_dp_raw, all equivalent channels, viscosity_cst, filter_dp_norm, pump_vol_eff_index, dp_ratio, sensor_ok, fault_flag and status. The 24-hour live TTL expires asynchronously. An exact asset/timestamp collision is first-write-wins. For clock skew beyond five minutes ingest keeps device_ms and an extra sequence marker. Invalid counts without a baseline go to SQS. Optical, sonar and vibration spikes use a rolling median test. Replacement samples retain the original raw count. The aggregate updates the current UTC five-minute bucket as samples arrive. Model input includes the latest representative point and pressure ripple. It treats each bucket as five operating minutes and assumes continuous service. Pauses and compressed simulations can distort that time base.
 
-## Local installation and model replacement
+## PC setup
 
-Use Python 3.12 in a fresh environment, Node 20+, PlatformIO, Docker, SAM CLI, AWS CLI and Vercel CLI. Use Linux or WSL for the following commands. If using the repository root, link Vercel to the existing dashboard project with frontend as the deployment directory. Do not expose certs or the project root to static hosting.
+Use Python 3.12 on Linux or WSL, Node 20+ and an AWS CLI profile authorized for your Sydney stack. Unzip both dataset archives into the project root, keeping the ml/datasets directory. Alternatively generate them locally. The CPU PyTorch index below avoids installing CUDA on CPU-only computers. For a compatible GPU use the matching PyTorch build instead.
 
-```bash
+~~~bash
 python3.12 -m venv .venv
 source .venv/bin/activate
+python -m pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cpu
 python -m pip install -r requirements.txt
-python -m scripts.configure
-python -m ml.generate_datasets
-python -m scripts.dictionary
-python -m ml.validate_datasets
-OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -m ml.train
-python -m unittest -v tests.test_system
-playwright install chromium
-python tests/browser.py
-pio run
-```
-
-The supplied synthetic models use 12 files with three 8 h runs each and 10 s cadence. Short raw_1s runs exercise the transport separately. Run lists in ml/datasets separate train, validation and later test episodes. Each CSV includes labels and coupled noise. See ml/data_dictionary.csv and config/prices.csv. Health decreases toward the 0.2 critical point. RUL is −1 when no crossing is scheduled. RUL models fit uncensored degradation runs only. The dashboard suppresses healthy RUL. These are synthetic operating hours, not a field service commitment. The future curve uses 15 and 60 min. No 24 h extrapolation from 8 h runs. Time compression advances simulation physics, not UTC. Window features depend on cadence. For closest alignment use one sample per 10 simulated seconds. Firmware 1 Hz windows have a different duration.
-
-The pipeline uses current channels, causal window summaries, slopes, EWMA, ratio and viscosity. A linear ridge baseline, random forest, XGBoost, LightGBM and MLP on temporal features compete on validation loss. Status uses rounded ordinal scores. Event risk uses clipped binary regression. Calibration checks compare event frequency with mean predicted risk and Brier score. Intervals use the 90th percentile of absolute validation residuals after selection, so field coverage is unproven. Test metrics are in ml/models/metrics.csv, metrics.png and metadata.json. No labels enter the feature matrix. Replace the entire ml/models folder atomically, including scaler parameters and metadata, run the tests, then redeploy. Model metadata hashes the profile and thresholds. Prediction records carry model_version. Keep the prior directory for rollback. The runtime loads ONNX only.
-
-```bash
-mkdir -p raw
-python -m scripts.export hicore-node-1 raw/normal.csv
-python -m scripts.export hicore-node-1 raw/history.parquet
-python -m ml.calibrate_from_real raw/normal.csv
-python -m ml.train
-```
-
-Only calibrate on 10–30 minutes of stable, clean, fully instrumented operation. It updates baselines and noise, clear calibration and nominal flow and regenerates data. Labels for real failures must come from verified maintenance events. Calibration alone does not train on real failures.
-
-## Deployment
-
-```bash
+export AWS_DEFAULT_REGION=ap-southeast-2
 aws sts get-caller-identity
-vercel whoami
-(cd frontend && vercel link)
-export ALERT_EMAIL='replace-with-your-notification-address'
-export ORIGIN='https://hicore.vercel.app'
-python -m scripts.deploy
-```
+python -m scripts.discover
+python -m scripts.credentials 2 3 4 5
+python -m simulator.publish --asset hicore-node-2 --scenario normal --duration 5 --dry-run
+python -m scripts.demo
+~~~
 
-Use your actual production origin without a trailing slash. The deployment command uses the configured AWS region or ap-southeast-2. It builds and validates, deploys SAM with managed packaging, provisions an individual private certificate per thing, writes public outputs to cloud-config.json and .env.example, updates Vercel production settings through stdin and deploys the linked frontend. Keep the same certs directory between runs. Confirm SNS email subscription. The five node names are hicore-node-1 through hicore-node-5. Table names have the hicore-rig-v2 prefix. Each device policy limits client ID and topics. The REST API key and socket signing key stay server-side. The demo role picker and publicly readable Vercel proxy provide no tenant security. Restrict Vercel access before connecting private equipment. Protect local keys with filesystem permissions. Provision flash encryption and secure boot before field use.
+The credentials utility downloads only the requested devices into ignored certs/ folders. It needs ListThingPrincipals, DescribeCertificate and GetParameter with decryption under /hicore/rig-v2/devices/ for the named devices. It downloads Amazon Root CA 1. Keep each private key restricted to the host or device it belongs to. No key is included here. A full demo lasts five wall minutes. For individual publishers run one line per terminal.
 
-```bash
-python -m simulator.publish --asset hicore-node-2 --scenario normal_operation --duration 5 --dry-run
-python -m simulator.publish --asset hicore-node-2 --scenario filter_clogging --rate 1 --time-compression 60 --duration 480 &
-python -m simulator.publish --asset hicore-node-3 --scenario pump_degradation --rate 1 --time-compression 60 --duration 480 &
-python -m simulator.publish --asset hicore-node-4 --scenario oil_degradation --rate 1 --time-compression 60 --duration 480 &
-python -m simulator.publish --asset hicore-node-5 --scenario combined_faults --rate 1 --time-compression 60 --duration 480 &
-wait
-```
+~~~bash
+python -m simulator.publish --asset hicore-node-2 --scenario normal --rate 1 --time-compression 12 --duration 300
+python -m simulator.publish --asset hicore-node-3 --scenario filter_clogging --rate 1 --time-compression 12 --duration 300
+python -m simulator.publish --asset hicore-node-4 --scenario pump_degradation --rate 1 --time-compression 12 --duration 300
+python -m simulator.publish --asset hicore-node-5 --scenario combined_faults --rate 1 --time-compression 12 --duration 300
+~~~
 
-Other scenarios are overheating, sensor_noise_variants, spikes, dropout and bad-data. Use bad-data only for deliberate rejection tests. With no duration, publishing continues until interrupted.
+Additional scenarios include overheating, oil_degradation, cold_climate, hot_climate, sensor_noise_variants, heavy_duty_load, light_duty_load, maintenance, dropout, spikes and bad-data. Bad-data deliberately violates the schema. Time compression accelerates the physical scenario and keeps actual UTC. Never use the same client ID twice.
 
-```bash
+## Flashing the boards
+
+~~~bash
+python -m scripts.credentials 1
+python -m scripts.configure
 read -r -p 'Wi-Fi SSID ' WIFI_SSID
 read -rs -p 'Wi-Fi password ' WIFI_PASSWORD
 export WIFI_SSID WIFI_PASSWORD
 python -m scripts.device
-unset WIFI_PASSWORD
+unset WIFI_PASSWORD WIFI_SSID
 pio device list
 pio run -e uno -t upload --upload-port /dev/ttyACM0
 pio run -e gateway -t uploadfs --upload-port /dev/ttyUSB0
 pio run -e gateway -t upload --upload-port /dev/ttyUSB0
 pio device monitor -b 115200 --port /dev/ttyUSB0
-```
+~~~
 
-Replace port names using the device list. Filesystem upload overwrites queued data. Keep the rig stopped until CAN and sensor readings have been checked. Keep 1 s cadence for cloud use.
+Replace the example serial ports. Filesystem upload overwrites queued packets. The gateway uses LittleFS, NTP, reconnection backoff, a watchdog and local LED logic. It buffers 128 RAM entries and up to 512 flash packets and signals overflow. Pre-sync timestamps inferred from uptime are unreliable across resets. HTTPS publish cannot receive alerts. Check isolation and indicator priority on the bench before use.
 
-**Destructive teardown** with `python -m scripts.deploy destroy` deactivates and deletes the generated AWS certificates and removes the SAM stack including history. Export history first. Shared SAM packaging resources and the existing Vercel project are deliberately preserved. Remove stale Vercel settings or restore the prior production deployment separately. Disconnect devices before teardown.
+## Datasets and ML
 
-## Inference and operating costs
+~~~bash
+python -m ml.generate_datasets --size standard --seeds 2 --format parquet
+python -m ml.extended
+python -m scripts.dictionary
+python -m ml.validate_datasets
+python -m unittest tests.leakage
+python -m ml.train --resume
+python -m ml.evaluate
+python -m ml.export
+~~~
 
-- EC2 or Fargate keeps model state warm with steady latency but requires a running service, patching or container management and capacity planning.
-- SageMaker real-time offers managed capacity with idle cost. Serverless introduces cold starts. Both need a separate endpoint and trigger.
-- Selected Lambda container with ONNX. DynamoDB Streams batches changes up to 30 s, scales across shards and reads state from history. Cold start plus batching is acceptable for a demonstration. CloudWatch alarms monitor errors and rejected messages.
+The two sets together contain 969,600 synthetic rows. See ml/datasets/manifest.csv, extended.csv and ml/data_dictionary.csv. Base sessions have 10-second spacing, 1 hour per run. Life runs span 500 hours, and the supplement spans 1,500 hours to support 1,000-hour targets. Each simulated five-minute row aggregates ten raw-domain samples. Its raw and mapped values are the final point. For longer experiments use --size full for 10,000 h, --step 1 for denser sessions and --format both for CSV plus Parquet. Use a fresh output directory when changing variants. Re-run ml.extended after generation. Files split at 50 MB. The 200-row demo is a preview and duplicates source data. The compatibility CSV has 360 rows. Cleanliness is a proxy and particle counts are empty.
 
-Illustrative planning estimate only. At 5 Hz total for 30 days there are 12.96 million samples. Two transactional 1 KB writes per sample consume about 51.84 million write units before larger items or retries. At an assumed USD 1 per million units this alone is USD 52. A rough continuous allowance is USD 80–180/month before heavy dashboard use, log volume or growing history. At 2 h/day allow roughly USD 7–20/month under those assumptions. These are planning rates, not a Sydney quote. The account-wide USD 40 budget alerts at 80% and does not stop charges. TTL is asynchronous. History and predictions persist until removed. Turn off idle publishers.
+Training uses Nodes 1–2, validation Node 3, test Node 4, unseen Node 5. Separate climate and load challenges cover all assets while excluding those scenarios from training. No run is split by row. Future targets stop at run boundaries. The feature test changes future rows and truth columns and checks past inputs. RUL is hours to simulated critical health of 0.2. A value of −1 denotes no scheduled crossing. The log-time candidate fits uncensored events with empirical residual quantiles. It does not estimate censoring hazards. ML estimates depend on simplified simulated duty cycles and maintenance schedules. Synthetic scores establish pipeline behavior only. Validate on independent real failures before using predictions for service decisions.
 
-## Verification checklist
+Optuna searches boosting parameters using rolling origins and grouped episodes. Candidate families include EWMA inputs with ridge, two tree ensembles, weighted voting, three boosting libraries, GRU, LSTM and temporal convolution. Sequence models use a 12-step window and detect CUDA. Standalone selection minimizes validation loss per task. Isotonic calibration and absolute residual forecast bands reuse validation. Macro-F1, recall, event PR-AUC, false alarms, lead time, interval coverage and RUL errors are written after evaluation. Only the untouched test split gates the listed checks. Stress tests run separate perturbations. Look in ml/work/metrics.md and ml/models/active for the model card, metadata, feature order, scaler, native artifacts and ONNX. No trained weights ship in this handoff. Old v2 files in a Git checkout are ignored. Smoke outputs stay in build/.
 
-1. Run the validator, both firmware builds, local unit and browser tests. Confirm ml/models/metadata.json matches the config.
-2. Measure the bus and check pin assignments, sensor data, four-frame sequence, lost frames and timeout indication on hardware.
-3. Watch hicore/+/telemetry in IoT Core. Compare topic identity and UTC. Check invalid packets in SQS and duplicate suppression in both tables.
-4. Confirm live TTL, history retention, prediction timestamps and latest sort key zero. Watch hicore/+/alerts. Compare the browser's values and interval with a prediction item.
-5. Select all five assets. Disconnect WebSocket to check REST fallback. Disconnect Wi-Fi and verify local LEDs, flash replay, HTTPS fallback and reconnect. Confirm red preempts yellow.
-6. Run teardown only in the intended account after exporting needed data.
+Plan on 16–32 GB RAM for the standard experiments, more for long runs, 4–8 GB VRAM for optional CUDA and hours to days for all searches. These are planning estimates. For a smaller PC try --candidates linear,extra,lgb --trials 3. Use --resume only for unchanged runs. Clear or archive ml/work when changing calibration or data. The full-size experiment may require much more memory.
 
+## Real measurements and deployment
 
-Run `python -m scripts.verify_cloud` after deployment with the Node 2 publisher stopped. It takes the same client ID, sends a synthetic filter episode to the real account, waits for an alert and verifies fresh live, historical and predicted data through the production proxy and Chromium. It does not exercise physical Node 1 LEDs. Set CHROME for a custom Chromium executable. The deployment script itself checks the two read endpoints and reports data availability without injecting a fault into production.
+~~~bash
+python -m scripts.export hicore-node-1 raw/history.parquet
+python -m scripts.export hicore-node-1 raw/normal.csv
+python -m ml.calibrate_from_real raw/normal.csv
+python -m ml.calibrate_from_real raw/normal.csv --references raw/known.json --apply
+python -m scripts.label_real raw/history.parquet raw/verified.csv raw/labeled.parquet
+python -m ml.train --real raw/labeled.parquet
+python -m ml.evaluate
+python -m ml.export
+~~~
+
+Use at least ten minutes of stable, clean readings for calibration. Only --apply updates the files. Supply trusted equivalent references as a JSON object keyed by the signal names. It rejects non-monotonic anchors. Calibration changes the profile, requiring redeployment, new data, regenerated headers and reflashing. Label new data only after that transition. Verified CSV columns are ts_epoch_ms at five-minute boundaries, run_id and the suffixes _status, _rul_h and _life_h for each of filter, pump and oil. Split any missing intervals into separate runs. Never use model decisions as truth. Use a separate field validation set for final acceptance.
+
+The existing Sydney stack uses the exact deployed SAM template on upgrades to retain its OIDC role and budget. Install AWS CLI, Docker, SAM CLI and Vercel CLI. For redeployments use the Git branch with the legacy root pages, select the existing hicore project, keep the profile version fixed and archive ml/models/active for rollback. Always review the evaluation before swapping in a model. Deploy packages the selected ONNX files into the Lambda image. With no active export, deployment uses persistence. The current deployment used the connected AWS, GitHub and Vercel integrations.
+
+~~~bash
+vercel link
+python -m scripts.deploy
+~~~
+
+A separate new stack needs ALERT_EMAIL, an unused set of thing names and a linked Vercel project. Its SAM definition is generated by cloud/template.py. Production credentials stay in AWS or server-only environment variables. The demo account buttons and browser role checks do not secure tenant data. The same-origin read proxy is publicly callable. Protect the deployment and add real server-side authorization before connecting confidential equipment. GET routes use /assets, /thresholds, /fleet, /status, /live, /history and /predictions with asset query parameter. WebSocket messages trigger a fresh fetch with polling as fallback.
+
+To remove the rig stack, use python -m scripts.deploy destroy only after exporting records. This removes the stack, data and managed device credentials. It leaves the existing dashboard project, separate packaging stack and its images in place. Roll back Vercel separately. This destructive command was not run.
+
+## Runtime choice and costs
+
+- EC2 or Fargate gives warm state and predictable latency with continuous capacity and maintenance cost.
+- SageMaker offers managed scaling with an extra endpoint, idle charges or cold starts.
+- Lambda containers with ONNX load once per warm instance, scale by DynamoDB shard and reconstruct state from the features table. Two stream batching windows of up to 30 seconds plus cold starts are acceptable for this demo.
+
+At five total samples per second, 30 uninterrupted days generate 12.96 million samples. Two transactional 1 KB puts would already use about 51.84 million write units. Size rounding, aggregation queries, inference, connections, logs, storage and retries add cost. An illustrative allowance of USD 100–250 per continuous month, or roughly USD 8–25 at two hours daily, is a planning assumption only. Measure actual billed usage. The existing USD 40 monthly budget is an alert, not a spending cap. The alarm topic currently has no subscribers. Attach and confirm a notification destination before unattended runs. Stop publishers between demos.
+
+## Checks
+
+~~~bash
+playwright install chromium
+python -m scripts.check
+python -m tests.cloud_contract
+python -m scripts.verify_cloud
+~~~
+
+The first test command runs local checks including smoke models only. The second reads production. The last publishes a synthetic exercise and uses the Node 2 identity. Stop the other Node 2 publisher first. Verify both CAN endpoints and termination, DS18B20 accuracy, echo timeout, raw-to-equivalent parity, the 24-hour expiry, rejects, WebSocket delivery, simulated disconnection, queued replay, Wi-Fi recovery and physical LED priority separately.

@@ -1,3 +1,14 @@
-README.md
-tests/
-.vscode/
+data/
+certs/
+ml/
+build/
+raw/
+.pio/
+.aws-sam/
+.venv/
+cloud/
+firmware/
+cloud-config.json
+.env*
+*.key
+*.pem

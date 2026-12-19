@@ -102,7 +102,7 @@ public=dict(HICORE_CLOUD_URL=out['ApiUrl'],HICORE_WS_URL=out['WsUrl'],HICORE_REG
 Path('.env.example').write_text(''.join(k+'='+v+'\n' for k,v in {**out,**public}.items())+'HICORE_CLOUD_TOKEN=\nHICORE_WS_SIGNING=\nAWS_ROLE_ARN=\n')
 if managed:public['AWS_ROLE_ARN']=out['DashboardRoleArn']
 else:public.update(HICORE_CLOUD_TOKEN=boto3.client('apigateway').get_api_key(apiKey=out['Access'],includeValue=True)['value'],HICORE_WS_SIGNING=sign.read_text())
-if not Path('index.html').exists() or Path('frontend/.vercel/project.json').exists() and not Path('.vercel/project.json').exists():os.chdir('frontend')
+if not Path('index.html').exists():os.chdir('frontend')
 for key,value in public.items():
  run('vercel','env','add',key,'production','--force','--yes',data=value)
 run('vercel','deploy','--prod','--yes')

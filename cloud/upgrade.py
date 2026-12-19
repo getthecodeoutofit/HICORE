@@ -23,5 +23,5 @@ def upgrade(t,revision=None):
    p=r[k]['Properties']
    p['CodeUri']=p['CodeUri'].rsplit('/',1)[0]+'/'+revision+'.zip'
   pred['ImageUri']=pred['ImageUri'].rsplit(':',1)[0]+':'+revision
- for key,val in [('Features',ref('Features')),('FeaturesArn',att('Features')),('FeaturesStreamArn',att('Features','StreamArn')),('AggregateArn',att('Aggregate')),('AggregateLogsArn',att('AggregateLogs')),('AggregateErrorsArn',ref('AggregateErrors')),('AggregateRoleArn',att('AggregateRole'))]:t['Outputs'][key]={'Value':val}
+ for key,val in [('Features',ref('Features')),('FeaturesArn',att('Features')),('FeaturesStreamArn',att('Features','StreamArn')),('AggregateArn',att('Aggregate')),('AggregateLogsArn',att('AggregateLogs')),('AggregateErrorsArn',att('AggregateErrors')),('AggregateRoleArn',att('AggregateRole'))]:t['Outputs'][key]={'Value':val}
  return t

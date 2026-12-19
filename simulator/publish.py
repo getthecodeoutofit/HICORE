@@ -25,7 +25,9 @@ def main():
    if i%4==2:d['ts_epoch_ms']-=600000;d['timestamp']=iso(d['ts_epoch_ms'])
   for _ in range(1+int(a.scenario=='bad-data' and i%4==3)):
    if a.dry_run:print(json.dumps(d),flush=True)
-   else:client.publish('hicore/'+a.asset+'/telemetry',json.dumps(d),qos=1).wait_for_publish(10)
+   else:
+    receipt=client.publish('hicore/'+a.asset+'/telemetry',json.dumps(d),qos=1);receipt.wait_for_publish(10)
+    if not receipt.is_published():raise TimeoutError("Missing MQTT PUBACK")
   i+=1
  if not a.dry_run:client.disconnect();client.loop_stop()
 if __name__=='__main__':main()
