@@ -1,0 +1,838 @@
+{
+  "model_version": "syn-4b471a51-1797664664",
+  "synthetic": true,
+  "features": [
+    "oil_temp_c",
+    "flow_lpm",
+    "turbidity_pct",
+    "oil_level_cm",
+    "vibration_rms_mms",
+    "filter_dp_bar",
+    "pump_dp_bar",
+    "oil_temp_c_mean",
+    "oil_temp_c_std",
+    "oil_temp_c_rate",
+    "oil_temp_c_ewma",
+    "flow_lpm_mean",
+    "flow_lpm_std",
+    "flow_lpm_rate",
+    "flow_lpm_ewma",
+    "turbidity_pct_mean",
+    "turbidity_pct_std",
+    "turbidity_pct_rate",
+    "turbidity_pct_ewma",
+    "oil_level_cm_mean",
+    "oil_level_cm_std",
+    "oil_level_cm_rate",
+    "oil_level_cm_ewma",
+    "vibration_rms_mms_mean",
+    "vibration_rms_mms_std",
+    "vibration_rms_mms_rate",
+    "vibration_rms_mms_ewma",
+    "filter_dp_bar_mean",
+    "filter_dp_bar_std",
+    "filter_dp_bar_rate",
+    "filter_dp_bar_ewma",
+    "pump_dp_bar_mean",
+    "pump_dp_bar_std",
+    "pump_dp_bar_rate",
+    "pump_dp_bar_ewma",
+    "dp_ratio",
+    "viscosity"
+  ],
+  "thresholds_hash": "ce9dd9f44284fbba9211d15d0a78462b1ccd1c459abdb9445a1af13f46ff381f",
+  "config_hash": "4b471a51a6ba86e06f0efae9d19460b2f2fc52151e984432d0bbf000e7963f40",
+  "horizons_min": [
+    15,
+    60
+  ],
+  "sklearn": "1.8.0",
+  "mean": [
+    53.08461946277097,
+    13.783726050895382,
+    10.90654992931197,
+    21.996379955230914,
+    0.9623114985862394,
+    0.4518001932139491,
+    5.778752297360979,
+    52.91925504688973,
+    0.4806399458058435,
+    0.0011518680490103673,
+    53.03006870075401,
+    13.700975238689917,
+    0.5967908654571159,
+    0.002282455466540999,
+    13.718325176484447,
+    10.824998405513668,
+    0.40807888760603206,
+    0.0005111416116870876,
+    10.888573704288408,
+    21.878492909990577,
+    0.7104421823751178,
+    0.0004419882186616399,
+    21.900556522148918,
+    0.9585117203110275,
+    0.08380790315739868,
+    4.045782280867107e-05,
+    0.9623711102733271,
+    0.4473541946277097,
+    0.02071713713477851,
+    8.173751178133836e-05,
+    0.4491177952403394,
+    5.741289758482564,
+    0.2136930532516494,
+    0.0009420233270499528,
+    5.750326765080113,
+    0.07855960650329878,
+    31.35444846842601
+  ],
+  "scale": [
+    12.02629827232795,
+    2.0756292044438935,
+    20.593788445181733,
+    0.20255864560202588,
+    0.8502029230803883,
+    0.5691518096406357,
+    0.6744557419217658,
+    12.037923717142258,
+    0.6618854399722351,
+    0.005355112496235646,
+    12.038542288885811,
+    2.04379926274954,
+    1.0175609553603921,
+    0.03447938347599447,
+    2.117558781003792,
+    20.446604712571702,
+    1.396849063160982,
+    0.007456238333454161,
+    20.54972914747998,
+    0.33673500756025293,
+    1.2944351016143496,
+    0.005460997448650608,
+    0.4254970527577044,
+    0.8378246515595279,
+    0.10120568238100705,
+    0.0006436570873901482,
+    0.8448148878806614,
+    0.56200443820981,
+    0.05075067304564356,
+    0.0010427796039661115,
+    0.5667151881609691,
+    0.6712552023646308,
+    0.43375232688378673,
+    0.013855943615592736,
+    0.7051488623126693,
+    0.09718501376003837,
+    9.060695194438049
+  ],
+  "models": {
+    "filterStatus": {
+      "selected": "LGBMRegressor",
+      "validation": {
+        "Ridge": {
+          "f1": 0.9196920176224985,
+          "critical_recall": 0.8265582655826558
+        },
+        "RandomForestRegressor": {
+          "f1": 0.9754309038311675,
+          "critical_recall": 0.967479674796748
+        },
+        "LGBMRegressor": {
+          "f1": 0.9773379149596195,
+          "critical_recall": 0.964769647696477
+        },
+        "XGBRegressor": {
+          "f1": 0.9764705217299569,
+          "critical_recall": 0.9701897018970189
+        },
+        "MLPRegressor": {
+          "f1": 0.939802465082557,
+          "critical_recall": 0.9024390243902439
+        }
+      },
+      "test": {
+        "f1": 0.9538573633633977,
+        "critical_recall": 0.9075342465753424
+      },
+      "radius": 0.025635403670496104
+    },
+    "filterRisk": {
+      "selected": "RandomForestRegressor",
+      "validation": {
+        "Ridge": {
+          "pr_auc": 0.9904906641691728,
+          "brier": 0.021010637283325195,
+          "calibration_gap": 0.009391459255793239
+        },
+        "RandomForestRegressor": {
+          "pr_auc": 0.9817363896453897,
+          "brier": 0.005845217723985164,
+          "calibration_gap": 0.00561591954159045
+        },
+        "LGBMRegressor": {
+          "pr_auc": 0.9872425018203398,
+          "brier": 0.007908778122196203,
+          "calibration_gap": 0.003659541347455164
+        },
+        "XGBRegressor": {
+          "pr_auc": 0.9841531697833837,
+          "brier": 0.009701008908450603,
+          "calibration_gap": 0.0014147734350179186
+        },
+        "MLPRegressor": {
+          "pr_auc": 0.9897695632683872,
+          "brier": 0.01686755008995533,
+          "calibration_gap": 0.011762055187800075
+        }
+      },
+      "test": {
+        "pr_auc": 0.9599663110884388,
+        "brier": 0.007839682511985302,
+        "calibration_gap": 0.004527017175589232
+      },
+      "radius": 0.0
+    },
+    "filterRul": {
+      "selected": "RandomForestRegressor",
+      "validation": {
+        "Ridge": {
+          "mae": 0.7976987999498071,
+          "rmse": 1.5572145145933662
+        },
+        "RandomForestRegressor": {
+          "mae": 0.1770841165765381,
+          "rmse": 0.27147308849682117
+        },
+        "LGBMRegressor": {
+          "mae": 0.1914573718110545,
+          "rmse": 0.289744973496007
+        },
+        "XGBRegressor": {
+          "mae": 0.21704423791020427,
+          "rmse": 0.32554844367334135
+        },
+        "MLPRegressor": {
+          "mae": 0.8502322598275851,
+          "rmse": 1.2342897724273585
+        }
+      },
+      "test": {
+        "mae": 0.3917976461402823,
+        "rmse": 0.532641127293025
+      },
+      "radius": 0.4399881482100003
+    },
+    "pumpStatus": {
+      "selected": "LGBMRegressor",
+      "validation": {
+        "Ridge": {
+          "f1": 0.7697745648699884,
+          "critical_recall": 0.4827586206896552
+        },
+        "RandomForestRegressor": {
+          "f1": 0.9561648057686134,
+          "critical_recall": 0.9923371647509579
+        },
+        "LGBMRegressor": {
+          "f1": 0.9623918136516428,
+          "critical_recall": 0.9923371647509579
+        },
+        "XGBRegressor": {
+          "f1": 0.9221152089369143,
+          "critical_recall": 0.8467432950191571
+        },
+        "MLPRegressor": {
+          "f1": 0.9496381399164978,
+          "critical_recall": 0.9425287356321839
+        }
+      },
+      "test": {
+        "f1": 0.9678998750785274,
+        "critical_recall": 0.9263803680981595
+      },
+      "radius": 0.024083485483714417
+    },
+    "pumpRisk": {
+      "selected": "LGBMRegressor",
+      "validation": {
+        "Ridge": {
+          "pr_auc": 0.982348558617569,
+          "brier": 0.032275255769491196,
+          "calibration_gap": 0.025158811086988725
+        },
+        "RandomForestRegressor": {
+          "pr_auc": 0.9942836310786227,
+          "brier": 0.005345097191333618,
+          "calibration_gap": 0.0020478752911662484
+        },
+        "LGBMRegressor": {
+          "pr_auc": 0.9975602062339334,
+          "brier": 0.004177253023287189,
+          "calibration_gap": 0.0006471392274706306
+        },
+        "XGBRegressor": {
+          "pr_auc": 0.9825632944809493,
+          "brier": 0.0075357574969530106,
+          "calibration_gap": 0.00556615394892665
+        },
+        "MLPRegressor": {
+          "pr_auc": 0.9649039715931699,
+          "brier": 0.0190283190459013,
+          "calibration_gap": 0.022433925146436967
+        }
+      },
+      "test": {
+        "pr_auc": 0.9944553430697419,
+        "brier": 0.007016933057457209,
+        "calibration_gap": 0.008818570916127727
+      },
+      "radius": 0.011339554497990838
+    },
+    "pumpRul": {
+      "selected": "RandomForestRegressor",
+      "validation": {
+        "Ridge": {
+          "mae": 0.3468622107452135,
+          "rmse": 0.4578365921039357
+        },
+        "RandomForestRegressor": {
+          "mae": 0.19855323008335993,
+          "rmse": 0.3161323291853207
+        },
+        "LGBMRegressor": {
+          "mae": 0.20163964235446571,
+          "rmse": 0.3124687036835978
+        },
+        "XGBRegressor": {
+          "mae": 0.21541153649690084,
+          "rmse": 0.3243656443099021
+        },
+        "MLPRegressor": {
+          "mae": 0.81710580546617,
+          "rmse": 1.0767403255214723
+        }
+      },
+      "test": {
+        "mae": 0.34222817466128075,
+        "rmse": 0.49780780413814296
+      },
+      "radius": 0.5322013003975536
+    },
+    "oilStatus": {
+      "selected": "RandomForestRegressor",
+      "validation": {
+        "Ridge": {
+          "f1": 0.6907807674353945,
+          "critical_recall": 0.2490566037735849
+        },
+        "RandomForestRegressor": {
+          "f1": 0.9134456079701346,
+          "critical_recall": 0.7547169811320755
+        },
+        "LGBMRegressor": {
+          "f1": 0.9035218479505066,
+          "critical_recall": 0.7396226415094339
+        },
+        "XGBRegressor": {
+          "f1": 0.9018004278944751,
+          "critical_recall": 0.7433962264150943
+        },
+        "MLPRegressor": {
+          "f1": 0.8574023199927856,
+          "critical_recall": 0.630188679245283
+        }
+      },
+      "test": {
+        "f1": 0.9139526514074289,
+        "critical_recall": 0.7760814249363868
+      },
+      "radius": 0.0
+    },
+    "oilRisk": {
+      "selected": "RandomForestRegressor",
+      "validation": {
+        "Ridge": {
+          "pr_auc": 0.9486290210637076,
+          "brier": 0.0470103845000267,
+          "calibration_gap": 0.0368985941181075
+        },
+        "RandomForestRegressor": {
+          "pr_auc": 0.9218974120109507,
+          "brier": 0.02040908469481433,
+          "calibration_gap": 0.010004658069924094
+        },
+        "LGBMRegressor": {
+          "pr_auc": 0.9343573481979452,
+          "brier": 0.020795196064141746,
+          "calibration_gap": 0.010079571588765185
+        },
+        "XGBRegressor": {
+          "pr_auc": 0.9159006596926097,
+          "brier": 0.021699924021959305,
+          "calibration_gap": 0.012167718492995555
+        },
+        "MLPRegressor": {
+          "pr_auc": 0.9178393461010382,
+          "brier": 0.03375646471977234,
+          "calibration_gap": 0.01969092688654775
+        }
+      },
+      "test": {
+        "pr_auc": 0.9167642904950353,
+        "brier": 0.025474416092038155,
+        "calibration_gap": 0.021379260255839666
+      },
+      "radius": 0.0
+    },
+    "oilRul": {
+      "selected": "RandomForestRegressor",
+      "validation": {
+        "Ridge": {
+          "mae": 0.5018073181636942,
+          "rmse": 0.7498417123922686
+        },
+        "RandomForestRegressor": {
+          "mae": 0.4063197003949731,
+          "rmse": 0.5587122142662103
+        },
+        "LGBMRegressor": {
+          "mae": 0.40987170197368117,
+          "rmse": 0.5612029740252547
+        },
+        "XGBRegressor": {
+          "mae": 0.40939858097052556,
+          "rmse": 0.5568704389325856
+        },
+        "MLPRegressor": {
+          "mae": 0.7317454769236862,
+          "rmse": 0.9820557715682785
+        }
+      },
+      "test": {
+        "mae": 0.6312537724506239,
+        "rmse": 0.7717030518540989
+      },
+      "radius": 0.9750602475122331
+    },
+    "oil_temp_c15": {
+      "selected": "XGBRegressor",
+      "validation": {
+        "Ridge": {
+          "mae": 0.771551708668185,
+          "rmse": 1.0775175529525305
+        },
+        "RandomForestRegressor": {
+          "mae": 0.4821930547776982,
+          "rmse": 0.6904300766979043
+        },
+        "LGBMRegressor": {
+          "mae": 0.439806723023598,
+          "rmse": 0.6000702004993352
+        },
+        "XGBRegressor": {
+          "mae": 0.43817691348736393,
+          "rmse": 0.6014361410430965
+        },
+        "MLPRegressor": {
+          "mae": 7.8855908026485695,
+          "rmse": 10.844541246679796
+        }
+      },
+      "test": {
+        "mae": 0.38859444021943523,
+        "rmse": 0.5483313154060278
+      },
+      "radius": 0.8910446166992188
+    },
+    "oil_temp_c60": {
+      "selected": "XGBRegressor",
+      "validation": {
+        "Ridge": {
+          "mae": 1.864155767525671,
+          "rmse": 2.8323011202855106
+        },
+        "RandomForestRegressor": {
+          "mae": 1.599474192763531,
+          "rmse": 2.21163790022832
+        },
+        "LGBMRegressor": {
+          "mae": 1.4344842892456868,
+          "rmse": 1.93951883324163
+        },
+        "XGBRegressor": {
+          "mae": 1.418911767533136,
+          "rmse": 1.8732145091689039
+        },
+        "MLPRegressor": {
+          "mae": 9.177834446756298,
+          "rmse": 12.111915165964968
+        }
+      },
+      "test": {
+        "mae": 1.1641983514676641,
+        "rmse": 1.5553828316986869
+      },
+      "radius": 2.724895477294922
+    },
+    "flow_lpm15": {
+      "selected": "RandomForestRegressor",
+      "validation": {
+        "Ridge": {
+          "mae": 0.3120568964116813,
+          "rmse": 0.6994372239768386
+        },
+        "RandomForestRegressor": {
+          "mae": 0.30348108057274603,
+          "rmse": 0.6543901254327098
+        },
+        "LGBMRegressor": {
+          "mae": 0.304994511627214,
+          "rmse": 0.6531576883347584
+        },
+        "XGBRegressor": {
+          "mae": 0.31216206486084525,
+          "rmse": 0.6660729315600147
+        },
+        "MLPRegressor": {
+          "mae": 1.1791682479464425,
+          "rmse": 1.6760751187917213
+        }
+      },
+      "test": {
+        "mae": 0.3117965428593878,
+        "rmse": 0.5973172102922175
+      },
+      "radius": 0.5812925995797773
+    },
+    "flow_lpm60": {
+      "selected": "LGBMRegressor",
+      "validation": {
+        "Ridge": {
+          "mae": 0.40968064953382505,
+          "rmse": 0.5485688260425204
+        },
+        "RandomForestRegressor": {
+          "mae": 0.3405967823477785,
+          "rmse": 0.45939661181028274
+        },
+        "LGBMRegressor": {
+          "mae": 0.3360119289913564,
+          "rmse": 0.4457907322253748
+        },
+        "XGBRegressor": {
+          "mae": 0.399476876992932,
+          "rmse": 0.6397832269345168
+        },
+        "MLPRegressor": {
+          "mae": 1.2688068690827021,
+          "rmse": 1.8412424652967367
+        }
+      },
+      "test": {
+        "mae": 0.3635332408476255,
+        "rmse": 0.7046130558826149
+      },
+      "radius": 0.7084388678630393
+    },
+    "turbidity_pct15": {
+      "selected": "RandomForestRegressor",
+      "validation": {
+        "Ridge": {
+          "mae": 0.5176172575160757,
+          "rmse": 0.7033712766155095
+        },
+        "RandomForestRegressor": {
+          "mae": 0.2988315175645336,
+          "rmse": 0.3949437983385779
+        },
+        "LGBMRegressor": {
+          "mae": 0.30811961642548336,
+          "rmse": 0.3940373354763605
+        },
+        "XGBRegressor": {
+          "mae": 0.3448255803099716,
+          "rmse": 0.4808177959575532
+        },
+        "MLPRegressor": {
+          "mae": 1.430852070971589,
+          "rmse": 1.981510723561726
+        }
+      },
+      "test": {
+        "mae": 0.31014570754704857,
+        "rmse": 0.4027934297114211
+      },
+      "radius": 0.5505279666143963
+    },
+    "turbidity_pct60": {
+      "selected": "LGBMRegressor",
+      "validation": {
+        "Ridge": {
+          "mae": 1.6314208551099956,
+          "rmse": 2.322097593524459
+        },
+        "RandomForestRegressor": {
+          "mae": 0.5537768559469646,
+          "rmse": 0.9553442035430163
+        },
+        "LGBMRegressor": {
+          "mae": 0.5493106058413944,
+          "rmse": 0.8697588278307085
+        },
+        "XGBRegressor": {
+          "mae": 0.5763544008766129,
+          "rmse": 0.977395296967729
+        },
+        "MLPRegressor": {
+          "mae": 2.1990416041441985,
+          "rmse": 3.179619311788395
+        }
+      },
+      "test": {
+        "mae": 0.7708548040398563,
+        "rmse": 1.1554867215375966
+      },
+      "radius": 1.3698172989170843
+    },
+    "oil_level_cm15": {
+      "selected": "Ridge",
+      "validation": {
+        "Ridge": {
+          "mae": 0.2049735343479426,
+          "rmse": 0.6829709641712536
+        },
+        "RandomForestRegressor": {
+          "mae": 0.23323752828560892,
+          "rmse": 0.7095741016930703
+        },
+        "LGBMRegressor": {
+          "mae": 0.23061770932473966,
+          "rmse": 0.6976666023163408
+        },
+        "XGBRegressor": {
+          "mae": 0.2722613250162232,
+          "rmse": 0.8797609806133181
+        },
+        "MLPRegressor": {
+          "mae": 2.3967157751617325,
+          "rmse": 3.3087147501575815
+        }
+      },
+      "test": {
+        "mae": 0.21913712800802806,
+        "rmse": 0.7702311785853564
+      },
+      "radius": 0.33480986511230526
+    },
+    "oil_level_cm60": {
+      "selected": "Ridge",
+      "validation": {
+        "Ridge": {
+          "mae": 0.20998810278023722,
+          "rmse": 0.6558020117664984
+        },
+        "RandomForestRegressor": {
+          "mae": 0.23517774809780856,
+          "rmse": 0.6751544064914539
+        },
+        "LGBMRegressor": {
+          "mae": 0.24492886742565478,
+          "rmse": 0.6716394922273551
+        },
+        "XGBRegressor": {
+          "mae": 0.27421889495341406,
+          "rmse": 0.7576496220671474
+        },
+        "MLPRegressor": {
+          "mae": 2.468774227816462,
+          "rmse": 3.4355711453777023
+        }
+      },
+      "test": {
+        "mae": 0.2038545978626969,
+        "rmse": 0.6329512424975321
+      },
+      "radius": 0.352156902465822
+    },
+    "vibration_rms_mms15": {
+      "selected": "LGBMRegressor",
+      "validation": {
+        "Ridge": {
+          "mae": 0.057405181209724356,
+          "rmse": 0.11791731239350056
+        },
+        "RandomForestRegressor": {
+          "mae": 0.052367358490690984,
+          "rmse": 0.1160650136781715
+        },
+        "LGBMRegressor": {
+          "mae": 0.05214178349621859,
+          "rmse": 0.1143384335822174
+        },
+        "XGBRegressor": {
+          "mae": 0.054233964666698595,
+          "rmse": 0.12053844665019123
+        },
+        "MLPRegressor": {
+          "mae": 0.09207899412782779,
+          "rmse": 0.1567390165424035
+        }
+      },
+      "test": {
+        "mae": 0.06016058006288972,
+        "rmse": 0.13752643893791877
+      },
+      "radius": 0.09772976697057612
+    },
+    "vibration_rms_mms60": {
+      "selected": "RandomForestRegressor",
+      "validation": {
+        "Ridge": {
+          "mae": 0.1253344661122686,
+          "rmse": 0.20195167692594865
+        },
+        "RandomForestRegressor": {
+          "mae": 0.062471520469331715,
+          "rmse": 0.12701868939076696
+        },
+        "LGBMRegressor": {
+          "mae": 0.06560196852636403,
+          "rmse": 0.12874433912567126
+        },
+        "XGBRegressor": {
+          "mae": 0.07122061507902995,
+          "rmse": 0.13985941196090423
+        },
+        "MLPRegressor": {
+          "mae": 0.1384589856646603,
+          "rmse": 0.2332265880665376
+        }
+      },
+      "test": {
+        "mae": 0.0736961302106556,
+        "rmse": 0.14404771378702838
+      },
+      "radius": 0.12445896287808011
+    },
+    "filter_dp_bar15": {
+      "selected": "LGBMRegressor",
+      "validation": {
+        "Ridge": {
+          "mae": 0.027211163444005093,
+          "rmse": 0.051189543149887766
+        },
+        "RandomForestRegressor": {
+          "mae": 0.023761214040950607,
+          "rmse": 0.053507848983011745
+        },
+        "LGBMRegressor": {
+          "mae": 0.022952991015177834,
+          "rmse": 0.048865182960309644
+        },
+        "XGBRegressor": {
+          "mae": 0.025378079385218036,
+          "rmse": 0.057300469122176144
+        },
+        "MLPRegressor": {
+          "mae": 0.0617411831820617,
+          "rmse": 0.10066450519130725
+        }
+      },
+      "test": {
+        "mae": 0.018958147919284112,
+        "rmse": 0.04286447022908395
+      },
+      "radius": 0.0580570969522789
+    },
+    "filter_dp_bar60": {
+      "selected": "LGBMRegressor",
+      "validation": {
+        "Ridge": {
+          "mae": 0.06892017020947486,
+          "rmse": 0.13124786584141718
+        },
+        "RandomForestRegressor": {
+          "mae": 0.030580582100943863,
+          "rmse": 0.05776529231481166
+        },
+        "LGBMRegressor": {
+          "mae": 0.029616836468430486,
+          "rmse": 0.05570398427934571
+        },
+        "XGBRegressor": {
+          "mae": 0.031138423082947966,
+          "rmse": 0.05955834265355361
+        },
+        "MLPRegressor": {
+          "mae": 0.07741469351784246,
+          "rmse": 0.12164809663321012
+        }
+      },
+      "test": {
+        "mae": 0.033596970774284175,
+        "rmse": 0.09637422101348911
+      },
+      "radius": 0.07608363712529598
+    },
+    "pump_dp_bar15": {
+      "selected": "RandomForestRegressor",
+      "validation": {
+        "Ridge": {
+          "mae": 0.10154231769381007,
+          "rmse": 0.282087974061147
+        },
+        "RandomForestRegressor": {
+          "mae": 0.08650175678748567,
+          "rmse": 0.2614140533317238
+        },
+        "LGBMRegressor": {
+          "mae": 0.08843196652434697,
+          "rmse": 0.26022457452726927
+        },
+        "XGBRegressor": {
+          "mae": 0.09430272916717493,
+          "rmse": 0.2899058132402848
+        },
+        "MLPRegressor": {
+          "mae": 0.3954761826368669,
+          "rmse": 0.5859660853716591
+        }
+      },
+      "test": {
+        "mae": 0.08850515352867999,
+        "rmse": 0.23625549742012392
+      },
+      "radius": 0.21189932705026582
+    },
+    "pump_dp_bar60": {
+      "selected": "RandomForestRegressor",
+      "validation": {
+        "Ridge": {
+          "mae": 0.12702304329964037,
+          "rmse": 0.18952921436409897
+        },
+        "RandomForestRegressor": {
+          "mae": 0.08528876678098522,
+          "rmse": 0.14770608446941422
+        },
+        "LGBMRegressor": {
+          "mae": 0.09035894659755238,
+          "rmse": 0.1486809762509683
+        },
+        "XGBRegressor": {
+          "mae": 0.09680916438409679,
+          "rmse": 0.19781888813905793
+        },
+        "MLPRegressor": {
+          "mae": 0.45461122709796564,
+          "rmse": 0.7402596512493738
+        }
+      },
+      "test": {
+        "mae": 0.10069857859641013,
+        "rmse": 0.2776229934507841
+      },
+      "radius": 0.23535598746392417
+    }
+  }
+}
