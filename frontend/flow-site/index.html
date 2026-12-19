@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#17191c">
+<script>/* Same saved theme as the dashboard, applied before the page paints. */
+try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
+<title>HICORE cloud data flow</title>
+<meta name="claude:search" content="A live diagram of how excavator sensor readings travel through a cloud pipeline, from a simulator through a message broker, a filter rule, an ingest function and a database to an API and a web page. Dots move along the path as each message arrives, each stage shows its own per-minute count, the health models grade every machine each minute, and you can pick one machine to follow its reading through every stage, including its health score and any fault pattern. Also called a data-flow or pipeline monitor.">
+<link rel="icon" href="brand/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="flow.css">
+</head>
+<body>
+<header class="hd">
+ <div class="in">
+  <a class="logo" href="https://hicorev1.vercel.app/" title="Open the HICORE dashboard"><img src="brand/mark.svg" alt="" width="30" height="30">HICORE</a>
+  <span class="crumb">Cloud data flow</span>
+  <a class="dash" href="bridge.html" title="Lab PC: connect the rig's ESP32 board to the cloud">Connect board</a>
+  <a class="dash" href="https://hicorev1.vercel.app/">Open the dashboard</a>
+  <span class="pill" id="mode">Connecting</span>
+ </div>
+</header>
+
+<main>
+ <section class="top in">
+  <h1 id="headline">Watching the HICORE cloud</h1>
+  <p class="lede" id="lede">Each dot is one real message from one excavator. It moves through every stage it passed on its way into the cloud, and the counts in each box come from that stage itself.</p>
+  <p class="mut sm upd" id="upd"></p>
+  <p class="warn" id="err" hidden></p>
+ </section>
+
+ <section class="in ctl" id="ctl" aria-labelledby="ctlh">
+  <div class="ctlhead">
+   <h2 id="ctlh">Cloud connection</h2>
+   <span class="cstate" id="cstate">Checking</span>
+  </div>
+  <p class="sm" id="cnow">Reading the switch…</p>
+  <p class="mut sm">While connected, the health models grade the fleet every minute, readings are stored, and the dashboard shows live machine status. While disconnected nothing runs, and the dashboard shows its sample data. Every connection ends on its own after the hours you choose, so the cloud is never left running unattended. Connecting, disconnecting and changing the source need the operator password. Everyone who opens this site sees the same connection, the same source and the same flow.</p>
+  <form id="cform" autocomplete="off" novalidate>
+   <fieldset class="src">
+    <legend>Where the readings come from</legend>
+    <label><input type="radio" name="src" value="cloud"><span><b>Cloud simulator</b><em>Runs inside AWS and sends through IoT Core, the way a HICORE unit with a certificate will. Keeps running on its own until the connection ends.</em></span></label>
+    <label><input type="radio" name="src" value="outside" checked><span><b>Outside sender</b><em>Runs on this website, outside AWS, and sends through the web entrance, the way the Colab notebook, a laptop script or the rig would. The cloud’s clock asks it to send once a minute, so it keeps going whether or not anyone has this page open, until the connection ends.</em></span></label>
+   </fieldset>
+   <div class="crow">
+    <label class="fld">Connect for
+     <select id="hours"><option value="1">1 hour</option><option value="2" selected>2 hours</option><option value="4">4 hours</option><option value="8">8 hours</option></select>
+    </label>
+    <label class="fld">Operator password
+     <input type="password" id="pw" autocomplete="current-password" spellcheck="false">
+    </label>
+   </div>
+   <div class="bar">
+    <button class="btn pri" id="bconnect" type="submit">Connect</button>
+    <button class="btn" id="bsource" type="button">Use this source</button>
+    <button class="btn" id="bdisc" type="button">Disconnect</button>
+   </div>
+   <p class="sm cmsg" id="cmsg" role="status" aria-live="polite"></p>
+  </form>
+  <p class="sm sender" id="sender" aria-live="polite"></p>
+ </section>
+
+ <figure class="pipe">
+  <svg id="svg" role="img" aria-label="Readings travel from the chosen sender into the readings table: from the cloud simulator through IoT Core, the IoT rule and the ingest function, or from the outside sender through the web entrance and the push function. The health models read the new rows every minute and write each machine’s status. The API serves both through the website server to the browser."></svg>
+  <figcaption class="in mut sm" id="cap">Blue dots are readings going in, amber ones carry a flagged value, purple ones are the health models grading the fleet each minute, and green ones are reads by anyone: every signed-in dashboard and every open copy of this page, as counted by the cloud. Times are India time (IST).</figcaption>
+ </figure>
+
+ <section class="in">
+  <h2>What each stage does</h2>
+  <ol class="stages" id="stages"></ol>
+ </section>
+
+ <section class="in">
+  <h2>What the health models say right now</h2>
+  <p class="mut sm" id="modsub">Waiting for the first answer from the cloud.</p>
+  <div id="models"></div>
+  <details class="how"><summary>How the two model layers work</summary>
+   <p><b>Layer 1, each machine’s own normal.</b> Physics fixes the shape of each relation, for example case drain flow grows with pump pressure and as the oil gets thinner. The machine’s first 50 running hours fix the numbers. After that, every reading is compared with what this machine should read at that moment, averaged over each hour so noise falls away and drift stays. How far each part has drifted becomes its health from 0 to 100.</p>
+   <p><b>Layer 2, learning across the fleet.</b> Because drift is measured against each machine’s own normal, a fault looks the same on any machine. Each day the last 7 days are summed up as the level and trend of every drift. A classifier trained on a labelled training fleet gives the chance of each fault type, and a library of 37 early fault signatures names the closest past cases. That is where “learned from n excavators” comes from.</p>
+   <p><b>Not automatic yet.</b> Training runs by hand when the training data changes, not on a schedule. The 22 demo machines are simulated until the HICORE unit is connected.</p>
+  </details>
+ </section>
+
+ <section class="in">
+  <h2 id="mh">Every minute, stage by stage</h2>
+  <p class="mut sm" id="msub">Counts that AWS keeps for each stage, one bar per minute for the last quarter hour. They arrive a minute or two late, so the newest minute is left out.</p>
+  <div class="minutes" id="minutes"></div>
+ </section>
+
+ <section class="in">
+  <h2>Follow one reading</h2>
+  <p class="mut sm">Pick a machine to see its latest message as it looked at each stage.</p>
+  <div class="fleet" id="fleet"></div>
+  <div class="follow" id="follow"></div>
+ </section>
+</main>
+
+<footer class="ft in mut sm">
+ <p id="foot">Everything on this page comes from the cloud, so every viewer sees the same flow. While it is on screen it asks its own website for data every 5 seconds, and it stops asking while the tab is hidden; that never changes what the cloud does. The website adds the secret API key on the server, so the key never reaches your browser, and checks the operator password on the server too. The cloud runs in AWS Sydney (ap-southeast-2). The 22 demo machines are simulated, by the cloud simulator or the outside sender, until the HICORE rig is connected.</p>
+</footer>
+<!--REPLAY-->
+<script src="js/flow.js"></script>
+</body>
+</html>

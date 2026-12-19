@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#060a12">
+<title>Connect board · HICORE</title>
+<meta name="description" content="Connects the HICORE rig's ESP32 board to the HICORE cloud from the lab PC: reads its USB serial port in the browser, forwards each 10-second frame, sets the board's clock and sends the cloud's grade back to its status light. Also saves the rig's Arduino sketches to a folder.">
+<link rel="icon" href="brand/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/rajdhani-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="bridge.css">
+</head>
+<body>
+<header class="bar">
+ <a class="logo" href="./" title="Cloud data flow"><img src="brand/mark.svg" alt="" width="26" height="26">HICORE</a>
+ <span class="here">Connect board</span>
+ <span class="cloud" id="cloud" data-s="wait"><i></i><span id="cloud-t">Cloud</span></span>
+</header>
+
+<main class="deck">
+ <p class="nos" id="nos" hidden>This page needs Chrome or Edge on a PC: it talks to the board through the browser's serial port access.</p>
+
+ <section class="port" aria-label="Board">
+  <button class="go" id="conn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5M15 3v5M7 8h10v4a5 5 0 0 1-10 0zM12 17v4"/></svg><span id="conn-t">Connect board</span></button>
+  <dl class="id" id="id">
+   <div><dt>Machine</dt><dd id="i-m">—</dd></div>
+   <div><dt>Unit</dt><dd id="i-u">—</dd></div>
+   <div><dt>Build</dt><dd id="i-b">—</dd></div>
+   <div><dt>Clock</dt><dd id="i-c">—</dd></div>
+  </dl>
+  <button class="ghost" id="rst" type="button" disabled title="Restart the board (the same as pressing EN)">Restart</button>
+ </section>
+
+ <section class="live" aria-labelledby="live-h">
+  <h2 id="live-h">Live <span class="when" id="when"></span></h2>
+  <div class="tiles" id="tiles"></div>
+ </section>
+
+ <section class="sync" aria-labelledby="sync-h">
+  <h2 id="sync-h">Cloud</h2>
+  <div class="grade" id="grade" data-v="none"><b id="grade-v">Not sending</b><span id="grade-s"></span></div>
+  <div class="meter" id="learn" hidden><i id="learn-i"></i></div>
+  <dl class="counts">
+   <div><dt>Sent</dt><dd id="n-sent">0</dd></div>
+   <div><dt>Stored</dt><dd id="n-stored">0</dd></div>
+   <div><dt>Repeats</dt><dd id="n-dup">0</dd></div>
+   <div><dt>Waiting</dt><dd id="n-q">0</dd></div>
+  </dl>
+  <form class="key" id="key" autocomplete="off">
+   <label for="pw">Operator password</label>
+   <div><input id="pw" type="password" autocomplete="off" placeholder="Needed to send"><button type="submit">Use</button></div>
+   <p class="msg" id="key-m" role="status"></p>
+  </form>
+  <button class="ghost wide" id="cc" type="button" hidden>Connect the cloud for 1 hour</button>
+ </section>
+
+ <section class="pump" id="pump" aria-labelledby="pump-h" hidden>
+  <h2 id="pump-h">Pump</h2>
+  <div class="prow">
+   <button type="button" data-cmd="prime">Prime</button>
+   <label class="duty" for="duty"><span id="duty-v">70 %</span><input id="duty" type="range" min="45" max="100" step="5" value="70"></label>
+   <button type="button" id="duty-go">Run</button>
+   <button type="button" class="stop" data-cmd="stop">Stop</button>
+  </div>
+  <div class="prow sm">
+   <label class="sw"><input type="checkbox" id="guard" checked> Dry-run guard</label>
+   <button type="button" class="ghost" data-cmd="cal clean" title="With clean water flowing: store today's light level as clean water">Store clean-water light</button>
+   <button type="button" class="ghost" data-cmd="status">Status</button>
+  </div>
+ </section>
+
+ <section class="log" aria-labelledby="log-h">
+  <h2 id="log-h">Board says</h2>
+  <pre id="log" tabindex="0" aria-live="off"></pre>
+  <form class="cmd" id="cmd" autocomplete="off"><input id="cmd-i" placeholder="Type a command, e.g. help" aria-label="Command to the board"><button type="submit">Send</button></form>
+ </section>
+
+ <section class="fw" aria-labelledby="fw-h">
+  <h2 id="fw-h">Sketches</h2>
+  <ul id="fw-l"></ul>
+  <button class="ghost" id="fw-go" type="button">Save to a folder</button>
+  <p class="msg" id="fw-m" role="status"></p>
+ </section>
+</main>
+<script src="js/bridge.js"></script>
+</body>
+</html>
