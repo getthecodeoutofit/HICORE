@@ -1,88 +1,147 @@
-column,unit,sensor,kind,range,resolution,source
-asset_id,category or scalar,none,metadata or derived,scenario dependent,as generated,simulator.physics
-device_id,category or scalar,none,metadata or derived,scenario dependent,as generated,simulator.physics
-machine_id,category or scalar,none,metadata or derived,scenario dependent,as generated,simulator.physics
-seq,category or scalar,none,metadata or derived,0..255,as generated,simulator.physics
-ts_epoch_ms,ms,none,metadata or derived,scenario dependent,1,simulator.physics
-timestamp,UTC,none,metadata or derived,scenario dependent,as generated,simulator.physics
-fw_version,category or scalar,none,metadata or derived,scenario dependent,as generated,simulator.physics
-scaling_profile,category or scalar,none,metadata or derived,scenario dependent,as generated,simulator.physics
-source,category or scalar,none,metadata or derived,scenario dependent,as generated,simulator.physics
-pump_on,category or scalar,none,metadata or derived,scenario dependent,as generated,simulator.physics
-load_level,ratio,none,metadata or derived,0.6..1,as generated,simulator.physics
-sensor_ok,category or scalar,none,metadata or derived,0..127,as generated,simulator.physics
-quality,category or scalar,none,metadata or derived,scenario dependent,as generated,simulator.physics
-temp_ticks,ticks,oil_temp_c,raw,-880..2000,1,synthetic sensor
-flow_pulses_per_s,pulse/s,flow_lpm,raw,0..225,1,synthetic sensor
-turbidity_raw,count,turbidity_pct,raw,0..1023,1,synthetic sensor
-echo_us,us,oil_level_cm,raw,0..30000,1,synthetic sensor
-vibration_raw_rms,count,vibration_rms_mms,raw,0..512,1,synthetic sensor
-filter_dp_raw,count,filter_dp_bar,raw,0..1023,1,synthetic sensor
-pump_dp_raw,count,pump_dp_bar,raw,0..1023,1,synthetic sensor
-oil_temp_c,C,oil_temp_c,engineering,-55..125 bench,0.0625,config.core
-flow_lpm,L/min,flow_lpm,engineering,0..30 bench,0.133333333333,config.core
-turbidity_pct,%,turbidity_pct,engineering,0..100 bench,0.1369863,config.core
-oil_level_cm,cm,oil_level_cm,engineering,0..30 bench,0.3,config.core
-vibration_rms_mms,mm/s,vibration_rms_mms,engineering,0..25.6 bench,0.05,config.core
-filter_dp_bar,bar,filter_dp_bar,engineering,0..4 bench,0.00391007,config.core
-pump_dp_bar,bar,pump_dp_bar,engineering,0..10 bench,0.00977517,config.core
-dp_ratio,ratio,none,metadata or derived,scenario dependent,as generated,simulator.physics
-status,category or scalar,none,label,healthy/warning/critical,as generated,simulator.physics
-fault_flag,category or scalar,none,metadata or derived,scenario dependent,as generated,simulator.physics
-clog_factor,category or scalar,none,metadata or derived,scenario dependent,as generated,simulator.physics
-viscosity_true,cSt,none,metadata or derived,scenario dependent,as generated,simulator.physics
-scenario,category or scalar,none,metadata or derived,scenario dependent,as generated,simulator.physics
-elapsed_h,h,none,metadata or derived,scenario dependent,as generated,simulator.physics
-h_filter,ratio,none,label,0..1,as generated,simulator.physics
-filter_status,category or scalar,none,label,healthy/warning/critical,as generated,simulator.physics
-filter_rul_h,h,none,label,-1 censored or >=0,as generated,simulator.physics
-filter_failure_within_horizon,category or scalar,none,label,0..1,as generated,simulator.physics
-filter_price,INR,none,metadata or derived,scenario dependent,1,simulator.physics
-filter_replacement,INR,none,metadata or derived,scenario dependent,1,simulator.physics
-filter_failure_cost,INR,none,metadata or derived,scenario dependent,1,simulator.physics
-h_pump,ratio,none,label,0..1,as generated,simulator.physics
-pump_status,category or scalar,none,label,healthy/warning/critical,as generated,simulator.physics
-pump_rul_h,h,none,label,-1 censored or >=0,as generated,simulator.physics
-pump_failure_within_horizon,category or scalar,none,label,0..1,as generated,simulator.physics
-pump_price,INR,none,metadata or derived,scenario dependent,1,simulator.physics
-pump_replacement,INR,none,metadata or derived,scenario dependent,1,simulator.physics
-pump_failure_cost,INR,none,metadata or derived,scenario dependent,1,simulator.physics
-h_oil,ratio,none,label,0..1,as generated,simulator.physics
-oil_status,category or scalar,none,label,healthy/warning/critical,as generated,simulator.physics
-oil_rul_h,h,none,label,-1 censored or >=0,as generated,simulator.physics
-oil_failure_within_horizon,category or scalar,none,label,0..1,as generated,simulator.physics
-oil_price,INR,none,metadata or derived,scenario dependent,1,simulator.physics
-oil_replacement,INR,none,metadata or derived,scenario dependent,1,simulator.physics
-oil_failure_cost,INR,none,metadata or derived,scenario dependent,1,simulator.physics
-downtime_per_hour,INR/h,none,metadata or derived,scenario dependent,1,simulator.physics
-oil_temp_c_mean,C,oil_temp_c,derived,window dependent,1e-06,config.core
-oil_temp_c_std,C,oil_temp_c,derived,window dependent,1e-06,config.core
-oil_temp_c_rate,C/s,oil_temp_c,derived,window dependent,1e-06,config.core
-oil_temp_c_ewma,C,oil_temp_c,derived,window dependent,1e-06,config.core
-flow_lpm_mean,L/min,flow_lpm,derived,window dependent,1e-06,config.core
-flow_lpm_std,L/min,flow_lpm,derived,window dependent,1e-06,config.core
-flow_lpm_rate,L/min/s,flow_lpm,derived,window dependent,1e-06,config.core
-flow_lpm_ewma,L/min,flow_lpm,derived,window dependent,1e-06,config.core
-turbidity_pct_mean,%,turbidity_pct,derived,window dependent,1e-06,config.core
-turbidity_pct_std,%,turbidity_pct,derived,window dependent,1e-06,config.core
-turbidity_pct_rate,%/s,turbidity_pct,derived,window dependent,1e-06,config.core
-turbidity_pct_ewma,%,turbidity_pct,derived,window dependent,1e-06,config.core
-oil_level_cm_mean,cm,oil_level_cm,derived,window dependent,1e-06,config.core
-oil_level_cm_std,cm,oil_level_cm,derived,window dependent,1e-06,config.core
-oil_level_cm_rate,cm/s,oil_level_cm,derived,window dependent,1e-06,config.core
-oil_level_cm_ewma,cm,oil_level_cm,derived,window dependent,1e-06,config.core
-vibration_rms_mms_mean,mm/s,vibration_rms_mms,derived,window dependent,1e-06,config.core
-vibration_rms_mms_std,mm/s,vibration_rms_mms,derived,window dependent,1e-06,config.core
-vibration_rms_mms_rate,mm/s/s,vibration_rms_mms,derived,window dependent,1e-06,config.core
-vibration_rms_mms_ewma,mm/s,vibration_rms_mms,derived,window dependent,1e-06,config.core
-filter_dp_bar_mean,bar,filter_dp_bar,derived,window dependent,1e-06,config.core
-filter_dp_bar_std,bar,filter_dp_bar,derived,window dependent,1e-06,config.core
-filter_dp_bar_rate,bar/s,filter_dp_bar,derived,window dependent,1e-06,config.core
-filter_dp_bar_ewma,bar,filter_dp_bar,derived,window dependent,1e-06,config.core
-pump_dp_bar_mean,bar,pump_dp_bar,derived,window dependent,1e-06,config.core
-pump_dp_bar_std,bar,pump_dp_bar,derived,window dependent,1e-06,config.core
-pump_dp_bar_rate,bar/s,pump_dp_bar,derived,window dependent,1e-06,config.core
-pump_dp_bar_ewma,bar,pump_dp_bar,derived,window dependent,1e-06,config.core
-viscosity,cSt,none,metadata or derived,scenario dependent,as generated,simulator.physics
-run_id,category or scalar,none,metadata or derived,scenario dependent,as generated,simulator.physics
-seed,category or scalar,none,metadata or derived,scenario dependent,as generated,simulator.physics
+column,unit,sensor,domain,range,resolution,source
+temp_ticks,1/16 °C,DS18B20,raw,"(-880, 2000)",1,UNO
+flow_pulses_per_s,pulse/s,YF-S201,raw,"(0, 225)",1,UNO
+turbidity_raw,ADC,LDR proxy,raw,"(0, 1023)",1,UNO
+echo_us,µs,HC-SR04,raw,"(0, 30000)",1,UNO
+vibration_raw_rms,count,analog RMS,raw,"(0, 512)",1,UNO
+filter_dp_raw,ADC,pot 1,raw,"(0, 1023)",1,UNO
+pump_dp_raw,ADC,pot 2,raw,"(0, 1023)",1,UNO
+sensor_ok,category,simulation,metadata or label,enumerated,discrete,generator
+pump_on,category,simulation,metadata or label,enumerated,discrete,generator
+oil_temp_c,°C,DS18B20,excavator equivalent,"[25, 110]",mapped raw LSB,profile
+flow_lpm,L/min,YF-S201,excavator equivalent,"[0, 450]",mapped raw LSB,profile
+oil_cleanliness_iso4um,ISO 4 µm proxy,LDR proxy,excavator equivalent,"[14, 24]",mapped raw LSB,profile
+oil_level_pct,%,HC-SR04,excavator equivalent,"[0, 100]",mapped raw LSB,profile
+vibration_rms_mms,mm/s,analog RMS,excavator equivalent,"[0, 15]",mapped raw LSB,profile
+filter_dp_bar,bar,pot 1,excavator equivalent,"[0, 6]",mapped raw LSB,profile
+pump_dp_bar,bar,pot 2,excavator equivalent,"[0, 400]",mapped raw LSB,profile
+bench_temp_c,°C,derived,bench,physical,mapped,profile
+turbidity_pct,%,derived,bench,physical,mapped,profile
+oil_level_cm,cm,derived,equivalent,physical,mapped,profile
+viscosity_cst,cSt,derived,equivalent,>=0 except rate,mapped,profile
+filter_dp_norm,bar,derived,equivalent,>=0 except rate,mapped,profile
+pump_vol_eff_index,index,derived,equivalent,>=0 except rate,mapped,profile
+dp_ratio,ratio,derived,equivalent,>=0 except rate,mapped,profile
+h_oil,fraction,simulation,label,0–1,continuous,trajectory
+oil_status,category,simulation,metadata or label,enumerated,discrete,generator
+oil_rul_h,h,simulation,label,-1 censored or >=0,continuous,trajectory
+oil_life_h,h,simulation,label,-1 censored or >=0,continuous,trajectory
+oil_within_8,fraction,simulation,label,0–1,binary,trajectory
+oil_within_50,fraction,simulation,label,0–1,binary,trajectory
+oil_within_250,fraction,simulation,label,0–1,binary,trajectory
+oil_within_1000,fraction,simulation,label,0–1,binary,trajectory
+oil_price_inr,INR,estimate,cost,>=0,1,price table
+oil_replacement_inr,INR,estimate,cost,>=0,1,price table
+oil_failure_inr,INR,estimate,cost,>=0,1,price table
+h_filter,fraction,simulation,label,0–1,continuous,trajectory
+filter_status,category,simulation,metadata or label,enumerated,discrete,generator
+filter_rul_h,h,simulation,label,-1 censored or >=0,continuous,trajectory
+filter_life_h,h,simulation,label,-1 censored or >=0,continuous,trajectory
+filter_within_8,fraction,simulation,label,0–1,binary,trajectory
+filter_within_50,fraction,simulation,label,0–1,binary,trajectory
+filter_within_250,fraction,simulation,label,0–1,binary,trajectory
+filter_within_1000,fraction,simulation,label,0–1,binary,trajectory
+filter_price_inr,INR,estimate,cost,>=0,1,price table
+filter_replacement_inr,INR,estimate,cost,>=0,1,price table
+filter_failure_inr,INR,estimate,cost,>=0,1,price table
+h_pump,fraction,simulation,label,0–1,continuous,trajectory
+pump_status,category,simulation,metadata or label,enumerated,discrete,generator
+pump_rul_h,h,simulation,label,-1 censored or >=0,continuous,trajectory
+pump_life_h,h,simulation,label,-1 censored or >=0,continuous,trajectory
+pump_within_8,fraction,simulation,label,0–1,binary,trajectory
+pump_within_50,fraction,simulation,label,0–1,binary,trajectory
+pump_within_250,fraction,simulation,label,0–1,binary,trajectory
+pump_within_1000,fraction,simulation,label,0–1,binary,trajectory
+pump_price_inr,INR,estimate,cost,>=0,1,price table
+pump_replacement_inr,INR,estimate,cost,>=0,1,price table
+pump_failure_inr,INR,estimate,cost,>=0,1,price table
+work_mode,category,simulation,metadata or label,enumerated,discrete,generator
+ambient_c,°C,derived,equivalent,physical,mapped,profile
+maintenance,category,simulation,metadata or label,enumerated,discrete,generator
+downtime_inr_h,INR/h,simulation,label,-1 censored or >=0,continuous,trajectory
+oil_temp_c_mean,°C,DS18B20,excavator equivalent,derived,mapped raw LSB,profile
+oil_temp_c_std,°C,DS18B20,excavator equivalent,derived,mapped raw LSB,profile
+oil_temp_c_min,°C,DS18B20,excavator equivalent,derived,mapped raw LSB,profile
+oil_temp_c_max,°C,DS18B20,excavator equivalent,derived,mapped raw LSB,profile
+oil_temp_c_p95,°C,DS18B20,excavator equivalent,derived,mapped raw LSB,profile
+oil_temp_c_rate,°C/s,DS18B20,excavator equivalent,derived,mapped raw LSB,profile
+oil_temp_c_ewma,°C,DS18B20,excavator equivalent,derived,mapped raw LSB,profile
+flow_lpm_mean,L/min,YF-S201,excavator equivalent,derived,mapped raw LSB,profile
+flow_lpm_std,L/min,YF-S201,excavator equivalent,derived,mapped raw LSB,profile
+flow_lpm_min,L/min,YF-S201,excavator equivalent,derived,mapped raw LSB,profile
+flow_lpm_max,L/min,YF-S201,excavator equivalent,derived,mapped raw LSB,profile
+flow_lpm_p95,L/min,YF-S201,excavator equivalent,derived,mapped raw LSB,profile
+flow_lpm_rate,L/min/s,YF-S201,excavator equivalent,derived,mapped raw LSB,profile
+flow_lpm_ewma,L/min,YF-S201,excavator equivalent,derived,mapped raw LSB,profile
+oil_cleanliness_iso4um_mean,ISO 4 µm proxy,LDR proxy,excavator equivalent,derived,mapped raw LSB,profile
+oil_cleanliness_iso4um_std,ISO 4 µm proxy,LDR proxy,excavator equivalent,derived,mapped raw LSB,profile
+oil_cleanliness_iso4um_min,ISO 4 µm proxy,LDR proxy,excavator equivalent,derived,mapped raw LSB,profile
+oil_cleanliness_iso4um_max,ISO 4 µm proxy,LDR proxy,excavator equivalent,derived,mapped raw LSB,profile
+oil_cleanliness_iso4um_p95,ISO 4 µm proxy,LDR proxy,excavator equivalent,derived,mapped raw LSB,profile
+oil_cleanliness_iso4um_rate,ISO 4 µm proxy/s,LDR proxy,excavator equivalent,derived,mapped raw LSB,profile
+oil_cleanliness_iso4um_ewma,ISO 4 µm proxy,LDR proxy,excavator equivalent,derived,mapped raw LSB,profile
+oil_level_pct_mean,%,HC-SR04,excavator equivalent,derived,mapped raw LSB,profile
+oil_level_pct_std,%,HC-SR04,excavator equivalent,derived,mapped raw LSB,profile
+oil_level_pct_min,%,HC-SR04,excavator equivalent,derived,mapped raw LSB,profile
+oil_level_pct_max,%,HC-SR04,excavator equivalent,derived,mapped raw LSB,profile
+oil_level_pct_p95,%,HC-SR04,excavator equivalent,derived,mapped raw LSB,profile
+oil_level_pct_rate,%/s,HC-SR04,excavator equivalent,derived,mapped raw LSB,profile
+oil_level_pct_ewma,%,HC-SR04,excavator equivalent,derived,mapped raw LSB,profile
+vibration_rms_mms_mean,mm/s,analog RMS,excavator equivalent,derived,mapped raw LSB,profile
+vibration_rms_mms_std,mm/s,analog RMS,excavator equivalent,derived,mapped raw LSB,profile
+vibration_rms_mms_min,mm/s,analog RMS,excavator equivalent,derived,mapped raw LSB,profile
+vibration_rms_mms_max,mm/s,analog RMS,excavator equivalent,derived,mapped raw LSB,profile
+vibration_rms_mms_p95,mm/s,analog RMS,excavator equivalent,derived,mapped raw LSB,profile
+vibration_rms_mms_rate,mm/s/s,analog RMS,excavator equivalent,derived,mapped raw LSB,profile
+vibration_rms_mms_ewma,mm/s,analog RMS,excavator equivalent,derived,mapped raw LSB,profile
+filter_dp_bar_mean,bar,pot 1,excavator equivalent,derived,mapped raw LSB,profile
+filter_dp_bar_std,bar,pot 1,excavator equivalent,derived,mapped raw LSB,profile
+filter_dp_bar_min,bar,pot 1,excavator equivalent,derived,mapped raw LSB,profile
+filter_dp_bar_max,bar,pot 1,excavator equivalent,derived,mapped raw LSB,profile
+filter_dp_bar_p95,bar,pot 1,excavator equivalent,derived,mapped raw LSB,profile
+filter_dp_bar_rate,bar/s,pot 1,excavator equivalent,derived,mapped raw LSB,profile
+filter_dp_bar_ewma,bar,pot 1,excavator equivalent,derived,mapped raw LSB,profile
+pump_dp_bar_mean,bar,pot 2,excavator equivalent,derived,mapped raw LSB,profile
+pump_dp_bar_std,bar,pot 2,excavator equivalent,derived,mapped raw LSB,profile
+pump_dp_bar_min,bar,pot 2,excavator equivalent,derived,mapped raw LSB,profile
+pump_dp_bar_max,bar,pot 2,excavator equivalent,derived,mapped raw LSB,profile
+pump_dp_bar_p95,bar,pot 2,excavator equivalent,derived,mapped raw LSB,profile
+pump_dp_bar_rate,bar/s,pot 2,excavator equivalent,derived,mapped raw LSB,profile
+pump_dp_bar_ewma,bar,pot 2,excavator equivalent,derived,mapped raw LSB,profile
+filter_dp_norm_mean,bar,derived,equivalent,>=0 except rate,mapped,profile
+filter_dp_norm_std,bar,derived,equivalent,>=0 except rate,mapped,profile
+filter_dp_norm_min,bar,derived,equivalent,>=0 except rate,mapped,profile
+filter_dp_norm_max,bar,derived,equivalent,>=0 except rate,mapped,profile
+filter_dp_norm_p95,bar,derived,equivalent,>=0 except rate,mapped,profile
+filter_dp_norm_rate,bar/s,derived,equivalent,>=0 except rate,mapped,profile
+filter_dp_norm_ewma,bar,derived,equivalent,>=0 except rate,mapped,profile
+pump_vol_eff_index_mean,index,derived,equivalent,>=0 except rate,mapped,profile
+pump_vol_eff_index_std,index,derived,equivalent,>=0 except rate,mapped,profile
+pump_vol_eff_index_min,index,derived,equivalent,>=0 except rate,mapped,profile
+pump_vol_eff_index_max,index,derived,equivalent,>=0 except rate,mapped,profile
+pump_vol_eff_index_p95,index,derived,equivalent,>=0 except rate,mapped,profile
+pump_vol_eff_index_rate,index/s,derived,equivalent,>=0 except rate,mapped,profile
+pump_vol_eff_index_ewma,index,derived,equivalent,>=0 except rate,mapped,profile
+viscosity_cst_mean,cSt,derived,equivalent,>=0 except rate,mapped,profile
+viscosity_cst_std,cSt,derived,equivalent,>=0 except rate,mapped,profile
+viscosity_cst_min,cSt,derived,equivalent,>=0 except rate,mapped,profile
+viscosity_cst_max,cSt,derived,equivalent,>=0 except rate,mapped,profile
+viscosity_cst_p95,cSt,derived,equivalent,>=0 except rate,mapped,profile
+viscosity_cst_rate,cSt/s,derived,equivalent,>=0 except rate,mapped,profile
+viscosity_cst_ewma,cSt,derived,equivalent,>=0 except rate,mapped,profile
+dp_ratio_mean,ratio,derived,equivalent,>=0 except rate,mapped,profile
+dp_ratio_std,ratio,derived,equivalent,>=0 except rate,mapped,profile
+dp_ratio_min,ratio,derived,equivalent,>=0 except rate,mapped,profile
+dp_ratio_max,ratio,derived,equivalent,>=0 except rate,mapped,profile
+dp_ratio_p95,ratio,derived,equivalent,>=0 except rate,mapped,profile
+dp_ratio_rate,ratio/s,derived,equivalent,>=0 except rate,mapped,profile
+dp_ratio_ewma,ratio,derived,equivalent,>=0 except rate,mapped,profile
+pressure_ripple,bar,derived,equivalent,physical,mapped,profile
+operating_hours,h,simulation,label,-1 censored or >=0,continuous,trajectory
+asset_id,category,simulation,metadata or label,enumerated,discrete,generator
+run_id,category,simulation,metadata or label,enumerated,discrete,generator
+scenario,category,simulation,metadata or label,enumerated,discrete,generator
+profile_hash,category,simulation,metadata or label,enumerated,discrete,generator
+thresholds_hash,category,simulation,metadata or label,enumerated,discrete,generator
+units_profile,category,simulation,metadata or label,enumerated,discrete,generator
+timestamp,UTC,simulation,metadata or label,enumerated,discrete,generator

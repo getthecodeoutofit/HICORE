@@ -1,6 +1,7 @@
 from ml.generate_datasets import *
 def main():
  manifest=pd.read_csv(base/'manifest.csv')
+ if (base/'extended.csv').exists():manifest=pd.concat([manifest,pd.read_csv(base/'extended.csv')])
  assert manifest.groupby('run_id').split.nunique().max()==1
  assert manifest.query("split!='unseen_climate_load'").groupby('asset_id').split.nunique().max()==1
  count=0
