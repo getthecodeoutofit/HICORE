@@ -56,7 +56,7 @@
        due   the booked day; done = the day the job was done; conf = the mechanic has confirmed the booking
        note  what the customer said the problem is; rep = the job done record { found, did, parts, fault }
        fresh = recorded in this browser (not part of the sample history) */
-  const freshJobs = () => HC.J0.map(j => { const { dueIn, doneIn, ...rest } = j; return Object.assign(rest, { due: ymd(addD(dueIn)), done: doneIn != null ? ymd(addD(doneIn)) : null }); });
+  const freshJobs = () => HC.J0.map(j => { const { dueIn, doneIn, bookedAgo, ...rest } = j; return Object.assign(rest, { due: ymd(addD(dueIn)), booked: bookedAgo == null ? undefined : API.now() - bookedAgo * 6e4, done: doneIn != null ? ymd(addD(doneIn)) : null }); });
   function ymd(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
   const pd = s => { const [y, mo, da] = String(s).slice(0, 10).split('-').map(Number); return new Date(y, mo - 1, da); };
   /* A booked job keeps the mechanic's ID; take the name from the current list so a renamed mechanic shows the same everywhere. */
@@ -118,7 +118,17 @@
   rebuild();
 
   /* ---------- alerts: sample ones from the data file, live ones from each live machine's state ---------- */
-  function alerts() {
+  const isFault = m => m.st === 'act' || m.st === 'plan';
+  const liveSince = new Map();
+  // Keep the first observation of an ongoing incident across subsequent cloud assessments.
+  function trackAlert(m) {
+    const old = liveSince.get(m.id);
+    if (!isFault(m)) liveSince.delete(m.id);
+    else if (!old || old.st !== m.st || old.f !== m.f)
+      liveSince.set(m.id, { st: m.st, f: m.f, at: Date.parse(m.assessedAt) || API.now() });
+    return m;
+  }
+  function alerts(vis = visIds()) {
     const list = [];
     if (S.showSample) for (const a of HC.A0) {
       const m = sample.find(x => x.id === a.m);
@@ -134,10 +144,9 @@
       const id = `LV-${m.id}-${m.st}-${m.f || 'x'}`;
       const fx = m.f && HC.F[m.f];
       list.push(Object.assign({ id, m: m.id, st: m.st, f: m.f, s: 'new', live: true,
-        t: m.assessedAt ? new Date(m.assessedAt) : nowD(),
+        t: new Date(liveSince.get(m.id)?.at || API.now()),
         msg: (m.st === 'act' ? 'Inspect: ' : 'Plan a service: ') + (fx ? fx.short.toLowerCase() : 'see machine page') }, S.alertState[id] || {}));
     }
-    const vis = visIds();
     return list.filter(a => vis.has(a.m)).sort((a, b) => b.t - a.t);
   }
   const openAlerts = () => alerts().filter(a => a.s !== 'closed');
@@ -168,14 +177,193 @@
   let tt;
   const toast = t => { const e = $('toast'); e.textContent = t; e.hidden = false; clearTimeout(tt); tt = setTimeout(() => { e.hidden = true; }, 2600); };
 
+  /* Calendar offsets use the same local dates and operating hours as win(). */
+  const endDay = m => !m.svc ? null : m.svc.kind === 'now' ? 0 :
+    m.svc.kind === 'days' ? m.svc.hi : Math.ceil(m.svc.hi / hpd(m));
+  const confirmed = j => !!(j.rep && HC.F[j.rep.fault]);
+  const duration = mins => mins == null ? '' : mins < 1 ? '<1 min' : mins < 60 ? Math.floor(mins) + ' min' :
+    mins < 1440 ? Math.floor(mins / 60) + ' h' : Math.floor(mins / 1440) + ' d';
+  const percent = (n, total) => total ? Math.round(100 * n / total) + '%' : '—';
+
+  function totals(fleet) {
+    const ids = new Set(fleet.map(m => m.id));
+    const closed = S.jobs.filter(j => ids.has(j.m) && j.s === 'done');
+    const done = closed.filter(j => confirmed(j) && HC.COST[j.f] && j.done && dayIdx(pd(j.done)) >= -29 && dayIdx(pd(j.done)) <= 0);
+    const open = fleet.filter(m => isFault(m) && HC.COST[m.f]).map(m => ({ m: m.id, f: m.f }));
+    const value = list => list.reduce((sum, item) => {
+      const c = HC.COST[item.f];
+      return sum + c.b(S.rates) - c.e(S.rates);
+    }, 0);
+    return { done, open, saved: value(done), stake: value(open), closed: closed.length,
+      hits: closed.filter(confirmed).length, reporting: fleet.filter(m => m.st !== 'nd' && !m.linkOff).length };
+  }
+
+  /* One entry per reason. Renderers count distinct machines. No state changes or DOM work. */
+  function blockers(fleet = machines(), notices = alerts(), jobs = S.jobs, now = nowD()) {
+    const out = [], free = new Map();
+    const age = t => t == null ? null : Math.max(0, (now - t) / 6e4);
+    const available = (x, end) => {
+      if (!free.has(x.id)) free.set(x.id, freeDays(x));
+      return free.get(x.id).some(d => d <= end);
+    };
+    for (const m of fleet) {
+      const alertAge = st => age(notices.find(a => a.m === m.id && a.st === st && a.s !== 'closed')?.t);
+      const visits = jobs.filter(j => j.m === m.id && openJob(j));
+      const booked = visits.filter(j => j.s === 'sched');
+      const end = endDay(m), lead = site(m).lead;
+      const add = (severity, reason, minutes, instruction, j) => {
+        const mechanic = j && HC.MECH[j.mech];
+        out.push({ machineId: m.id, severity, reason, minutes, jobId: j?.id,
+          nextCall: { person: mechanic || lead, role: mechanic ? 'Assigned mechanic' : 'Site supervisor', instruction } });
+      };
+      if (m.st === 'act' && !visits.length) add(4, 'Unbooked', alertAge('act'), 'Arrange an urgent inspection.');
+      if (m.st === 'act' && visits.some(j => j.s === 'todo') && !booked.length)
+        add(4, 'Needs mechanic', alertAge('act'), 'Assign a mechanic to the open job.');
+      for (const j of booked) {
+        const due = dayIdx(pd(j.due));
+        if (pd(j.due) < day0(now)) add(5, 'Overdue', -due * 1440, 'Check whether the visit happened and agree on the next step.', j);
+        if (isFault(m) && end != null && due > end)
+          add(5, 'Booked after window', (due - end) * 1440, 'Move the visit forward to ' + fd(addD(end)) + ' or earlier.', j);
+        if (!j.conf) add(3, 'To confirm', age(j.booked), 'Confirm the visit for ' + fd(pd(j.due)) + '.', j);
+      }
+      // An existing in-window booking already holds the slot, even if confirmation is pending.
+      const held = booked.some(j => dayIdx(pd(j.due)) >= 0 && (end == null || dayIdx(pd(j.due)) <= end));
+      if (isFault(m) && !held) {
+        const team = mechsFor(m);
+        if (!team.length || (end != null && end <= HC.CAL_DAYS && !team.some(x => available(x, end))))
+          add(4, end == null ? 'No mechanic assigned to site' : 'No mechanic in time', alertAge(m.st),
+            end == null ? 'Arrange local cover.' : 'Find alternative cover by ' + fd(addD(end)) + '.');
+      }
+      if (m.st === 'nd' && !m.linkOff) add(2, m.last == null ? 'No readings' : 'Offline', m.last, 'Check unit power, signal and the last upload.');
+      if (m.sensor) add(2, 'Sensor check', alertAge('sc'), 'Check the ' + m.sensor + ' sensor. ' + (m.sensorWhy || m.sensorVal || ''));
+    }
+    return out.sort((a, b) => b.severity - a.severity);
+  }
+
+  function decisions(fleet) {
+    const issues = blockers(fleet), fcs = {};
+    for (const it of HC.PRICE_ITEMS) fcs[it.k] = HC.priceSeries(it.k, S.rates[it.k] || 1, 180, 84).fc;
+    const rows = fleet.map(m => {
+      const list = issues.filter(x => x.machineId === m.id), first = list[0];
+      const job = jobOf(m), end = endDay(m);
+      const points = isFault(m) && HC.COST[m.f] ? waitCurve(m, S.rates, fcs) : null;
+      const extra = points ? points[4].cost - points[0].cost : null;
+      const urgency = (m.st === 'act' ? 4 : m.st === 'plan' ? 2 : 1) / (1 + Math.max(0, end ?? 30));
+      const label = first?.reason || (job?.s === 'sched' ? 'Confirmed' : isFault(m) ? 'To book' : 'Not connected');
+      const nextCall = first?.nextCall || { person: HC.MECH[job?.mech] || site(m).lead,
+        role: HC.MECH[job?.mech] ? 'Assigned mechanic' : 'Site supervisor',
+        instruction: job?.s === 'sched' ? 'Check parts and site access for the visit.' : 'Discuss ' + (HC.F[m.f]?.job || 'the cloud connection') + '.' };
+      return { m, list, label, nextCall, end, extra, urgency, severity: first?.severity || 0 };
+    });
+    return { rows, blocked: rows.filter(r => r.severity).length, ...totals(fleet) };
+  }
+  const byDecision = (a, b) => b.severity - a.severity || RANK[a.m.st] - RANK[b.m.st] ||
+    (a.end ?? Infinity) - (b.end ?? Infinity) || b.extra - a.extra || a.m.id.localeCompare(b.m.id);
+  const score = row => row.urgency * Math.max(0, row.extra || 0);
+  function blockerText(issue) {
+    const d = duration(issue.minutes);
+    if (!d) return issue.reason;
+    if (issue.reason === 'Booked after window') return issue.reason + ' by ' + d;
+    if (issue.reason === 'Overdue') return d + ' overdue';
+    if (issue.reason === 'No mechanic in time') return issue.reason;
+    return issue.reason + (issue.reason === 'To confirm' ? ' · waiting ' : ' for ') + d;
+  }
+  function partsLine({ m, end }) {
+    const days = HC.F[m.f]?.partLeadDays;
+    if (!days || !isFault(m)) return '';
+    const j = jobOf(m), due = j?.s === 'sched' ? dayIdx(pd(j.due)) : null;
+    const target = Math.min(end ?? Infinity, due ?? Infinity);
+    const when = !Number.isFinite(target) ? 'Check stock' : target <= days ? 'Order now' : 'Order by ' + fd(addD(target - days));
+    return `<p class="parts">Parts · ${when} · ${days} d lead</p>`;
+  }
+
+  function productHealth(id) {
+    const panel = $(id);
+    panel.hidden = U()?.role !== 'admin';
+    if (panel.hidden) { panel.replaceChildren(); return; }
+    // Product health covers the entire admin portfolio, independent of local Today filters.
+    const fleet = allMachines().filter(m => HC.auth.sees(U(), m)), t = totals(fleet);
+    const portfolio = new Set(fleet.map(m => m.id));
+    // Count one service case per machine, so a plan escalating to Act now is not counted twice.
+    const cases = new Map();
+    for (const a of alerts(portfolio)) {
+      if (a.s !== 'closed' && (a.st === 'act' || a.st === 'plan')) cases.set(a.m, a);
+    }
+    const response = [], now = API.now();
+    let booked = 0;
+    for (const a of cases.values()) {
+      const visit = S.jobs.find(j => j.m === a.m && j.s === 'sched');
+      if (visit) booked++;
+      if (!visit || visit.booked) response.push(Math.max(0, (visit?.booked || now) - a.t) / 6e4);
+    }
+    const avg = response.length ? duration(response.reduce((s, x) => s + x, 0) / response.length) : '—';
+    const metrics = [['Reporting', percent(t.reporting, fleet.length)], ['Alerts booked', percent(booked, cases.size)],
+      ['Avg. response age', avg], ['Fault precision', percent(t.hits, t.closed)], ['Protected (30 d)', inr(t.saved)]];
+    panel.innerHTML = `<h2>Product health <small>All customers</small></h2><dl class="ctx" title="Response age runs from the first open service alert to booking, or to now while unbooked. Unknown booking times are excluded. Precision counts confirmed faults out of all completed jobs.">` +
+      metrics.map(([label, value]) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('') + '</dl>';
+  }
+
+  /* A contact stays in memory only until sign-out or reload. Demo numbers are never dialled. */
+  const contacts = new Map();
+  const demoNumber = phone => /^(?:\+?1)?20255501\d\d$/.test(phone.replace(/\s/g, ''));
+  function contactFor(row) {
+    const who = row.nextCall.person;
+    return contacts.get(who) || (demoNumber(who.phone) ? '' : who.phone);
+  }
+  function callButton(row) {
+    const who = row.nextCall.person, phone = contactFor(row);
+    const label = esc('Call next · ' + who.name + ' · ' + row.m.id);
+    return phone ? `<a class="btn" href="tel:${esc(phone.replace(/\s/g, ''))}" aria-label="${label}">Call next</a>` :
+      `<button class="btn" type="button" data-call="${esc(row.m.id)}" aria-haspopup="dialog" aria-label="${label}">Call next</button>`;
+  }
+  function showContact(id) {
+    const m = machines().find(x => x.id === id);
+    if (!m) return;
+    const row = decisions([m]).rows[0], { person, role, instruction } = row.nextCall;
+    $('call-title').textContent = 'Call next · ' + m.id;
+    $('call-name').textContent = person.name + ' · ' + role + ' · ' + site(m).short;
+    $('call-task').textContent = [...row.list.map(blockerText), instruction].join(' · ');
+    const input = $('call-phone'), dial = $('dial');
+    input.value = contactFor(row);
+    $('call-info').textContent = 'Demo contact ' + person.phone + '. Enter a working number to call. It stays in this tab until reload or sign-out.';
+    input.oninput = () => {
+      const number = input.value.replace(/[\s()-]/g, '');
+      dial.hidden = !/^\+?[1-9]\d{6,14}$/.test(number) || demoNumber(number);
+      if (dial.hidden) dial.removeAttribute('href');
+      else dial.href = 'tel:' + number;
+    };
+    input.oninput();
+    dial.onclick = () => { contacts.set(person, dial.getAttribute('href').slice(4)); $('contact').close(); today(); };
+    $('contact').showModal();
+  }
+  $('call-close').onclick = () => $('contact').close();
+
+
+  // Preserve keyboard focus when live updates reorder the attention queue.
+  const previousLists = new Map();
+  function updateList(id, html) {
+    if (previousLists.get(id) === html) return;
+    const box = $(id), focus = document.activeElement;
+    const item = box.contains(focus) && focus.closest('article,li');
+    const index = item && [...item.querySelectorAll('a,button')].indexOf(focus);
+    const key = item && item.querySelector('a').hash;
+    previousLists.set(id, html);
+    box.innerHTML = html;
+    if (key) {
+      const next = [...box.querySelectorAll('article,li')].find(x => x.querySelector('a')?.hash === key);
+      (next?.querySelectorAll('a,button')[index] || $(id === 'tc' ? 'blocked' : 'gq')).focus({ preventScroll: true });
+    }
+  }
+
   /* ================= TODAY ================= */
-  let filt = '', sortBy = 'p', siteF = '', query = '';
+  let blockedOnly = false, filt = '', sortBy = 'p', siteF = '', query = '';
   function fillSiteSelect() {
     const used = new Set(machines().map(m => m.s));
+    if (!used.has(siteF)) siteF = '';
     $('si').innerHTML = '<option value="">All sites</option>' + HC.SITES.filter(x => used.has(x.id)).map(x => `<option value="${x.id}"${x.id === siteF ? ' selected' : ''}>${esc(x.short)}</option>`).join('');
   }
   function actBtns(m, onPage) {
-    const j = jobOf(m), al = alerts().find(a => a.m === m.id && a.s === 'new');
+    const j = jobOf(m), al = onPage && alerts().find(a => a.m === m.id && a.s === 'new');
     let b = '';
     const mech = (U() || {}).role === 'mechanic';
     if (m.st === 'nd' && !m.linkOff && !mech) b += `<a class="btn" href="#units">Check the unit</a>`;
@@ -193,27 +381,49 @@
     if (adm) $('cf').innerHTML = '<option value="">All customers</option>' + HC.CUSTOMERS.map(c => `<option value="${c.code}"${c.code === custF ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
     const all = machines().filter(m => !siteF || m.s === siteF), c = { act: 0, plan: 0, ok: 0, nd: 0 };
     all.forEach(m => c[m.st]++);
-    const pl = (n, a, b) => n === 1 ? a : b, nsc = all.filter(m => m.sensor).length;
+    const nsc = all.filter(m => m.sensor).length;
     const h = [];
-    if (c.act) h.push(`${c.act} ${pl(c.act, 'machine needs', 'machines need')} action now`);
-    if (c.plan) h.push(`${c.plan} ${pl(c.plan, 'needs', 'need')} a service planned`);
-    $('th').textContent = !all.length ? 'No machines to show yet' : h.length ? h.join(', ') : 'All machines are healthy';
-    $('ts').textContent = all.length ? `${all.length - c.nd} of ${all.length} machines sending data` + (nsc ? ` · ${nsc} ${pl(nsc, 'sensor needs', 'sensors need')} checking` : '') :
-      'No machines yet. Switch on the sample fleet in Settings to see a demo.';
+    if (c.act) h.push(`${c.act} urgent`);
+    if (c.plan) h.push(`${c.plan} to plan`);
+    $('th').textContent = !all.length ? 'No machines to show yet' : h.length ? 'Today · ' + h.join(' · ') : c.nd || nsc ? 'Check fleet monitoring' : 'All machines are healthy';
+    $('ts').textContent = all.length ? [all.some(m => m.src === 'sample') && 'Sample fleet included',
+      c.nd && c.nd + ' without data', nsc && nsc + ' sensor checks'].filter(Boolean).join(' · ') :
+      'No machines in this selection. Check the filters or sample fleet setting.';
     $('tk').innerHTML = ['act', 'plan', 'ok', 'nd'].map((s, i) => `<button type="button" class="${s}" data-f="${s}" style="--i:${i}" aria-pressed="${filt === s}"><b>${c[s]}</b>${chip(s)}</button>`).join('');
     $('fc').hidden = !filt;
-    $('tc').innerHTML = all.filter(m => m.st !== 'ok' || m.sensor).sort(byRank).map((m, i) => {
-      const fx = m.f && HC.F[m.f];
-      const what = m.st === 'nd' ? (m.linkOff ? 'Not connected yet' : 'No data') : m.st === 'ok' ? esc(m.sensor) + ' sensor' : esc(fx ? fx.short : 'Needs a look');
-      const line = m.st === 'nd' ? (m.linkOff ? 'Not connected to the HICORE cloud yet.' : m.last != null ? `No data since ${since(m.last)}.` : 'No data yet.')
-        : m.st === 'ok' ? `Check the ${esc(m.sensor.toLowerCase())} sensor at the next stop.`
-        : m.svc ? (m.svc.kind === 'now' ? '<b>Inspect now</b>' : `${m.st === 'act' ? 'Service' : 'Plan a service'} by <b>${esc(win(m))}</b>`) : (m.st === 'act' ? 'Inspect soon.' : 'Plan an inspection.');
-      return `<article class="card ${m.st === 'ok' ? '' : m.st}" data-go="m-${esc(m.key)}" style="--i:${i}"><div class="top">${m.st === 'ok' ? chip('sc') : chip(m.st)}<span class="mut sm">${esc(site(m).short)}</span></div>
-        <h3><a href="#m-${esc(m.key)}">${esc(m.id)}</a> · ${what}</h3><p class="cl">${line}</p><div class="acts">${actBtns(m)}</div></article>`;
-    }).join('') || '<p class="empty">Nothing needs your attention right now.</p>';
-    let rows = all.filter(m => (!filt || m.st === filt) && (!query || m.id.toLowerCase().includes(query)));
+    const d = decisions(all);
+    $('stake').textContent = inr(d.stake);
+    $('saved').textContent = inr(d.saved);
+    $('block-count').textContent = d.blocked + (blockedOnly ? ' · Show all' : ' · View');
+    $('blocked').setAttribute('aria-pressed', String(blockedOnly));
+    $('reporting').textContent = d.reporting + ' of ' + all.length;
+    $('trust').textContent = d.closed ? d.hits + ' of ' + d.closed : '—';
+    $('attention').textContent = blockedOnly ? 'Blocked / delayed · ' + d.blocked : 'Needs your attention';
+    productHealth('today-health');
+    const blockedIds = new Set(d.rows.filter(r => r.severity).map(r => r.m.id));
+    const cards = d.rows.filter(r => r.severity || (!blockedOnly && (r.m.st !== 'ok' || r.m.sensor))).sort(byDecision);
+    const html = cards.map((row, i) => {
+      const { m, list, label, extra } = row;
+      const fx = HC.F[m.f], st = m.st === 'ok' && m.sensor ? 'sc' : m.st;
+      const what = m.st === 'nd' ? (m.linkOff ? 'Not connected yet' : 'No data') :
+        m.st === 'ok' ? (m.sensor ? m.sensor + ' sensor' : 'Service booking') : fx?.short || 'Needs a look';
+      const line = m.st === 'nd' ? (m.last != null ? 'Last data ' + since(m.last) : 'Check unit and signal') :
+        m.st === 'ok' ? m.sensorVal || jobOf(m)?.task || 'Check visit' :
+        m.svc ? win(m) : (m.st === 'act' ? 'Inspect soon' : 'Plan an inspection');
+      const delay = list.length ? list.filter(x => list.length === 1 || x.reason !== 'To confirm').map(blockerText).join(' · ') : label;
+      const cost = extra == null ? '' : ` · <span>${extra >= 0 ? '+' : '−'}${inr(Math.abs(extra))} if delayed 4 wk</span>`;
+      return `<article class="card ${m.st === 'ok' ? '' : m.st}" data-go="m-${esc(m.key)}" style="--i:${i}">
+        <div class="top">${chip(st)}<span class="mut sm">${esc(site(m).short)}</span></div>
+        <h3><a href="#m-${esc(m.key)}">${esc(m.id)}</a> · ${esc(what)}</h3>
+        <div class="details"><p class="cl">${esc(line)}</p>
+        <p class="delay"><b>${esc(delay)}</b>${cost}</p>${partsLine(row)}</div>
+        <div class="acts">${actBtns(m)}${callButton(row)}</div></article>`;
+    }).join('') || `<p class="empty">${blockedOnly ? 'No blocked or delayed machines.' : 'Nothing needs your attention right now.'}</p>`;
+    updateList('tc', html);
+
+    let rows = all.filter(m => (!blockedOnly || blockedIds.has(m.id)) && (!filt || m.st === filt) && (!query || m.id.toLowerCase().includes(query)));
     rows.sort(sortBy === 'id' ? (a, b) => a.id.localeCompare(b.id) : sortBy === 'h' ? (a, b) => (a.h == null ? 101 : a.h) - (b.h == null ? 101 : b.h) : byRank);
-    $('fall-s').textContent = filt ? `${SN[filt]}: ${rows.length} ${rows.length === 1 ? 'machine' : 'machines'}` : 'All machines';
+    $('fall-s').textContent = filt ? `${SN[filt]}: ${rows.length} ${rows.length === 1 ? 'machine' : 'machines'}` : blockedOnly ? 'Blocked machines' : 'All machines';
     $('tb').innerHTML = rows.map(m => `<tr data-go="m-${esc(m.key)}"><td><span class="mid">${EXC}<span><a href="#m-${esc(m.key)}">${esc(m.id)}</a><br><span class="sm mut">${esc(m.type)} · ${esc(site(m).short)}${(U() || {}).role === 'admin' ? ' · ' + esc(custOf(m).name) : ''}</span></span></span></td>
       <td>${chip(m.st)}${m.sensor ? '<br><span class="pill" style="margin-top:6px">Sensor check</span>' : ''}</td>
       <td>${m.st === 'nd' ? (m.linkOff ? 'Not connected' : m.src === 'live' ? 'No current assessment' : 'Unit offline') : m.f ? esc(HC.F[m.f].short) : m.sensor ? esc(m.sensor) + ' sensor' : '—'}</td>
@@ -497,13 +707,14 @@
 
   /* Customer and admin: what needs a mechanic, what is booked, what is done. */
   function serviceView() {
-    const vis = visIds(), js = S.jobs.filter(j => vis.has(j.m));
+    const vis = visIds(), js = S.jobs.filter(j => vis.has(j.m)), delays = blockers();
     const need = machines().filter(m => (m.st === 'act' || m.st === 'plan') && m.f && !jobOf(m)).sort(byRank);
     $('kbs').textContent = `${need.length} ${need.length === 1 ? 'machine needs' : 'machines need'} a mechanic · ${js.filter(j => j.s === 'sched').length} booked`;
     const card = (j, k) => {
       const m = byId(j.m), c = HC.COST[j.f] || HC.COST.pump, key = m ? m.key : j.m.toLowerCase();
       return `<div class="job"><p class="sm mut">${esc(j.id)} · <a href="#m-${esc(key)}">${esc(j.m)}</a>${m ? ' · ' + esc(site(m).short) : ''}</p><p><b>${esc(j.task)}</b></p>
-        <p class="sm">${k === 'done' ? `Done ${fd(pd(j.done))} by ${whoLine(j)}${HC.COST[j.f] ? `. Saved about ${inr(c.b(S.rates) - c.e(S.rates))} against a breakdown.` : '.'}` : `${fd(pd(j.due))} with ${whoLine(j)}. ${j.conf ? 'Confirmed.' : 'Waiting for the mechanic to confirm.'} Estimated ${inr(c.e(S.rates))}.`}</p>
+        <p class="sm">${k === 'done' ? `Done ${fd(pd(j.done))} by ${whoLine(j)}${confirmed(j) && HC.COST[j.f] ? `. Saved about ${inr(c.b(S.rates) - c.e(S.rates))} against a breakdown.` : '.'}` : `${fd(pd(j.due))} with ${whoLine(j)}. ${j.conf ? 'Confirmed.' : 'Waiting for the mechanic to confirm.'} Estimated ${inr(c.e(S.rates))}.`}</p>
+        ${k === 'sched' ? delays.filter(x => x.jobId === j.id && x.reason !== 'To confirm').map(x => `<p class="sm"><b>${esc(blockerText(x))}</b></p>`).join('') : ''}
         ${k === 'done' && j.rep ? `<p class="sm mut">${esc(repText(j.rep))}</p>` : ''}</div>`;
     };
     const cols = [
@@ -555,6 +766,7 @@
   }
   /* Admin: every certified mechanic, where they work and how booked they are. */
   function mechsView() {
+    productHealth('mechanic-health');
     $('mks').textContent = `${HC.MECHS.length} mechanics covering ${new Set(HC.MECHS.flatMap(x => x.covers)).size} sites`;
     $('mkl').innerHTML = legend() + HC.MECHS.map(x => {
       const up = S.jobs.filter(j => j.mech === x.id && j.s === 'sched').length, fr = freeDays(x);
@@ -564,9 +776,7 @@
 
   /* ================= SAVINGS ================= */
   function savingsView() {
-    const R = S.rates, vis = visIds(), done = S.jobs.filter(j => j.s === 'done' && HC.COST[j.f] && vis.has(j.m));
-    const open = openAlerts().filter(a => a.f && HC.COST[a.f]).filter((a, i, arr) => arr.findIndex(b => b.m === a.m) === i);
-    const saved = done.reduce((t, j) => t + HC.COST[j.f].b(R) - HC.COST[j.f].e(R), 0), stake = open.reduce((t, a) => t + HC.COST[a.f].b(R) - HC.COST[a.f].e(R), 0);
+    const R = S.rates, { done, open, saved, stake } = totals(machines());
     $('svh').textContent = done.length ? `Fixing problems early has saved about ${inr(saved)} in the last 30 days` : 'Savings from fixing problems early';
     $('sf').innerHTML = `<div><b>${inr(saved)}</b><span>saved by ${done.length} early ${done.length === 1 ? 'fix' : 'fixes'}</span></div><div><b>${inr(stake)}</b><span>at stake in ${open.length} open ${open.length === 1 ? 'problem' : 'problems'} if they’re left to break</span></div><div><b>${done.length}</b><span>${done.length === 1 ? 'breakdown' : 'breakdowns'} avoided</span></div>`;
     const items = [...done.map(j => ({ m: j.m, f: j.f, lab: `${j.id}, done ${fd(pd(j.done))}` })), ...open.map(a => ({ m: a.m, f: a.f, lab: 'Open' }))];
@@ -703,23 +913,31 @@
     $('hdonut').innerHTML = donut(c, 132);
     const SHORT = { act: 'Act now', plan: 'Plan', ok: 'Healthy', nd: 'No data' };
     $('hleg').innerHTML = ['act', 'plan', 'ok', 'nd'].map(k => `<button type="button" class="${k}" data-gh="${k}" aria-pressed="${gHea === k}" title="${SN[k]}: show only these">${IC[k]}<b>${c[k]}</b><span>${SHORT[k]}</span></button>`).join('');
-    const first = inReg.flatMap(x => x.ms).filter(m => m.st === 'act' || m.st === 'plan').sort(byRank).slice(0, 4);
-    $('hact').innerHTML = first.map(m => `<li><a href="#m-${esc(m.key)}" class="${m.st}">${IC[m.st]}<b>${esc(m.id)}</b><span>${esc(m.f && HC.F[m.f] ? HC.F[m.f].short : 'Needs a look')}</span><time>${m.svc ? (m.svc.kind === 'now' ? 'now' : esc(win(m).split(' – ').pop())) : ''}</time></a></li>`).join('') || '<li class="none">Nothing to act on</li>';
-    const ix = sparesIndex(90, 30), d30 = ix.hist.at(-1) / ix.hist.at(-31) * 100 - 100, n30 = ix.fc.at(-1) / ix.hist.at(-1) * 100 - 100;
-    $('hcost').innerHTML = `${spark(ix.hist, ix.fc, 260, 46)}<p><b>${pctTxt(d30)}</b><span>last 30 days</span><b class="fc">${pctTxt(n30)}</b><span>next 30, forecast</span></p>`;
-    $('hsl').innerHTML = sites.map(x => `<button type="button" role="listitem" data-gs="${x.id}" class="${x.worst}${x.dim ? ' dim' : ''}" aria-pressed="${gSel === x.id}"><i></i>${esc(x.short)}<b>${x.n}</b></button>`).join('');
+    const d = decisions(inReg.flatMap(x => x.ms));
+    const first = d.rows.filter(r => isFault(r.m) || r.severity).sort((a,b) => score(b) - score(a) || byDecision(a,b)).slice(0, 4);
+    updateList('hact', first.map(({ m, label, end, list }) => {
+      const st = m.st === 'ok' && m.sensor ? 'sc' : m.st;
+      const due = end == null ? (list.length ? 'Check' : 'Review') : end === 0 ? 'Now' : fd(addD(end));
+      const title = [SN[st], HC.F[m.f]?.short || m.sensor, ...list.map(blockerText)].filter(Boolean).join(' · ');
+      return `<li><a href="#m-${esc(m.key)}" class="${st}" title="${esc(title)}">${IC[st]}<b>${esc(m.id)}</b><time>${due}</time><span>${SN[st]} · <strong>${esc(label)}</strong></span></a></li>`;
+    }).join('') || '<li class="none">Nothing to act on</li>');
+    updateList('hcost', `<a class="hcl" href="#savings"><p><b>${inr(d.stake)}</b><span>At stake</span><b>${inr(d.saved)}</b><span>Saved (30 d)</span></p></a>
+      <div class="value-links"><a href="#today" class="pill" data-blocked>${d.blocked} blocked</a><a href="#service">Service →</a></div>`);
+
+    $('hsl').innerHTML = sites.map(x => `<button type="button" data-gs="${x.id}" class="${x.worst}${x.dim ? ' dim' : ''}" aria-pressed="${gSel === x.id}" aria-label="${esc(x.short)}, ${x.n} machines, ${SN[x.worst]}">${IC[x.worst]}${esc(x.short)}<b>${x.n}</b></button>`).join('');
     /* status line */
-    const a = S.api, live = Object.values(S.live).filter(m => m.st !== 'nd').length;
+    const a = S.api, live = Object.values(S.live).filter(m => sees(m) && m.st !== 'nd').length;
     $('glive').innerHTML = `<i class="${a.state === 'ok' || a.state === 'partial' ? 'on' : ''}"></i>${a.state === 'ok' || a.state === 'partial' ? `Live: ${live} reporting` : S.showSample ? 'Sample fleet' : 'Not connected'}<span>${ft(nowD())}</span>`;
     /* globe */
     if (!G) {
       G = HC.globe.mount($('gl'), {
-        pad: () => innerWidth >= 900 ? { r: Math.min(360, $('hud').offsetWidth + 40), b: 0 } : { r: 0, b: $('hud').offsetHeight + 12 },
+        pad: () => !$('gl').offsetWidth ? { r: 0, b: 0 } : innerWidth >= 900 ? { r: Math.min(360, $('hud').offsetWidth + 40), b: 0 } : { r: 0, b: $('hud').offsetHeight + 12 },
         onSelect: (id, tap) => { gSel = id || ''; if (tap) gHi = ''; siteCard(); homeHud(); }
       });
       G.sites(sites); G.fly(78, 20, 0.9, 0); setTimeout(() => G.fit(sites.filter(x => !x.dim).map(x => x.id), 2200), 120);
       gSig = gReg + '|' + gHea + '|' + custF;
     } else {
+      if (!G.view().w || !G.view().h) G.resize();
       G.sites(sites);
       const sig = gReg + '|' + gHea + '|' + custF;
       if (sig !== gSig) { gSig = sig; const keep = sites.filter(x => !x.dim).map(x => x.id); G.fit(keep.length ? keep : null); }
@@ -774,7 +992,7 @@
   $('gq').addEventListener('blur', () => setTimeout(() => { $('gql').hidden = true; $('gq').setAttribute('aria-expanded', 'false'); }, 120));
   $('gr').addEventListener('change', e => { gReg = e.target.value; gSel = ''; homeView(); });
   $('gh').addEventListener('change', e => { gHea = e.target.value; homeView(); });
-  $('gc').addEventListener('change', e => { custF = e.target.value; gSel = ''; render(); });
+  $('gc').addEventListener('change', e => { custF = e.target.value; siteF = ''; gSel = ''; render(); });
   document.addEventListener('click', e => {
     const t = e.target.closest('[data-gh],[data-gs],[data-gx]'); if (!t) return;
     if (t.dataset.gh) { gHea = gHea === t.dataset.gh ? '' : t.dataset.gh; homeView(); }
@@ -792,7 +1010,7 @@
     const v = m.svc, T = !v ? 30 : v.kind === 'now' ? 3 : v.kind === 'days' ? Math.max(3, v.hi) : Math.max(3, v.hi / hpd(m));
     const C = HC.COST[m.f], pts = [];
     for (let w = 0; w <= 12; w++) {
-      const R = Object.assign({}, R0); for (const it of HC.PRICE_ITEMS) if (w) R[it.k] = R0[it.k] * fcs[it.k][7 * w - 1].v / R0[it.k];
+      const R = Object.assign({}, R0); for (const it of HC.PRICE_ITEMS) if (w) R[it.k] = R0[it.k] ? fcs[it.k][7 * w - 1].v : 0;
       const p = 1 - Math.exp(-Math.pow(7 * w / T, 2));
       pts.push({ w, cost: (1 - p) * C.e(R) + p * C.b(R), p });
     }
@@ -922,10 +1140,10 @@
     $('so-btn').hidden = !u;
     $('fl-lnk').hidden = !u || u.role !== 'admin';   /* the cloud data flow site is a HICORE staff tool, not for customers or mechanics */
     const fresh = alerts().filter(a => a.s === 'new'), n = fresh.length; $('nav-al').textContent = n; $('nav-al').hidden = !n;
-    const c = $('conn'), a = S.api;
+    const c = $('conn'), a = S.api, visibleCloud = Object.values(S.live).filter(sees);
     c.className = 'conn ' + (a.state === 'ok' || a.state === 'partial' ? 'on' : a.state === 'connecting' ? '' : 'off');
     if (a.state === 'disabled') { c.className = 'conn'; c.textContent = DM.on ? (DM.playing ? 'Demo playing' : 'Demo paused') : S.showSample ? 'Sample data' : 'Not connected'; }
-    else c.textContent = a.state === 'ok' || a.state === 'partial' ? (n => n || !S.showSample ? `Live: ${n} of ${a.roster.length} reporting` : 'Cloud linked')(Object.values(S.live).filter(m => m.st !== 'nd').length) : a.state === 'connecting' ? 'Connecting…' : a.state === 'paused' ? 'Cloud disconnected' : S.showSample ? 'Sample data' : 'Not connected';
+    else c.textContent = a.state === 'ok' || a.state === 'partial' ? (n => n || !S.showSample ? `Live: ${n} of ${visibleCloud.length} reporting` : 'Cloud linked')(visibleCloud.filter(m => m.st !== 'nd').length) : a.state === 'connecting' ? 'Connecting…' : a.state === 'paused' ? 'Cloud disconnected' : S.showSample ? 'Sample data' : 'Not connected';
     $('av-d').className = c.className.replace('conn', '').trim();
     fitNav();
     const v = (document.querySelector('.view.on') || {}).dataset;
@@ -958,7 +1176,7 @@
   const cloudKnows = id => sampleIds.has(id) || Object.prototype.hasOwnProperty.call(C.liveMachines || {}, id);
   async function refreshOne(id) {
     const res = await API.get('status', id);
-    S.live[id] = API.toMachine(metaOf(id), res);
+    S.live[id] = trackAlert(API.toMachine(metaOf(id), res));
     return res;
   }
   async function refreshFleet() {
@@ -978,7 +1196,7 @@
       const rows = fleet.data.filter(d => d && typeof d.machine_id === 'string' && cloudKnows(d.machine_id));
       S.api.roster = rows.map(d => d.machine_id);
       S.live = {};
-      for (const d of rows) S.live[d.machine_id] = API.toMachine(metaOf(d.machine_id), { ok: true, status: 200, data: d });
+      for (const d of rows) S.live[d.machine_id] = trackAlert(API.toMachine(metaOf(d.machine_id), { ok: true, status: 200, data: d }));
       S.api.state = 'ok'; S.api.lastOk = nowD();
     } finally {
       busy = false; lastFleet = Date.now(); render();
@@ -1026,13 +1244,22 @@
 
   /* ================= BUTTONS ================= */
   document.addEventListener('click', e => {
+    if (e.target.closest('[data-blocked]')) {
+      blockedOnly = true; filt = ''; siteF = ''; query = ''; $('q').value = ''; return;
+    }
     const jl = e.target.closest('a[data-jdgo]'); if (jl) { jdOpen = jl.dataset.jdgo; setTimeout(() => { const x = $('svc-h'); if (x) x.scrollIntoView({ block: 'start' }); }, 80); }
     const sl = e.target.closest('a[data-svc]'); if (sl) setTimeout(() => { const x = $('svc-h'); if (x) x.scrollIntoView({ block: 'start' }); }, 80);
     const lu = e.target.closest('[data-lu]'); if (lu) { $('le').value = lu.dataset.lu; $('lp').value = HC.auth.DEMO_PASSWORD; $('lerr').hidden = true; $('lf').querySelector('button[type=submit]').focus(); return; }
     const t = e.target.closest('button,[data-go]'); if (!t) return;
     if (t.dataset.cv) { const [k, v] = t.dataset.cv.split(':'); cv[k] = v; if (cur) { const m = byKey(cur.key) || cur; $('mcomp').innerHTML = compData(m).map(x => compCard(m, x, compWhy(m))).join(''); } return; }
     if (t.dataset.go && !e.target.closest('a')) { location.hash = t.dataset.go; return; }
-    if (t.dataset.f) { filt = filt === t.dataset.f ? '' : t.dataset.f; today(); if (filt) { $('fall').open = true; $('fall').scrollIntoView({ behavior: 'smooth', block: 'start' }); } return; }
+    if (t.dataset.call) { showContact(t.dataset.call); return; }
+    if (t.id === 'blocked') {
+      blockedOnly = !blockedOnly; filt = ''; today();
+      if (blockedOnly) { $('attention').focus({ preventScroll: true }); $('attention').scrollIntoView({ block: 'start' }); }
+      return;
+    }
+    if (t.dataset.f) { blockedOnly = false; filt = filt === t.dataset.f ? '' : t.dataset.f; today(); if (filt) { $('fall').open = true; $('fall').scrollIntoView({ behavior: 'smooth', block: 'start' }); } return; }
     if (t.id === 'fc') { filt = ''; today(); return; }
     if (t.dataset.af) { af = t.dataset.af; alertsView(); return; }
     if (t.dataset.ack) { const a = alerts().find(x => x.id === t.dataset.ack); if (!a) return; S.alertState[a.id] = Object.assign({}, S.alertState[a.id], { s: 'seen' }); save(); render(); toast(`${a.m} alert marked as seen`); return; }
@@ -1096,7 +1323,9 @@
   });
   function signOut() {
     if (DM.on) demoEnd(true);
-    HC.auth.signOut(); custF = ''; bk = { key: '', mech: '', date: '' }; jdOpen = '';
+    contacts.clear(); updateList('tc', ''); $('contact').close(); $('call-phone').value = ''; $('dial').removeAttribute('href');
+    blockedOnly = false; query = ''; $('q').value = '';
+    HC.auth.signOut(); productHealth('today-health'); productHealth('mechanic-health'); custF = ''; bk = { key: '', mech: '', date: '' }; jdOpen = '';
     location.hash = 'login'; route();
   }
   function loginView() {
@@ -1152,6 +1381,7 @@
   function demoPlay() { DM.playing = true; DM.t0 = Date.now() - DM.p * DM.dur; clearInterval(DM.timer); DM.timer = setInterval(demoTick, 400); demoApply(); render(); }
   function demoStart() {
     if (!S.showSample) { S.showSample = true; save(); }
+    blockedOnly = false; siteF = ''; custF = ''; filt = '';
     Object.assign(DM, { id: demoId(), on: true, p: 0, crossed: {}, start: API.now() });
     for (const st of ['plan', 'act']) delete S.alertState['DM-' + st];
     demoPlay();

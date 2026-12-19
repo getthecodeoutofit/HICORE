@@ -8,31 +8,31 @@
 
   /* Problems, in the owner's words. ev = a reading divided by this machine's normal level (1 = normal). */
   HC.F = {
-    pump: { pat: 'Pump wear', short: 'Pump wearing out', sent: 'The hydraulic pump is wearing out.', job: 'Inspect and overhaul the main pump',
+    pump: { partLeadDays: 5, pat: 'Pump wear', short: 'Pump wearing out', sent: 'The hydraulic pump is wearing out.', job: 'Inspect and overhaul the main pump',
       what: 'The pump is leaking internally, so it works harder for the same output. A worn pump sheds metal into the oil, which spreads the damage to valves and cylinders.',
       ev: [['Pump case drain flow (internal leakage)', 1.9], ['Pump vibration', 2.1], ['Pump pressure rise at the same speed', 0.88], ['Oil flow', 0.9]],
       todo: ['Book a pump inspection and overhaul.', 'Until then, keep it on lighter work and avoid long heavy digging.', 'Ask for an oil sample during the service to check for metal particles.'] },
-    filter: { pat: 'Return filter clogging', short: 'Return filter clogging', sent: 'The return filter is clogging.', job: 'Replace the return filter',
+    filter: { partLeadDays: 2, pat: 'Return filter clogging', short: 'Return filter clogging', sent: 'The return filter is clogging.', job: 'Replace the return filter',
       what: 'The return filter is filling with dirt. Once it blocks, its bypass opens and unfiltered oil goes round the system.',
       ev: [['Filter pressure drop', 3.5], ['Particles in the oil', 1.6], ['Oil flow', 0.95]],
       todo: ['Replace the return filter at the next stop.', 'Check the filter element for metal or rubber pieces and photograph it.', 'No change to work is needed before then.'] },
-    contam: { pat: 'Oil contamination', short: 'Dirty hydraulic oil', sent: 'The hydraulic oil is getting dirty.', job: 'Take an oil sample, change the filter, flush if confirmed',
+    contam: { partLeadDays: 3, pat: 'Oil contamination', short: 'Dirty hydraulic oil', sent: 'The hydraulic oil is getting dirty.', job: 'Take an oil sample, change the filter, flush if confirmed',
       what: 'Particles are building up in the oil. Dirty oil wears the pump and valves faster and blocks the filter.',
       ev: [['Particles in the oil', 2.8], ['Filter pressure drop', 1.4], ['Pump vibration', 1.05]],
       todo: ['Take an oil sample and send it for a particle count.', 'Change the return filter.', 'If the sample confirms contamination, change the oil and flush the system.'] },
-    heat: { pat: 'Overheating', short: 'Oil running hot', sent: 'The hydraulic oil is running hot, even for this site.', job: 'Clean the oil cooler, check the fan belt',
+    heat: { partLeadDays: 1, pat: 'Overheating', short: 'Oil running hot', sent: 'The hydraulic oil is running hot, even for this site.', job: 'Clean the oil cooler, check the fan belt',
       what: 'Hot oil thins out and ages faster, which raises leakage and wears seals.',
       ev: [['Oil temperature, against this site’s normal', 1.3], ['Oil thickness', 0.7], ['Pump pressure rise', 0.96]],
       todo: ['Clean the oil cooler fins; dust packs them quickly here.', 'Check the cooling fan and its belt.', 'Check the oil level.'] },
-    cav: { pat: 'Pump cavitation', short: 'Air getting into the pump', sent: 'Air is getting into the pump.', job: 'Top up the oil, check the suction hose and clamps',
+    cav: { partLeadDays: 2, pat: 'Pump cavitation', short: 'Air getting into the pump', sent: 'Air is getting into the pump.', job: 'Top up the oil, check the suction hose and clamps',
       what: 'Bubbles form at the pump inlet and collapse inside it, which erodes the pump. It is usually caused by low oil or a loose suction hose.',
       ev: [['Air in the oil', 3.0], ['Suction at the pump inlet', 2.1], ['Pump vibration', 1.5]],
       todo: ['Top up the hydraulic oil.', 'Check the suction hose and its clamps for leaks.', 'Watch the trend for a day after the fix.'] },
-    water: { pat: 'Water ingress', short: 'Water in the oil', sent: 'Water is getting into the hydraulic oil.', job: 'Drain water from the tank, check the breather and seals, test the oil',
+    water: { partLeadDays: 3, pat: 'Water ingress', short: 'Water in the oil', sent: 'Water is getting into the hydraulic oil.', job: 'Drain water from the tank, check the breather and seals, test the oil',
       what: 'Rainwater is entering through the tank breather or a worn seal. Water in oil causes rust and breaks down lubrication, which wears the pump.',
       ev: [['Water in the oil', 2.4], ['Particles in the oil', 1.3], ['Oil level', 1.0]],
       todo: ['Drain water from the bottom of the tank.', 'Check the tank breather and the cylinder rod seals.', 'Send an oil sample to confirm the water content.'] },
-    oil: { pat: 'Oil degradation', short: 'Oil condition degrading', sent: 'The hydraulic oil is degrading.', job: 'Arrange a lab oil analysis; check water, oil grade and cooling',
+    oil: { partLeadDays: 4, pat: 'Oil degradation', short: 'Oil condition degrading', sent: 'The hydraulic oil is degrading.', job: 'Arrange a lab oil analysis; check water, oil grade and cooling',
       what: 'The oil’s viscosity, water content or acid number is drifting. Degraded oil lubricates poorly and wears the pump faster.',
       ev: [['Water in the oil', 1.4], ['Oil acid number', 1.3], ['Oil viscosity', 1.1]],
       todo: ['Send an oil sample for lab analysis.', 'Check for water getting in and confirm the oil grade.', 'Check the cooling system.'] }
@@ -65,15 +65,16 @@
   HC.CUST = Object.fromEntries(HC.CUSTOMERS.map(c => [c.code, c]));
 
   /* HICORE-certified mechanics. base = where they live and work from; covers = the sites they travel to. */
+  /* Fictional demo numbers. Replace these with approved contacts before use. */
   HC.MECHS = [
-    { id: 'M-01', name: 'Shyam Sundar', base: 'chn', covers: ['chn'] },
-    { id: 'M-02', name: 'Karthik Subramanian', base: 'mum', covers: ['mum'] },
-    { id: 'M-03', name: 'Arun Murugan', base: 'pdp', covers: ['pdp', 'kjr'] },
-    { id: 'M-04', name: 'Ghanshyam', base: 'kjr', covers: ['kjr', 'pdp'] },
-    { id: 'M-05', name: 'Divya Sinha', base: 'kjr', covers: ['kjr'] },
-    { id: 'M-06', name: 'Shubham Gopal', base: 'jsm', covers: ['jsm'] },
-    { id: 'M-07', name: 'Thomas Varghese', base: 'leh', covers: ['leh'] },
-    { id: 'M-08', name: 'Ravi Mahar', base: 'ghy', covers: ['ghy'] }
+    { id: 'M-01', phone: '+1 202 555 0101', name: 'Shyam Sundar', base: 'chn', covers: ['chn'] },
+    { id: 'M-02', phone: '+1 202 555 0102', name: 'Karthik Subramanian', base: 'mum', covers: ['mum'] },
+    { id: 'M-03', phone: '+1 202 555 0103', name: 'Arun Murugan', base: 'pdp', covers: ['pdp', 'kjr'] },
+    { id: 'M-04', phone: '+1 202 555 0104', name: 'Ghanshyam', base: 'kjr', covers: ['kjr', 'pdp'] },
+    { id: 'M-05', phone: '+1 202 555 0105', name: 'Divya Sinha', base: 'kjr', covers: ['kjr'] },
+    { id: 'M-06', phone: '+1 202 555 0106', name: 'Shubham Gopal', base: 'jsm', covers: ['jsm'] },
+    { id: 'M-07', phone: '+1 202 555 0107', name: 'Thomas Varghese', base: 'leh', covers: ['leh'] },
+    { id: 'M-08', phone: '+1 202 555 0108', name: 'Ravi Mahar', base: 'ghy', covers: ['ghy'] }
   ];
   HC.MECH = Object.fromEntries(HC.MECHS.map(x => [x.id, x]));
   HC.CAL_DAYS = 30;
@@ -140,14 +141,14 @@
      hpd = typical operating hours a day (turns operating hours into dates).
      n = this site's normal readings where they differ from the fleet default. */
   HC.SITES = [
-    { id: 'chn', lat: 12.83, lon: 79.95, region: 'South', name: 'Oragadam quarry, Chennai', short: 'Chennai', amb: '31 °C, humid', alt: 40, env: 'Normal quarry work', sig: 'Good', hpd: 9, n: {} },
-    { id: 'jsm', lat: 26.92, lon: 70.90, region: 'West', name: 'Solar-park earthworks, Jaisalmer', short: 'Jaisalmer', amb: '46 °C, dry, dusty', alt: 230, env: 'Long shifts in fine sand', sig: 'Fair', hpd: 10, n: { temp: 68, part: 240 } },
-    { id: 'leh', lat: 34.15, lon: 77.58, region: 'North', name: 'Highway project, Leh', short: 'Leh', amb: '−14 °C mornings', alt: 3500, env: 'Cold starts, thin air', sig: 'Patchy', hpd: 7, n: { temp: 41 } },
-    { id: 'mum', lat: 19.08, lon: 72.88, region: 'West', name: 'Metro construction, Mumbai', short: 'Mumbai', amb: '33 °C, humid', alt: 10, env: 'Rock breakers and piling nearby', sig: 'Good', hpd: 8, n: {} },
-    { id: 'kjr', lat: 21.63, lon: 85.58, region: 'East', name: 'Iron-ore mine, Keonjhar', short: 'Keonjhar', amb: '29 °C, dusty', alt: 480, env: 'Five machines on one face, heavy duty', sig: 'Good', hpd: 11, n: { part: 260 } },
-    { id: 'ghy', lat: 26.14, lon: 91.74, region: 'North-East', name: 'Flood-control works, Guwahati', short: 'Guwahati', amb: '27 °C, monsoon rain', alt: 55, env: 'Rain and standing water', sig: 'Fair', hpd: 7, n: { water: 35 } },
-    { id: 'pdp', lat: 20.32, lon: 86.61, region: 'East', name: 'Port yard, Paradip', short: 'Paradip', amb: '30 °C, salt air', alt: 5, env: 'Light, irregular use', sig: 'Fair', hpd: 3, n: {} },
-    { id: 'lab', lat: 12.97, lon: 80.22, region: 'South', name: 'HICORE lab, Chennai', short: 'HICORE lab', amb: 'Indoors', alt: null, env: 'Test rig: real sensors on a water loop, simulated pressures', sig: 'Lab Wi-Fi', hpd: 8, n: {} }
+    { id: 'chn', lead: { name: 'Priya Rajan', phone: '+1 202 555 0111' }, lat: 12.83, lon: 79.95, region: 'South', name: 'Oragadam quarry, Chennai', short: 'Chennai', amb: '31 °C, humid', alt: 40, env: 'Normal quarry work', sig: 'Good', hpd: 9, n: {} },
+    { id: 'jsm', lead: { name: 'Manish Joshi', phone: '+1 202 555 0112' }, lat: 26.92, lon: 70.90, region: 'West', name: 'Solar-park earthworks, Jaisalmer', short: 'Jaisalmer', amb: '46 °C, dry, dusty', alt: 230, env: 'Long shifts in fine sand', sig: 'Fair', hpd: 10, n: { temp: 68, part: 240 } },
+    { id: 'leh', lead: { name: 'Tsering Dolma', phone: '+1 202 555 0113' }, lat: 34.15, lon: 77.58, region: 'North', name: 'Highway project, Leh', short: 'Leh', amb: '−14 °C mornings', alt: 3500, env: 'Cold starts, thin air', sig: 'Patchy', hpd: 7, n: { temp: 41 } },
+    { id: 'mum', lead: { name: 'Anita Patil', phone: '+1 202 555 0114' }, lat: 19.08, lon: 72.88, region: 'West', name: 'Metro construction, Mumbai', short: 'Mumbai', amb: '33 °C, humid', alt: 10, env: 'Rock breakers and piling nearby', sig: 'Good', hpd: 8, n: {} },
+    { id: 'kjr', lead: { name: 'Sagar Das', phone: '+1 202 555 0115' }, lat: 21.63, lon: 85.58, region: 'East', name: 'Iron-ore mine, Keonjhar', short: 'Keonjhar', amb: '29 °C, dusty', alt: 480, env: 'Five machines on one face, heavy duty', sig: 'Good', hpd: 11, n: { part: 260 } },
+    { id: 'ghy', lead: { name: 'Bina Deka', phone: '+1 202 555 0116' }, lat: 26.14, lon: 91.74, region: 'North-East', name: 'Flood-control works, Guwahati', short: 'Guwahati', amb: '27 °C, monsoon rain', alt: 55, env: 'Rain and standing water', sig: 'Fair', hpd: 7, n: { water: 35 } },
+    { id: 'pdp', lead: { name: 'Neha Sahu', phone: '+1 202 555 0117' }, lat: 20.32, lon: 86.61, region: 'East', name: 'Port yard, Paradip', short: 'Paradip', amb: '30 °C, salt air', alt: 5, env: 'Light, irregular use', sig: 'Fair', hpd: 3, n: {} },
+    { id: 'lab', lead: { name: 'Deepak Kumar', phone: '+1 202 555 0118' }, lat: 12.97, lon: 80.22, region: 'South', name: 'HICORE lab, Chennai', short: 'HICORE lab', amb: 'Indoors', alt: null, env: 'Test rig: real sensors on a water loop, simulated pressures', sig: 'Lab Wi-Fi', hpd: 8, n: {} }
   ];
   HC.SITE = Object.fromEntries(HC.SITES.map(s => [s.id, s]));
 
@@ -287,7 +288,7 @@
     { id: 'AL-232', ago: 600, m: 'SMN-0005', st: 'sc', msg: 'Oil flow sensor stuck at one value for 6 hours', s: 'new' },
     { id: 'AL-230', ago: 685, m: 'SMN-0003', st: 'plan', f: 'pump', pat: 1, s: 'new' },
     { id: 'AL-229', ago: 1450, m: 'SEM-0005', st: 'plan', f: 'filter', pat: 1, s: 'new' },
-    { id: 'AL-228', ago: 1910, m: 'SIP-0003', st: 'plan', f: 'heat', pat: 1, s: 'seen' },
+    { id: 'AL-228', ago: 1910, m: 'SIP-0003', st: 'plan', f: 'heat', pat: 1, s: 'job', job: 'JB-105' },
     { id: 'AL-227', ago: 2770, m: 'SIP-0002', st: 'plan', f: 'water', pat: 1, s: 'seen' },
     { id: 'AL-226', ago: 3515, m: 'SIP-0001', st: 'plan', f: 'cav', pat: 1, s: 'new' },
     { id: 'AL-225', ago: 4305, m: 'SEM-0004', st: 'nd', msg: 'No data for 15 minutes; the unit has been silent since', s: 'new' },
@@ -297,7 +298,8 @@
   ];
   /* due / done are whole days from today (negative = in the past). */
   HC.J0 = [
-    { id: 'JB-104', m: 'SEM-0003', f: 'pump', task: HC.F.pump.job, dueIn: 1, mech: 'M-01', who: 'Shyam Sundar', cert: true, conf: true, note: 'Pump wear alert. Please check the case drain and vibration.', s: 'sched' },
+    { id: 'JB-105', m: 'SIP-0003', f: 'heat', task: HC.F.heat.job, dueIn: 3, bookedAgo: 540, mech: 'M-06', who: 'Shubham Gopal', cert: true, conf: false, s: 'sched' },
+    { id: 'JB-104', m: 'SEM-0003', f: 'pump', task: HC.F.pump.job, dueIn: 6, bookedAgo: 180, mech: 'M-01', who: 'Shyam Sundar', cert: true, conf: false, note: 'Pump wear alert. Please check the case drain and vibration.', s: 'sched' },
     { id: 'JB-103', m: 'SMN-0002', f: 'filter', task: HC.F.filter.job, dueIn: -4, doneIn: -4, mech: 'M-04', who: 'Ghanshyam', cert: true, rep: { found: 'Return filter element loaded with fine dust; bypass valve not yet open.', did: 'Replaced the return filter, checked the breather.', parts: 'Return filter element', fault: 'filter' }, s: 'done' },
     { id: 'JB-101', m: 'SEM-0006', f: 'cav', task: HC.F.cav.job, dueIn: -11, doneIn: -11, mech: 'M-01', who: 'Shyam Sundar', cert: true, rep: { found: 'Suction hose clamp loose; oil level 12 mm below the mark.', did: 'Tightened the clamp, topped up the oil.', parts: 'Hose clamp', fault: 'cav' }, s: 'done' }
   ];

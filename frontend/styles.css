@@ -440,8 +440,7 @@ h1{font-weight:700}
 
 /* ============================== Home: the globe ============================== */
 .view[data-v=home].on{display:block}
-.home{--bg:#060a12;--sf:#0c1524;--p:#13203a;--ink:#e8eef7;--mut:#8b99b2;--line:#1c2a41;--lk:#a9cdfa;
- --act:#ff6161;--actt:#ff8f8f;--plan:#f6b44b;--plant:#ffc56b;--ok:#3fd69a;--okt:#62e3ad;--nd:#7c8aa5;--ndt:#a5b2c8;color:var(--ink);background-color:#060a12;
+.home{color:var(--ink);
  position:relative;height:calc(100dvh - 107px);min-height:520px;overflow:hidden;
  background:radial-gradient(900px 600px at 40% 45%,rgba(40,80,160,.10),transparent 70%)}
 @media (min-width:760px) and (max-width:1023px){.home{height:calc(100dvh - 73px)}}
@@ -559,3 +558,87 @@ i.act{background:var(--act)}i.plan{background:var(--plan)}i.ok{background:var(--
 .wn>span{display:grid}.wn em{font-style:normal;font-size:12.5px;color:var(--mut)}.wn b{font:700 22px/1.1 var(--fd)}.wn i{font:600 13px var(--fd);font-style:normal;color:var(--plant)}
 .wx{display:flex;justify-content:space-between;font-size:11.5px;color:var(--mut);margin-top:-4px}
 @media (max-width:520px){.pcards{grid-template-columns:1fr 1fr;gap:8px}.pc{padding:12px 10px 8px}.pc b{font-size:21px}.pc em{font-size:12.5px}}
+
+/* Decision strip and service queue */
+.sf.decision{grid-template-columns:repeat(5,minmax(0,1fr));gap:0;background:var(--sf);border:1px solid var(--line);border-radius:16px;margin:14px 0}
+.sf.decision>*{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;padding:12px clamp(10px,1.3vw,22px);color:var(--ink);background:none;text-decoration:none;text-align:left;border:0;border-radius:12px;position:relative}
+.decision>*+*::before{content:"";position:absolute;left:0;top:20%;height:60%;border-left:1px solid var(--line)}
+.decision b{font-size:clamp(23px,2.2vw,36px);margin-top:3px}
+.decision span{font-size:clamp(13px,1vw,16px)}
+.decision button{cursor:pointer}
+.sf.decision #blocked{color:var(--lk)}
+.sf.decision a:hover,.sf.decision button:hover,.sf.decision button[aria-pressed=true]{background:var(--p)}
+.sf.decision button[aria-pressed=true]{outline:2px solid var(--lk);outline-offset:-2px}
+.product{display:flex;align-items:center;gap:12px 24px;padding:10px 16px;background:var(--p);border-radius:14px;margin:12px 0}
+.product h2{font-size:1.1em;margin:0}
+.product h2 small{display:block;font:500 13px/1.5 Inter,sans-serif;color:var(--mut)}
+.product dl.ctx{flex:1;grid-template-columns:repeat(5,1fr);gap:8px 14px;margin:0;font-size:clamp(13px,1vw,16px)}
+.product dl.ctx dd{font:700 1.4em/1.2 var(--fd);overflow-wrap:anywhere}
+#attention{margin-top:24px}
+#tc .card{height:auto;grid-template-rows:auto auto 1fr auto;gap:7px}
+#tc .card h3,#tc .card .cl{display:block;min-height:0;overflow:visible;overflow-wrap:anywhere}
+#tc .details{display:grid;align-content:start;gap:4px;font-size:max(14px,.85em);line-height:1.4}
+#tc .parts{color:var(--mut);font-size:.95em}
+#tc .acts{margin-top:6px;display:grid;grid-template-columns:minmax(0,1fr) auto;overflow:visible}
+#tc .acts .btn{font-size:max(14px,.86em);padding:7px 10px;overflow-wrap:anywhere;line-height:1.3}
+#tc .acts .ghost{justify-content:flex-start;padding-left:0}
+#contact{background:var(--sf);color:var(--ink);border:1px solid var(--line);border-radius:16px;box-shadow:var(--lift);padding:22px;width:min(420px,92vw)}
+#contact::backdrop{background:rgba(6,10,18,.58)}
+#contact h2{margin-top:0}
+#contact input{display:block;width:100%;background:var(--p);border:1px solid var(--mut);border-radius:10px;padding:10px;margin:4px 0 8px}
+@media(max-width:980px){
+ .product{display:block}
+ .product h2{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+}
+@media(max-width:740px){
+ .sf.decision{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .sf.decision>*{padding:9px 12px}
+ .decision>:nth-child(odd)::before{display:none}
+ .sf.decision #blocked{grid-column:1/-1;grid-row:3;flex-direction:row;justify-content:space-between;align-items:center;border-top:1px solid var(--line)}
+ #blocked span{color:var(--lk);font-weight:600}
+ .decision b{font-size:23px;margin:0}
+ .product dl.ctx{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ .product dl.ctx div:last-child{grid-column:1/-1;display:flex;justify-content:space-between}
+ .product{padding:10px 12px}
+ .product dl.ctx dd{font-size:17px}
+}
+
+/* Keep the globe as the backdrop. Its controls follow the dashboard theme. */
+.home{background-color:#060a12}
+.gsearch input,.gsel,.hud>section,.gsite,.gsearch ul{background:color-mix(in srgb,var(--sf) 96%,transparent)}
+.gsel select option,.glive{background:var(--sf)}
+.glive{border-radius:10px;padding:6px 12px}
+@media(min-width:900px){.gbar{right:348px}}
+.hact a{grid-template-columns:18px 1fr auto;gap:0 7px;padding:4px 8px;line-height:1.25}
+.hact a span{grid-column:2/-1;white-space:normal;overflow:visible}
+.hact strong{font-weight:500;color:var(--ink)}
+.hact a.act svg{color:var(--actt)}.hact a.plan svg{color:var(--plant)}
+.hcost p{grid-template-columns:1fr 1fr;gap:2px 10px}
+.hcost p b{font-size:21px;line-height:1.1;overflow-wrap:anywhere}
+.hcost p span{grid-row:2}
+.hcost .hcl:hover b{text-decoration:underline}
+.value-links{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:10px;font-size:14px}
+.value-links .pill{border-color:currentColor;text-decoration:none;line-height:1.7}
+@media(max-width:899px){
+ .hact a{padding:2px 8px}
+ .hact ol{gap:2px}
+ .hud>section{max-height:42dvh;overflow-y:auto}
+}
+.hsl button svg{width:15px;height:15px;flex:none}
+.hsl button.act svg{color:var(--actt)}.hsl button.plan svg{color:var(--plant)}.hsl button.ok svg{color:var(--okt)}
+@media(min-width:1024px){body:not(.out) .hd .hdw{padding-inline:0}}
+.delay span{display:inline-block}
+#ts{font-size:.9em}
+@media(max-width:740px){
+ [data-v=today] .pg{padding-top:16px}
+ [data-v=today] .th{gap:6px}
+ [data-v=today] .tbar{width:100%;margin:0;gap:8px;flex-wrap:nowrap}
+ [data-v=today] .tbar label{flex:1;min-width:0}
+ [data-v=today] .tbar select{width:100%;padding:6px}
+ #rf{padding:10px;width:44px}#rf span{display:none}
+ #tk{margin-top:12px;gap:8px}
+ #tk button{display:flex;align-items:center;justify-content:space-between;gap:2px;padding:10px 8px}
+ #tk .chip{font-size:12px;padding:4px;gap:4px}
+ #tk b{font-size:25px}
+ #attention{margin-top:16px}
+}

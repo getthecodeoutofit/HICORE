@@ -87,8 +87,8 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  <aside class="hud" id="hud" aria-label="Fleet at a glance">
   <section class="hfleet"><div class="donut" id="hdonut"></div><div class="hleg" id="hleg" role="group" aria-label="Show one condition on the globe"></div></section>
   <section class="hact"><h2>Act first</h2><ol id="hact"></ol></section>
-  <section class="hcost"><a href="#costs" class="hcl"><h2>Spares prices <span class="tag">Sample</span></h2><div id="hcost"></div></a></section>
-  <section class="hsites"><h2>Sites</h2><div class="hsl" id="hsl" role="list"></div></section>
+  <section class="hcost"><h2>Value &amp; blockers <span class="tag">Estimates</span></h2><div id="hcost"></div></section>
+  <section class="hsites"><h2>Sites</h2><div class="hsl" id="hsl" role="group" aria-label="Select a site"></div></section>
  </aside>
  <div class="gsite" id="gsite" hidden></div>
  <p class="glive" id="glive" role="status"></p>
@@ -97,9 +97,17 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 <section class="view" data-v="today"><div class="wrap pg">
  <div class="th"><div><h1 id="th">Loading the fleet…</h1>
  <p id="ts" class="mut"></p></div>
- <div class="tbar"><label for="cf" id="cf-l" hidden>Customer<select id="cf"></select></label><label for="si">Site<select id="si"><option value="">All sites</option></select></label><button class="btn" id="rf" type="button"><svg class="bi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5A8 8 0 1 0 17.7 17"/><path d="M20 5v6.5h-6.5"/></svg>Refresh</button></div></div>
+ <div class="tbar"><label for="cf" id="cf-l" hidden>Customer<select id="cf"></select></label><label for="si">Site<select id="si"><option value="">All sites</option></select></label><button class="btn" id="rf" type="button" aria-label="Refresh"><svg class="bi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5A8 8 0 1 0 17.7 17"/><path d="M20 5v6.5h-6.5"/></svg><span>Refresh</span></button></div></div>
+ <div class="sf decision" role="group" aria-label="Fleet decisions" title="Estimates use your repair rates. The blocked count includes each affected machine once.">
+  <a href="#savings"><span>At stake</span><b id="stake">—</b></a>
+  <a href="#savings"><span>Saved (30 d)</span><b id="saved">—</b></a>
+  <button id="blocked" type="button" aria-controls="tc tb" aria-pressed="false"><span>Blocked / delayed</span><b id="block-count">—</b></button>
+  <a href="#units"><span>Fleet reporting</span><b id="reporting">—</b></a>
+  <div title="Confirmed faults out of all completed jobs"><span>Prediction trust</span><b id="trust">—</b></div>
+ </div>
+ <section id="today-health" class="product" hidden></section>
  <div class="kp" id="tk" role="group" aria-label="Filter machines by condition"></div>
- <h2>Needs your attention</h2>
+ <h2 id="attention" tabindex="-1">Needs your attention</h2>
  <div class="cards" id="tc"></div>
  <details class="fold" id="fall"><summary id="fall-s">All machines</summary><div>
  <div class="tools">
@@ -147,6 +155,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 <section class="view" data-v="mechs"><div class="wrap pg">
  <h1>HICORE-certified mechanics</h1>
  <p class="mut" id="mks"></p>
+ <section id="mechanic-health" class="product" hidden></section>
  <div id="mkl"></div>
 </div></section>
 
@@ -240,6 +249,14 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 </div></section>
 
 </main>
+<dialog id="contact" aria-labelledby="call-title">
+ <h2 id="call-title">Call next</h2>
+ <p id="call-task"></p><p id="call-name"></p>
+ <label for="call-phone" class="sm">Phone number</label>
+ <input id="call-phone" type="tel" autocomplete="off" maxlength="24" aria-describedby="call-info">
+ <p id="call-info" class="mut sm"></p>
+ <div class="acts"><a class="btn pri" id="dial" hidden>Call</a><button class="btn" type="button" id="call-close">Close</button></div>
+</dialog>
 
 <footer class="ft"><div class="wrap">HICORE predictions support your inspection schedule; they don’t replace it.</div></footer>
 <div class="toast" id="toast" role="status" hidden></div>
