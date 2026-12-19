@@ -106,6 +106,10 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
   <div title="Confirmed faults out of all completed jobs"><span>Prediction trust</span><b id="trust">—</b></div>
  </div>
  <section id="today-health" class="product" hidden></section>
+ <section id="owner-cloud" aria-labelledby="owner-title" hidden>
+  <div class="cloud-heading"><h2 id="owner-title">Cloud machines</h2><span id="cloud-state" class="mut sm" role="status"></span><button id="cloud-only" type="button" class="btn">Cloud only</button><a href="#alerts" data-high id="cloud-high">High alerts</a></div>
+  <div id="cloud-machines"></div>
+ </section>
  <div class="kp" id="tk" role="group" aria-label="Filter machines by condition"></div>
  <h2 id="attention" tabindex="-1">Needs your attention</h2>
  <div class="cards" id="tc"></div>
@@ -127,9 +131,9 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 <section class="view" data-v="machine"><div class="wrap pg">
  <a href="#today" class="back">&larr; All machines</a>
  <div id="mh"></div>
- <section class="comp" aria-labelledby="comp-h"><h2 id="comp-h">Pump, filter and oil</h2><div class="cg" id="mcomp"></div></section>
+ <section class="comp" id="standard-components" aria-labelledby="comp-h"><h2 id="comp-h">Pump, filter and oil</h2><div class="cg" id="mcomp"></div></section>
  <div class="cbx" id="mwhen">
-  <div id="rig-controls" hidden><label>Asset <select id="rig-asset"><option>hicore-node-1</option><option>hicore-node-2</option><option>hicore-node-3</option><option>hicore-node-4</option><option>hicore-node-5</option></select></label> <label>Sensor <select id="rig-sensor"><option value="0">Temperature</option><option value="1">Flow</option><option value="2">Cleanliness proxy</option><option value="3">Level</option><option value="4">Vibration</option><option value="5">Filter ΔP</option><option value="6">Pump ΔP</option><option value="7">Normalized filter ΔP</option><option value="8">Pump efficiency index</option><option value="9">Level in cm</option></select></label> <label><input type="checkbox" id="rig-raw"> Raw bench</label><a class="btn" href="#history" id="rig-history">View history</a><p id="rig-alert" role="status"></p><div class="cg" id="rig-cards"></div></div><h2 id="cht">Health over the last 30 days</h2>
+  <div id="rig-controls" hidden><h2>Machine health &amp; outlook</h2><div id="rig-summary" class="mut sm"></div><div class="acts rig-tools"><label>Asset <select id="rig-asset"><option>hicore-node-1</option><option>hicore-node-2</option><option>hicore-node-3</option><option>hicore-node-4</option><option>hicore-node-5</option></select></label> <label>Sensor <select id="rig-sensor"><option value="0">Temperature</option><option value="1">Flow</option><option value="2">Cleanliness proxy</option><option value="3">Level</option><option value="4">Vibration</option><option value="5">Filter ΔP</option><option value="6">Pump ΔP</option><option value="7">Normalized filter ΔP</option><option value="8">Pump efficiency index</option><option value="9">Level in cm</option></select></label> <label><input type="checkbox" id="rig-raw"> Raw bench</label><a class="btn" href="#history" id="rig-history">View history</a></div><p id="rig-alert" role="status"></p><div class="cg" id="rig-cards"></div></div><h2 id="cht">Health over the last 30 days</h2>
   <p id="chs" class="mut sm"></p>
   <div class="cb" id="cb"><svg id="hc" role="img"></svg><div class="tip" id="tip" hidden></div></div>
   <div id="mrisk"></div>

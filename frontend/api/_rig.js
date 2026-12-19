@@ -16,12 +16,14 @@ export async function rig(request, json) {
     const sig = createHmac('sha256', signing).update(t).digest('hex')
     return json({url:env.HICORE_WS_URL+'?t='+t+'&sig='+sig})
   }
-  if (!['fleet','status','assets','machines','thresholds','live','history','predictions'].includes(kind)) return json({},404)
+  // Cloud forecast uses the same newest snapshot as the fleet and machine pages.
+  if (['forecast','live','status','history','predictions'].includes(kind) && !asset) return json({error:'Machine required'},400)
+  if (!['forecast','fleet','status','assets','machines','thresholds','live','history','predictions'].includes(kind)) return json({},404)
   if (asset && (!/^hicore-node-[1-5]$/.test(asset) || !(env.HICORE_MACHINE_IDS||'').split(',').includes(asset))) return json({},404)
   if(!key)return json({},503)
   const root = new URL(env.HICORE_CLOUD_URL)
   if(root.protocol!=='https:' || !root.hostname.endsWith('.execute-api.'+env.HICORE_REGION+'.amazonaws.com')) return json({},503)
-  const path = kind==='machines'?'assets':kind
+  const path = kind==='machines'?'assets':kind==='forecast'?'status':kind
   const before=params.get('before')
   if(before!==null && (!['history','predictions'].includes(kind)||!asset||!/^\d{1,16}$/.test(before)||Number(before)<1||!Number.isSafeInteger(Number(before))))return json({error:'Invalid time cursor'},400)
   const query=new URLSearchParams()
@@ -30,6 +32,7 @@ export async function rig(request, json) {
   const r=await fetch(root.href+'/'+path+(query.toString()?'?'+query.toString():''),{headers:{'x-api-key':key},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(9000)})
   if(!r.ok)return json({},502)
   const data=await r.json()
+  if(kind==='forecast')return json(data.prediction ?? null)
   if(kind==='machines')return json(data.map(machine_id=>({machine_id})))
   return json(data)
 }

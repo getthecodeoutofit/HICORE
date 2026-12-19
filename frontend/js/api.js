@@ -44,7 +44,7 @@
     let data = null;
     try { data = await r.json(); } catch (e) { /* not JSON: treat as an error below */ }
     if (r.ok && data === null) return { ok: false, status: r.status, data: null, error: 'not JSON' };
-    if(r.ok && (data?.asset_id || data?.[0]?.asset_id)){await Rig.ready;data=Array.isArray(data)?data.map(Rig.map):Rig.map(data)}
+    if(r.ok && ['fleet','status'].includes(kind) && (data?.asset_id || data?.[0]?.asset_id)){await Rig.ready;data=Array.isArray(data)?data.map(Rig.map):Rig.map(data)}
     return { ok: r.ok, status: r.status, data, error: r.ok ? null : (data && data.error) || 'HTTP ' + r.status,
       disconnected: !r.ok && !!(data && data.disconnected) };
   };
@@ -95,6 +95,7 @@
       return m;
     }
     m.bundle=d.bundle; m.st = COND[d.condition] || 'nd';
+    if (m.bundle) m.tag = (m.id === 'hicore-node-1' ? 'ESP32' : 'PC simulator') + (m.st === 'nd' ? ' · Offline' : ' · Live');
     m.h = fin(d.health) ? Math.round(d.health) : null;
     if (Array.isArray(d.health_daily) && d.health_daily.length >= 2 && d.health_daily.every(fin)) m.hi = d.health_daily.slice(-30).map(Math.round);
     if (m.hi && m.h == null) m.h = m.hi[m.hi.length - 1];

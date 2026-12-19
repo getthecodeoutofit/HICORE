@@ -6,7 +6,7 @@ export default async function handler(req, res) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   if (req.method !== "GET") return res.status(405).json({ error: "Read only" });
   const { kind, machine } = req.query;
-  if (['fleet','status','socket','thresholds','assets','history','predictions'].includes(kind) || String(machine || '').startsWith('hicore-node-')) {
+  if ((kind === 'machines' && req.query.legacy !== '1') || ['fleet','status','socket','thresholds','assets','history','predictions'].includes(kind) || String(machine || '').startsWith('hicore-node-')) {
     if (!process.env.HICORE_WS_URL && !process.env.HICORE_CLOUD_URL) {
       const nodes = Array.from({length:5},(_,i)=>({asset_id:'hicore-node-'+(i+1),live:null,history:[],prediction:null}))
       if(kind==='fleet')return res.status(200).json(nodes)

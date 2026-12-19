@@ -22,3 +22,15 @@ global.fetch=async url=>{
 }
 assert.equal((await req('history&machine=hicore-node-2&before=1797669289355')).status,200)
 assert.equal((await req('history&machine=hicore-node-2&before=not-a-number')).status,400)
+global.fetch=async url=>{
+  assert.equal(url,process.env.HICORE_CLOUD_URL+'/assets')
+  return Response.json(['hicore-node-2'])
+}
+assert.deepEqual(await (await req('machines')).json(),[{machine_id:'hicore-node-2'}])
+assert.equal((await req('forecast&machine=hicore-node-9')).status,404)
+assert.equal((await req('status')).status,400)
+global.fetch=async url=>{
+  assert.equal(url,process.env.HICORE_CLOUD_URL+'/status?asset=hicore-node-2')
+  return Response.json({asset_id:'hicore-node-2',prediction:{trained:false}})
+}
+assert.deepEqual(await (await req('forecast&machine=hicore-node-2')).json(),{trained:false})
