@@ -16,3 +16,9 @@ assert.equal((await (await req('status&machine=hicore-node-2')).json()).asset_id
 const ws=await (await req('socket')).json()
 assert.ok(ws.url.startsWith('wss:')&&!ws.url.includes(secret))
 assert.equal(hits,1)
+global.fetch=async url=>{
+  assert.equal(url,process.env.HICORE_CLOUD_URL+'/history?asset=hicore-node-2&before=1797669289355')
+  return Response.json([])
+}
+assert.equal((await req('history&machine=hicore-node-2&before=1797669289355')).status,200)
+assert.equal((await req('history&machine=hicore-node-2&before=not-a-number')).status,400)

@@ -6,6 +6,9 @@ def upgrade(t,revision=None):
  def allow(ops,*ids):return {'Effect':'Allow','Action':ops.split(),'Resource':[att(k) for k in ids]}
  feature=r['Features']=copy.deepcopy(r['History'])
  feature['Properties']['TableName']={'Fn::Sub':'${AWS::StackName}-features_5min'}
+ for k in ['History','Pred','Features']:
+  r[k].update(DeletionPolicy='Retain',UpdateReplacePolicy='Retain')
+  r[k]['Properties']['DeletionProtectionEnabled']=True
  pred=r['Predict']['Properties']
  agg=r['Aggregate']=copy.deepcopy(r['Ingest'])
  f=agg['Properties']

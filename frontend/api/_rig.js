@@ -22,7 +22,12 @@ export async function rig(request, json) {
   const root = new URL(env.HICORE_CLOUD_URL)
   if(root.protocol!=='https:' || !root.hostname.endsWith('.execute-api.'+env.HICORE_REGION+'.amazonaws.com')) return json({},503)
   const path = kind==='machines'?'assets':kind
-  const r=await fetch(root.href+'/'+path+(asset?'?asset='+asset:''),{headers:{'x-api-key':key},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(9000)})
+  const before=params.get('before')
+  if(before!==null && (!['history','predictions'].includes(kind)||!asset||!/^\d{1,16}$/.test(before)||Number(before)<1||!Number.isSafeInteger(Number(before))))return json({error:'Invalid time cursor'},400)
+  const query=new URLSearchParams()
+  if(asset)query.set('asset',asset)
+  if(before!==null)query.set('before',before)
+  const r=await fetch(root.href+'/'+path+(query.toString()?'?'+query.toString():''),{headers:{'x-api-key':key},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(9000)})
   if(!r.ok)return json({},502)
   const data=await r.json()
   if(kind==='machines')return json(data.map(machine_id=>({machine_id})))

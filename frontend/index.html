@@ -14,6 +14,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 <link rel="icon" href="brand/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="brand/apple-touch-icon.png">
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="js/archive.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -120,7 +121,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  <div id="mh"></div>
  <section class="comp" aria-labelledby="comp-h"><h2 id="comp-h">Pump, filter and oil</h2><div class="cg" id="mcomp"></div></section>
  <div class="cbx" id="mwhen">
-  <div id="rig-controls" hidden><label>Asset <select id="rig-asset"><option>hicore-node-1</option><option>hicore-node-2</option><option>hicore-node-3</option><option>hicore-node-4</option><option>hicore-node-5</option></select></label> <label>Sensor <select id="rig-sensor"><option value="0">Temperature</option><option value="1">Flow</option><option value="2">Cleanliness proxy</option><option value="3">Level</option><option value="4">Vibration</option><option value="5">Filter ΔP</option><option value="6">Pump ΔP</option><option value="7">Normalized filter ΔP</option><option value="8">Pump efficiency index</option><option value="9">Level in cm</option></select></label> <label><input type="checkbox" id="rig-raw"> Raw bench</label><p id="rig-alert" role="status"></p><div class="cg" id="rig-cards"></div></div><h2 id="cht">Health over the last 30 days</h2>
+  <div id="rig-controls" hidden><label>Asset <select id="rig-asset"><option>hicore-node-1</option><option>hicore-node-2</option><option>hicore-node-3</option><option>hicore-node-4</option><option>hicore-node-5</option></select></label> <label>Sensor <select id="rig-sensor"><option value="0">Temperature</option><option value="1">Flow</option><option value="2">Cleanliness proxy</option><option value="3">Level</option><option value="4">Vibration</option><option value="5">Filter ΔP</option><option value="6">Pump ΔP</option><option value="7">Normalized filter ΔP</option><option value="8">Pump efficiency index</option><option value="9">Level in cm</option></select></label> <label><input type="checkbox" id="rig-raw"> Raw bench</label><a class="btn" href="#history" id="rig-history">View history</a><p id="rig-alert" role="status"></p><div class="cg" id="rig-cards"></div></div><h2 id="cht">Health over the last 30 days</h2>
   <p id="chs" class="mut sm"></p>
   <div class="cb" id="cb"><svg id="hc" role="img"></svg><div class="tip" id="tip" hidden></div></div>
   <div id="mrisk"></div>
@@ -171,7 +172,26 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 </div></section>
 
 <section class="view" data-v="history"><div class="wrap pg">
- <div class="th"><div><h1>History</h1><p class="mut" id="hs"></p></div>
+ <h1>History</h1>
+ <section class="cbx" id="archive" hidden>
+  <div class="th"><div><h2>Stored readings</h2><p id="ar-summary" class="mut sm" role="status"></p></div>
+  <div class="tbar no-print">
+    <button class="btn" type="button" id="ar-csv" disabled>Download CSV</button>
+    <button class="btn pri" type="button" id="ar-print" disabled>Print / Save PDF</button>
+  </div></div>
+  <div class="tbar no-print">
+   <label>Asset<select id="ar-asset"></select></label>
+   <label>Records<select id="ar-kind"><option value="history">Sensor readings</option><option value="predictions">Forecasts</option></select></label>
+   <label>From (local)<input type="datetime-local" id="ar-from" step="1"></label>
+   <label>Through (local)<input type="datetime-local" id="ar-to" step="1"></label>
+   <button class="btn pri" id="ar-fetch" type="button">Fetch records</button>
+   <button class="btn" id="ar-clear" type="button">Latest</button>
+  </div>
+  <p class="sm mut" id="ar-range"></p>
+  <div class="scroll" id="ar-table" hidden><table><thead></thead><tbody></tbody></table></div>
+  <button type="button" id="ar-more" class="btn no-print" hidden>Load older records</button>
+ </section>
+ <div class="th"><div><h2>Service events</h2><p class="mut" id="hs"></p></div>
  <div class="tbar no-print"><label for="hm">Machine<select id="hm"></select></label><label for="hf">From<input type="date" id="hf"></label><label for="ht">To<input type="date" id="ht"></label>
  <button class="btn pri" id="hx" type="button"><svg class="bi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M5 19.5h14"/></svg>Export PDF</button></div></div>
  <div class="hl" id="hl"></div>
@@ -233,5 +253,6 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 <script src="js/rig.js"></script>
 <script src="js/api.js"></script>
 <script src="js/app.js"></script>
+<script src="js/archive.js"></script>
 </body>
 </html>
