@@ -291,7 +291,7 @@
     { id: 'AL-228', ago: 1910, m: 'SIP-0003', st: 'plan', f: 'heat', pat: 1, s: 'job', job: 'JB-105' },
     { id: 'AL-227', ago: 2770, m: 'SIP-0002', st: 'plan', f: 'water', pat: 1, s: 'seen' },
     { id: 'AL-226', ago: 3515, m: 'SIP-0001', st: 'plan', f: 'cav', pat: 1, s: 'new' },
-    { id: 'AL-225', ago: 4305, m: 'SEM-0004', st: 'nd', msg: 'No data for 15 minutes; the unit has been silent since', s: 'new' },
+    { id: 'AL-225', ago: 4305, m: 'SEM-0004', st: 'nd', msg: 'The unit has stopped sending data', s: 'new' },
     { id: 'AL-224', ago: 4370, m: 'SEM-0003', st: 'plan', f: 'pump', pat: 1, s: 'job', job: 'JB-104' },
     { id: 'AL-209', ago: 7468, m: 'SMN-0002', st: 'plan', f: 'filter', pat: 1, s: 'closed', job: 'JB-103' },
     { id: 'AL-201', ago: 17263, m: 'SEM-0006', st: 'plan', f: 'cav', pat: 1, s: 'closed', job: 'JB-101' }

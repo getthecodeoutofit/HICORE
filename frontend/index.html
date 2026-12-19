@@ -22,6 +22,8 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  <div class="wrap hdw">
   <a class="logo" href="#home" aria-label="HICORE, home"><img src="brand/mark.svg" alt="" width="36" height="36">HICORE</a>
   <nav class="tabs" id="nav" aria-label="Main">
+   <a href="#customers" data-r="a" hidden><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="9" cy="7" r="4"/><path d="M2 21v-3a7 7 0 0114 0v3M16 4a4 4 0 010 7m2 3q4 1 4 7"/></svg><span>Customers</span></a>
+   <a href="#lab" data-r="a" hidden><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10M9 3v7L3 21h18l-6-11V3M7 15h10"/></svg><span>Lab rig</span></a>
    <a href="#home" data-r="ca"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.6 3.6 5.5 3.6 8.5s-1 5.9-3.6 8.5c-2.6-2.6-3.6-5.5-3.6-8.5s1-5.9 3.6-8.5Z"/></svg><span>Globe</span></a>
    <a href="#today" data-r="ca"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg><span>Today</span></a>
    <a href="#sites" data-r="ca"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z"/><circle cx="12" cy="10" r="2.4"/></svg><span>Sites</span></a>
@@ -70,6 +72,22 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  </div>
 </div></section>
 
+<section class="view" data-v="customers"><div class="wrap pg">
+ <h1>Customers</h1>
+ <div class="th"><p class="mut" id="customer-summary"></p><input type="search" id="customer-search" aria-label="Search customers, sites or machines" placeholder="Search a customer, site or machine"></div>
+ <div class="owner-grid" id="customer-grid"></div>
+</div></section>
+<section class="view" data-v="lab"><div class="wrap pg">
+ <a href="#customers">← Customers</a>
+ <p class="mut sm">HICORE lab · Water loop on the lab bench</p>
+ <div class="mhd"><h1>hicore-node-1</h1><span class="tag" id="lab-state"></span></div>
+ <div class="verdict nd"><div><p class="big" id="lab-head"></p><p id="lab-note"></p>
+ <div class="acts"><a class="btn pri" href="https://hicore-flow.vercel.app/bridge.html" target="_blank" rel="noopener">Connect board</a><button type="button" class="btn" id="lab-play">Play a simulated run</button><a href="https://hicore-flow.vercel.app/" target="_blank" rel="noopener">Cloud data flow →</a></div></div>
+ <dl class="figs"><div><dt>Health out of 100</dt><dd id="lab-health">—</dd></div><div><dt>Pump</dt><dd id="lab-duty">—</dd></div><div><dt>Episodes</dt><dd id="lab-episodes">—</dd><p>in the last 24 pump-hours</p></div></dl></div>
+ <div class="sf" id="lab-readings"></div><p class="mut sm">Water-loop readings. The two pressure knobs simulate hydraulic loads.</p>
+ <h2>The rig’s model</h2><p id="lab-model" class="mut"></p>
+ <details class="fold"><summary>What the rig measures, and what it can’t</summary><div>The probe measures temperature, the flow meter counts pulses and the ultrasonic sensor measures the gap. Light loss and flicker are proxies. The rig cannot measure actual oil chemistry, hydraulic pressure or case drain.</div></details>
+</div></section>
 <section class="view" data-v="home"><div class="home" id="home">
  <canvas class="gl" id="gl" tabindex="0" aria-label="Globe of your sites. Drag to turn it, scroll or pinch to zoom, arrow keys to move. The site list beside it does the same."></canvas>
  <div class="gbar">

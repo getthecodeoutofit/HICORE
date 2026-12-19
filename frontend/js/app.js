@@ -20,6 +20,7 @@
   const ago = m => m == null ? 'never' : m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
   const since = m => { const d = new Date(API.now() - m * 6e4); return m < 1440 ? ft(d) : `${fd(d)}, ${ft(d)}`; };
   const inr = n => '₹' + Math.round(n).toLocaleString('en-IN');
+  const roundEstimate = n => Math.round(n / 1000) * 1000;
   const num = (v, dp) => typeof v === 'number' && isFinite(v) ? v.toLocaleString('en-IN', { minimumFractionDigits: dp, maximumFractionDigits: dp }) : '—';
 
   /* ---------- condition words: one colour and one icon each, everywhere ---------- */
@@ -497,9 +498,9 @@
     if (m.bundle && m.st === 'act') sub = 'Review this alert now and verify the readings with the site supervisor.';
     if (m.bundle?.mismatch) { big = 'Device profile mismatch'; sub = 'Check the firmware and cloud profile before using these readings.'; }
     const was = m.hi && m.hi.length >= 15 ? m.hi[m.hi.length - 15] : null;
-    const figs = `<dl class="figs"><div><dt>Health</dt><dd class="rg">${ring(m.h, m.st === 'nd' ? 'nd' : m.st, 78)}</dd><p>${m.bundle ? m.h == null ? 'no current model score' : 'based on 8 h risk' : m.h == null ? 'no assessment yet' : was == null ? 'latest assessment' : was - m.h > 5 ? `down from ${was} two weeks ago` : 'steady over two weeks'}</p></div>
+    const figs = `<dl class="figs"><div><dt>Health out of 100</dt><dd class="rg">${ring(m.h, m.st === 'nd' ? 'nd' : m.st, 78)}</dd><p>${m.bundle ? m.h == null ? 'no current model score' : 'based on 8 h risk' : m.h == null ? 'no assessment yet' : was == null ? 'latest assessment' : was - m.h > 5 ? `down from ${was} two weeks ago` : 'steady over two weeks'}</p></div>
       <div><dt>${m.svc ? 'Service' : 'Next service'}</dt><dd>${m.svc ? (m.svc.kind === 'now' ? 'Now' : m.svc.kind === 'days' ? `${m.svc.lo}–${m.svc.hi}<small> days</small>` : `${m.svc.lo}–${m.svc.hi}<small> h</small>`) : m.st === 'ok' ? 'Routine' : '—'}</dd><p>${m.svc ? esc(m.svc.kind === 'days' ? win(m) : winSub(m)) : m.st === 'ok' ? 'no extra work' : 'no service window yet'}</p></div>
-      <div><dt>${cs ? 'Fixed now' : 'Cost'}</dt><dd>${cs ? inr(cs.e(S.rates)) : m.bundle ? '—' : '₹0'}</dd><p>${cs ? `if it breaks, about ${inr(cs.b(S.rates))}` : m.bundle ? 'no repair estimate' : 'nothing due'}</p></div></dl>`;
+      <div><dt>${cs ? 'Fix now' : 'Cost'}</dt><dd>${cs ? inr(cs.e(S.rates)) : m.bundle ? '—' : '₹0'}</dd><p>${cs ? `If it breaks: ${inr(cs.b(S.rates))}` : m.bundle ? 'no repair estimate' : 'nothing due'}</p></div></dl>`;
     const dq = m.sensor ? `<p class="dq">${IC.sc}<span><b>1 sensor needs checking: ${esc(m.sensor.toLowerCase())}.</b> ${esc(m.sensorWhy)}</span></p>` : '';
     $('mh').innerHTML = `<div class="mhd"><div><p class="mut sm" style="margin:0">${esc(custOf(m).name)} · ${esc(m.type)} · ${esc(st.name)}${m.hrs ? ' · ' + m.hrs.toLocaleString('en-IN') + ' engine hours' : ''}</p><h1>${esc(m.id)} ${srcTag(m)}</h1></div>${chip(m.st)}</div>
       <div class="verdict ${m.st}"><div><p class="big">${esc(big)}</p><p>${esc(sub)}</p><div class="acts">${actBtns(m, true)}</div></div>${figs}</div>${dq}`;
@@ -595,7 +596,7 @@
       body = lead + evr + (kr ? `<h4>Key readings</h4><table class="kr"><thead><tr><th>Reading</th><th>Now</th><th>Normal</th></tr></thead><tbody>${kr}</tbody></table>` : '') + sc;
     }
     return `<article class="cc ${st}"><div class="cch"><h3>${esc(c.name)}</h3>${chip(st)}</div>
-      <div class="ccr">${ring(h, st, 104)}<span class="mut sm">Health</span></div>
+      <div class="ccr">${ring(h, st, 104)}<span class="mut sm">Health out of 100</span></div>
       <div class="seg2" role="group" aria-label="${esc(c.name)} view"><button type="button" data-cv="${c.key}:pred" aria-pressed="${view === 'pred'}">${'<svg class="bi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 17 9 11.5l4 4 7.5-8"/><path d="M15 7.5h5.5V13"/></svg>'}Prediction</button><button type="button" data-cv="${c.key}:why" aria-pressed="${view === 'why'}">${'<svg class="bi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg>'}Why?</button></div>
       <div class="ccb">${body}</div></article>`;
   }
@@ -753,7 +754,7 @@
     const card = (j, k) => {
       const m = byId(j.m), c = HC.COST[j.f] || HC.COST.pump, key = m ? m.key : j.m.toLowerCase();
       return `<div class="job"><p class="sm mut">${esc(j.id)} · <a href="#m-${esc(key)}">${esc(j.m)}</a>${m ? ' · ' + esc(site(m).short) : ''}</p><p><b>${esc(j.task)}</b></p>
-        <p class="sm">${k === 'done' ? `Done ${fd(pd(j.done))} by ${whoLine(j)}${confirmed(j) && HC.COST[j.f] ? `. Saved about ${inr(c.b(S.rates) - c.e(S.rates))} against a breakdown.` : '.'}` : `${fd(pd(j.due))} with ${whoLine(j)}. ${j.conf ? 'Confirmed.' : 'Waiting for the mechanic to confirm.'} Estimated ${inr(c.e(S.rates))}.`}</p>
+        <p class="sm">${k === 'done' ? `Done ${fd(pd(j.done))} by ${whoLine(j)}${confirmed(j) && HC.COST[j.f] ? `. Estimated saving about ${inr(c.b(S.rates) - c.e(S.rates))} against a breakdown.` : '.'}` : `${fd(pd(j.due))} with ${whoLine(j)}. ${j.conf ? 'Confirmed.' : 'Waiting for the mechanic to confirm.'} Estimated ${inr(c.e(S.rates))}.`}</p>
         ${k === 'sched' ? delays.filter(x => x.jobId === j.id && x.reason !== 'To confirm').map(x => `<p class="sm"><b>${esc(blockerText(x))}</b></p>`).join('') : ''}
         ${k === 'done' && j.rep ? `<p class="sm mut">${esc(repText(j.rep))}</p>` : ''}</div>`;
     };
@@ -817,8 +818,8 @@
   /* ================= SAVINGS ================= */
   function savingsView() {
     const R = S.rates, { done, open, saved, stake } = totals(machines());
-    $('svh').textContent = done.length ? `Fixing problems early has saved about ${inr(saved)} in the last 30 days` : 'Savings from fixing problems early';
-    $('sf').innerHTML = `<div><b>${inr(saved)}</b><span>saved by ${done.length} early ${done.length === 1 ? 'fix' : 'fixes'}</span></div><div><b>${inr(stake)}</b><span>at stake in ${open.length} open ${open.length === 1 ? 'problem' : 'problems'} if they’re left to break</span></div><div><b>${done.length}</b><span>${done.length === 1 ? 'breakdown' : 'breakdowns'} avoided</span></div>`;
+    $('svh').textContent = done.length ? `Fixing problems early has saved an estimated ${inr(saved)} in the last 30 days` : 'Savings from fixing problems early';
+    $('sf').innerHTML = `<div><b>${inr(saved)}</b><span>estimated saving from ${done.length} early ${done.length === 1 ? 'fix' : 'fixes'}</span></div><div><b>${inr(stake)}</b><span>at stake in ${open.length} open ${open.length === 1 ? 'problem' : 'problems'} if they’re left to break</span></div><div><b>${done.length}</b><span>${done.length === 1 ? 'breakdown' : 'breakdowns'} avoided</span></div>`;
     const items = [...done.map(j => ({ m: j.m, f: j.f, lab: `${j.id}, done ${fd(pd(j.done))}` })), ...open.map(a => ({ m: a.m, f: a.f, lab: 'Open' }))];
     const mx = Math.max(1, ...items.map(i => HC.COST[i.f].b(R)));
     $('cmp').innerHTML = items.map(i => { const c = HC.COST[i.f]; return `<div class="it"><p style="margin:0"><b>${esc(i.m)}</b> · ${esc(HC.F[i.f].short)} <span class="sm mut">${esc(i.lab)}</span></p>
@@ -874,7 +875,7 @@
       const made = j.created ? new Date(j.created) : first ? new Date(+first.t + 36e5) : null;
       if (made && !j.booked && !j.fresh) ev.push({ t: made, m: j.m, st: 'plan', k: 'Service job', text: `${j.id} created: ${j.task}`, sub: j.s === 'sched' ? `Booked for ${fd(pd(j.due))} with ${j.who}` : j.s === 'todo' ? 'Waiting to be booked' : '' });
       if (j.s === 'done' && j.done) { const d = j.fresh && j.doneAt && j.done === ymd(nowD()) ? new Date(j.doneAt) : pd(j.done); if (+d === +pd(j.done)) d.setHours(16, 0); const cs = HC.COST[j.f];
-        ev.push({ t: d, m: j.m, st: 'ok', k: 'Job done', text: `${j.id} done: ${j.task}`, sub: [`By ${by}`, repText(j.rep), cs ? `saved about ${inr(cs.b(S.rates) - cs.e(S.rates))}` : ''].filter(Boolean).join(' · ') }); }
+        ev.push({ t: d, m: j.m, st: 'ok', k: 'Job done', text: `${j.id} done: ${j.task}`, sub: [`By ${by}`, repText(j.rep), cs ? `Estimated saving about ${inr(cs.b(S.rates) - cs.e(S.rates))} against a breakdown` : ''].filter(Boolean).join(' · ') }); }
     }
     return ev.sort((a, b) => b.t - a.t);
   }
@@ -1069,13 +1070,14 @@
     bigChart(ser[pk], HC.PRICE_ITEMS.find(x => x.k === pk));
     const open = machines().filter(m => (m.st === 'act' || m.st === 'plan') && m.f && HC.COST[m.f]);
     const rows = open.map(m => { const pts = waitCurve(m, R0, fcs); return { m, pts, extra: pts[4].cost - pts[0].cost }; }).sort((a, b) => b.extra - a.extra);
-    $('waits').innerHTML = rows.map(({ m, pts, extra }) => {
+    $('waits').innerHTML = rows.map(({ m, pts }) => {
+      const wait4 = roundEstimate(pts[4].cost), extra = wait4 - Math.round(pts[0].cost);
       const mx = Math.max(...pts.map(p => p.cost)), mn = Math.min(...pts.map(p => p.cost)), W = 240, H = 64;
       const X = w => 4 + w / 12 * (W - 8), Y = v => H - 6 - (v - mn) / ((mx - mn) || 1) * (H - 14);
       const line = pts.map(p => `${X(p.w).toFixed(1)},${Y(p.cost).toFixed(1)}`).join(' ');
       return `<a class="wc ${m.st}" href="#m-${esc(m.key)}"><span class="wh">${IC[m.st]}<b>${esc(m.id)}</b><span>${esc(HC.F[m.f].short)}</span></span>
-        <span class="wn"><span><em>Repair now</em><b>${inr(pts[0].cost)}</b></span><span><em>Wait 4 weeks</em><b>${inr(pts[4].cost)}</b><i>${extra >= 0 ? '+' : '−'}${inr(Math.abs(extra))}</i></span></span>
-        <svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" preserveAspectRatio="none" role="img" aria-label="Expected cost rises from ${inr(pts[0].cost)} now to ${inr(pts[12].cost)} if it waits 12 weeks"><line x1="${X(0)}" x2="${X(12)}" y1="${Y(pts[0].cost)}" y2="${Y(pts[0].cost)}" stroke="var(--line)" stroke-dasharray="3 3"/><polyline points="${line}" fill="none" stroke="var(--lk)" stroke-width="1.8" vector-effect="non-scaling-stroke"/><circle cx="${X(0)}" cy="${Y(pts[0].cost)}" r="3.5" fill="var(--ok)"/><circle cx="${X(4)}" cy="${Y(pts[4].cost)}" r="3.5" fill="var(--${m.st})"/></svg>
+        <span class="wn"><span><em>Repair now</em><b>${inr(pts[0].cost)}</b></span><span><em>Wait 4 weeks (estimate)</em><b>${inr(wait4)}</b><i>${extra >= 0 ? '+' : '−'}${inr(Math.abs(extra))}</i></span></span>
+        <svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" preserveAspectRatio="none" role="img" aria-label="Expected cost rises from ${inr(pts[0].cost)} now to ${inr(roundEstimate(pts[12].cost))} if it waits 12 weeks"><line x1="${X(0)}" x2="${X(12)}" y1="${Y(pts[0].cost)}" y2="${Y(pts[0].cost)}" stroke="var(--line)" stroke-dasharray="3 3"/><polyline points="${line}" fill="none" stroke="var(--lk)" stroke-width="1.8" vector-effect="non-scaling-stroke"/><circle cx="${X(0)}" cy="${Y(pts[0].cost)}" r="3.5" fill="var(--ok)"/><circle cx="${X(4)}" cy="${Y(pts[4].cost)}" r="3.5" fill="var(--${m.st})"/></svg>
         <span class="wx"><span>now</span><span>4 wk</span><span>12 wk</span></span></a>`;
     }).join('') || '<p class="empty">No open problems: nothing is waiting on a repair.</p>';
   }
@@ -1117,9 +1119,62 @@
 
   /* ================= ROUTING: the part after # in the address picks the page ================= */
   /* Pages each kind of user may open. Tabs carry data-r: c = customer, a = admin, m = mechanic. */
+  function customersView() {
+    if (U()?.role !== 'admin') return;
+    const fleet = allMachines(), query = $('customer-search').value.trim().toLowerCase();
+    const groups = HC.CUSTOMERS.filter(c => c.code !== 'HCL').map(c => ({ ...c, ms: fleet.filter(m => m.id.startsWith(c.code + '-')) })).filter(c => c.ms.length);
+    const ms = groups.flatMap(c => c.ms), lab = S.live[labId];
+    $('customer-summary').textContent = `${groups.length} customers · ${ms.length} machines · ${ms.filter(m => m.st === 'act').length} act now · ${ms.filter(m => m.st === 'plan').length} plan service · Lab rig ${lab && lab.st !== 'nd' ? 'reporting' : 'offline'}`;
+    const cards = groups.filter(c => [c.code, c.name, ...c.ms.flatMap(m => [m.id,site(m).name])].join(' ').toLowerCase().includes(query)).map(({code,name,ms}) => {
+      const counts = Object.fromEntries(['act','plan','ok','nd'].map(st => [st,ms.filter(m => m.st === st).length]));
+      const sites = [...new Set(ms.map(m => m.s))], first = ms.filter(m => ['act','plan'].includes(m.st)).sort(byRank).slice(0,3);
+      const avg = Array.from({length:30}, (_,i) => ms.map(m => m.hi?.[i]).filter(Number.isFinite)).filter(v => v.length).map(v => v.reduce((a,b) => a+b,0)/v.length);
+      const fresh = alerts().filter(a => a.s === 'new' && a.m.startsWith(code+'-')).length;
+      const open = (route,label,siteId='') => `<a class="btn${route==='home'?' pri':''}" href="#${route}" data-fleet="${code}" data-csite="${siteId}">${label}</a>`;
+      return `<article class="owner-card" style="--stripe:var(--${first[0]?.st || (counts.nd?'nd':'ok')})">
+        <div class="owner-head"><b class="tag">${code}</b><div><h2>${esc(name)}</h2><span class="mut sm">${ms.length} machines on ${sites.length} ${sites.length===1?'site':'sites'}</span></div></div>
+        <div class="hfleet"><div class="donut">${donut(counts,108)}</div><div class="owner-legend">${Object.keys(counts).map(st => `<span style="color:var(--${st}t)">${IC[st]} <b>${counts[st]}</b> <span>${SN[st]}</span></span>`).join('')}</div></div>
+        <section class="hact"><h3>Act first</h3>${first.map(m => `<a class="${m.st}" href="#m-${esc(m.key)}">${IC[m.st]}<b>${esc(m.id)}</b><span>${esc(HC.F[m.f]?.short || SN[m.st])}</span><time>${esc(win(m).split(' – ').pop())}</time></a>`).join('')||'No urgent work'}</section>
+        <div class="mut sm">Average health, 30 days<div class="owner-spark">${avg.length>1?spark(avg,[],300,38):''}<b>${avg.length?Math.round(avg.at(-1)):'—'}</b></div></div>
+        <div class="acts">${sites.map(id => { const m=ms.filter(x=>x.s===id).sort(byRank)[0];return open('today',`<i class="${m.st}"></i>${esc(site(m).short)}`,id); }).join('')}</div>
+        <div class="acts">${open('home','Open fleet')}${open('today','Today')}${open('alerts','Alerts'+(fresh?` <span class="ct">${fresh}</span>`:''))}</div></article>`;
+    });
+    if (('hicore lab rig '+labId).toLowerCase().includes(query)) cards.push(`<article class="owner-card" style="--stripe:var(--lk)"><div class="owner-head"><b class="tag">HCL</b><div><h2>HICORE lab rig</h2><span class="mut sm">${labId} · Water loop on the lab bench</span></div></div><div class="acts"><a class="btn pri" href="#lab">Open lab rig</a></div></article>`);
+    const grid = $('customer-grid');
+    if (!grid.contains(document.activeElement)) grid.innerHTML = cards.join('') || '<p class="empty">No customers match this search.</p>';
+  }
+  const labId = 'hicore-node-1';
+  let labDemo = 0;
+  function labView() {
+    if (U()?.role !== 'admin') return;
+    const m = S.live[labId], live = m && m.st !== 'nd', demo = !!labDemo && !live, t = (Date.now()-labDemo)/1000;
+    const frame = m?.bundle?.live, r = frame?.rig || {}, x = live ? m.readings || {} : {};
+    const values = demo ? [26+t/12,3.4-.012*t,85,1.5+.02*t,3+t/5,.6+.01*t,80] : live ? [r.temp_c ?? frame?.bench_temp_c,r.flow_lpm ?? (Number.isFinite(frame?.flow_pulses_per_s)?frame.flow_pulses_per_s/7.5:null),x.oil_level_pct,r.vibration_mm_s ?? (Number.isFinite(frame?.vibration_raw_rms)?frame.vibration_raw_rms*.05:null),r.light_loss_pct ?? frame?.turbidity_pct,r.flicker_pct,r.duty_pct] : [];
+    const fields = [['Water temperature','°C','DS18B20 probe in the tank'],['Flow','L/min','YF-S201 flow sensor'],['Tank level','%','HC-SR04 ultrasonic'],['Pump vibration','mm/s','ADXL345 on the pump'],['Turbidity','% light lost','White LED and LDR'],['Bubble flicker','%','Variation in transmitted light'],['Pump setting','% duty','Motor controller']];
+    const state = live ? m.st : 'nd';
+    $('lab-state').innerHTML = `${IC[state]} ${demo?'Simulated run':SN[state]}`;
+    $('lab-head').textContent = demo?'Simulated water loop':live?'Lab rig reporting':m?.linkOff||S.api.state==='disabled'?'Cloud disconnected':'Waiting for the board';
+    $('lab-note').textContent = demo?'Local demonstration. No readings are sent to AWS.':live?'Latest available bench readings. A dash means the channel was not supplied.':'Connect the board and check the cloud link to see readings here.';
+    $('lab-play').hidden = !!live;
+    $('lab-play').textContent = demo?'Stop simulation':'Play a simulated run';
+    $('lab-health').textContent = live && m.h!=null?Math.round(m.h)+'/100':'—';
+    $('lab-duty').textContent = Number.isFinite(values[6])?Math.round(values[6])+'%':'—';
+    $('lab-episodes').textContent = live && Number.isFinite(r.episodes_24h)?r.episodes_24h:'—';
+    $('lab-readings').innerHTML = fields.map(([label,unit,info],i) => `<div><span>${label}</span><p><strong>${Number.isFinite(values[i])?num(values[i],i===6?0:2):'—'}</strong> ${unit}</p><span>${info}</span></div>`).join('');
+    $('lab-model').textContent = demo?'Simulation only. No trained forecast.':live?m.note||m.reason||'Waiting for a model assessment.':'No assessment yet. The model needs valid running data.';
+  }
+  $('customer-search').addEventListener('input',customersView);
+  $('lab-play').addEventListener('click',()=>{ labDemo=labDemo?0:Date.now(); labView(); });
+  setInterval(()=>{ if(labDemo){ if(Date.now()-labDemo>=60000 || !$('lab-play').offsetWidth) labDemo=0; labView(); } },1000);
+  document.addEventListener('click',e=>{
+    const a=e.target.closest('a[data-fleet]');
+    if (!a || U()?.role!=='admin') return;
+    custF=a.dataset.fleet; siteF=a.dataset.csite; filt=''; gSel=''; gReg=''; gHea='';
+  });
+
   const VIEWS = {
     customer: ['home', 'today', 'sites', 'alerts', 'service', 'costs', 'history', 'savings', 'units', 'data'],
-    admin: ['home', 'today', 'sites', 'alerts', 'service', 'mechs', 'costs', 'history', 'savings', 'units', 'data'],
+    admin: ['customers', 'lab', 'home', 'today', 'sites', 'alerts', 'service', 'mechs', 'costs', 'history', 'savings', 'units', 'data'],
     mechanic: ['jobs', 'cal', 'data']
   };
   const RL = { customer: 'c', admin: 'a', mechanic: 'm' };
@@ -1154,6 +1209,7 @@
       loginView(); lastKey = 'login'; document.title = 'Sign in · HICORE'; return;
     }
     const home = u.role === 'mechanic' ? 'jobs' : 'home', ok = VIEWS[u.role];
+    if (location.hash === '#customers' && u.role === 'admin') { custF = siteF = ''; }
     const h = location.hash.slice(1) || home, mm0 = h.startsWith('m-') ? byKey(h.slice(2)) : null, mm = mm0 && sees(mm0) ? mm0 : null;
     const v = mm ? 'machine' : ok.includes(h) ? h : home;
     document.querySelectorAll('.view').forEach(sct => sct.classList.toggle('on', sct.dataset.v === v));
@@ -1179,7 +1235,10 @@
     $('acn').textContent = u ? u.name.split(/\s+/)[0] : '';
     $('so-btn').hidden = !u;
     $('fl-lnk').hidden = !u || u.role !== 'admin';   /* the cloud data flow site is a HICORE staff tool, not for customers or mechanics */
-    const fresh = alerts().filter(a => a.s === 'new'), n = fresh.length; $('nav-al').textContent = n; $('nav-al').hidden = !n;
+    const fresh = alerts().filter(a => a.s === 'new'), n = fresh.length, badge = $('nav-al');
+    badge.textContent = n; badge.hidden = !n;
+    badge.title = `${n} new ${n === 1 ? 'alert' : 'alerts'}`;
+    badge.setAttribute('aria-label', badge.title);
     const c = $('conn'), a = S.api, visibleCloud = Object.values(S.live).filter(sees);
     c.className = 'conn ' + (a.state === 'ok' || a.state === 'partial' ? 'on' : a.state === 'connecting' ? '' : 'off');
     if (a.state === 'disabled') { c.className = 'conn'; c.textContent = DM.on ? (DM.playing ? 'Demo playing' : 'Demo paused') : S.showSample ? 'Sample data' : 'Not connected'; }
@@ -1190,7 +1249,9 @@
     const name = v && v.v;
     if (!U()) return;
     if (name !== 'machine') cur = null;
-    if (name === 'home') homeView();
+    if (name === 'customers') customersView();
+    else if (name === 'lab') labView();
+    else if (name === 'home') homeView();
     else if (name === 'costs') costsView();
     else if (name === 'today') today();
     else if (name === 'sites') sitesView();
@@ -1330,7 +1391,7 @@
       if (!u) { $('lerr').textContent = 'That email and password don’t match a demo account.'; $('lerr').hidden = false; return; }
       $('lp').value = ''; custF = ''; siteF = ''; filt = ''; bk = { key: '', mech: '', date: '' }; jdOpen = '';
       const requested = location.hash.slice(1);
-      const start = u.role === 'mechanic' ? 'jobs' : u.role === 'customer' ? 'today' : 'home';
+      const start = u.role === 'mechanic' ? 'jobs' : u.role === 'customer' ? 'today' : 'customers';
       lastKey = ''; location.hash = VIEWS[u.role].includes(requested) || requested.startsWith('m-') ? requested : start;
       route(); return;
     }
