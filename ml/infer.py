@@ -2,6 +2,7 @@ from config.core import *
 from functools import lru_cache
 import numpy as np
 root=Path(__file__).parent/'models'
+if (root/'active').exists() or (Path(__file__).parent/'train.py').exists():root=root/'active'
 @lru_cache
 def load():
  import onnxruntime as ort
