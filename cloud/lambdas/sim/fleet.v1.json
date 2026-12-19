@@ -1,0 +1,630 @@
+{
+ "version": 1,
+ "source": "ssr-codes/hicore js/sample-data.js, branch logins-booking-jobdone",
+ "defaults": {
+  "temp": 52,
+  "flow": 100,
+  "level": 75,
+  "vib": 1.4,
+  "case": 4,
+  "part": 180,
+  "dp": 0.4,
+  "rise": 205,
+  "pin": -0.15,
+  "fin": 1.6,
+  "water": 25,
+  "air": 2,
+  "rpm": 1850
+ },
+ "customers": [
+  {
+   "code": "SEM",
+   "name": "Sample Earthmovers"
+  },
+  {
+   "code": "SMN",
+   "name": "Sample Mining"
+  },
+  {
+   "code": "SIP",
+   "name": "Sample Infra"
+  },
+  {
+   "code": "HCL",
+   "name": "HICORE lab"
+  }
+ ],
+ "sites": [
+  {
+   "id": "chn",
+   "name": "Oragadam quarry, Chennai",
+   "short": "Chennai",
+   "ambient": "31 °C, humid",
+   "altitude_m": 40,
+   "duty": "Normal quarry work",
+   "hours_per_day": 9,
+   "normal_overrides": {}
+  },
+  {
+   "id": "jsm",
+   "name": "Solar-park earthworks, Jaisalmer",
+   "short": "Jaisalmer",
+   "ambient": "46 °C, dry, dusty",
+   "altitude_m": 230,
+   "duty": "Long shifts in fine sand",
+   "hours_per_day": 10,
+   "normal_overrides": {
+    "temp": 68,
+    "part": 240
+   }
+  },
+  {
+   "id": "leh",
+   "name": "Highway project, Leh",
+   "short": "Leh",
+   "ambient": "−14 °C mornings",
+   "altitude_m": 3500,
+   "duty": "Cold starts, thin air",
+   "hours_per_day": 7,
+   "normal_overrides": {
+    "temp": 41
+   }
+  },
+  {
+   "id": "mum",
+   "name": "Metro construction, Mumbai",
+   "short": "Mumbai",
+   "ambient": "33 °C, humid",
+   "altitude_m": 10,
+   "duty": "Rock breakers and piling nearby",
+   "hours_per_day": 8,
+   "normal_overrides": {}
+  },
+  {
+   "id": "kjr",
+   "name": "Iron-ore mine, Keonjhar",
+   "short": "Keonjhar",
+   "ambient": "29 °C, dusty",
+   "altitude_m": 480,
+   "duty": "Five machines on one face, heavy duty",
+   "hours_per_day": 11,
+   "normal_overrides": {
+    "part": 260
+   }
+  },
+  {
+   "id": "ghy",
+   "name": "Flood-control works, Guwahati",
+   "short": "Guwahati",
+   "ambient": "27 °C, monsoon rain",
+   "altitude_m": 55,
+   "duty": "Rain and standing water",
+   "hours_per_day": 7,
+   "normal_overrides": {
+    "water": 35
+   }
+  },
+  {
+   "id": "pdp",
+   "name": "Port yard, Paradip",
+   "short": "Paradip",
+   "ambient": "30 °C, salt air",
+   "altitude_m": 5,
+   "duty": "Light, irregular use",
+   "hours_per_day": 3,
+   "normal_overrides": {}
+  }
+ ],
+ "machines": [
+  {
+   "id": "SEM-0003",
+   "customer": "SEM",
+   "unit": "HCU-2601-0047",
+   "site": "chn",
+   "type": "20 t excavator",
+   "hours": 6420,
+   "fitted_order": 1,
+   "health_base": 95,
+   "fault": {
+    "kind": "pump",
+    "onset_day": 14,
+    "health_today": 34,
+    "curve_exponent": 1.4
+   }
+  },
+  {
+   "id": "SEM-0001",
+   "customer": "SEM",
+   "unit": "HCU-2601-0054",
+   "site": "chn",
+   "type": "20 t excavator",
+   "hours": 4180,
+   "fitted_order": 2,
+   "health_base": 93
+  },
+  {
+   "id": "SEM-0006",
+   "customer": "SEM",
+   "unit": "HCU-2602-0061",
+   "site": "chn",
+   "type": "20 t excavator",
+   "hours": 5120,
+   "fitted_order": 3,
+   "health_base": 91,
+   "past_problems": [
+    [
+     17,
+     67
+    ]
+   ]
+  },
+  {
+   "id": "SEM-0008",
+   "customer": "SEM",
+   "unit": "HCU-2602-0068",
+   "site": "chn",
+   "type": "14 t excavator",
+   "hours": 2250,
+   "fitted_order": 4,
+   "health_base": 96
+  },
+  {
+   "id": "SIP-0003",
+   "customer": "SIP",
+   "unit": "HCU-2603-0075",
+   "site": "jsm",
+   "type": "20 t excavator",
+   "hours": 3890,
+   "fitted_order": 5,
+   "health_base": 94,
+   "fault": {
+    "kind": "heat",
+    "onset_day": 12,
+    "health_today": 61,
+    "curve_exponent": 1.1
+   }
+  },
+  {
+   "id": "SIP-0004",
+   "customer": "SIP",
+   "unit": "HCU-2603-0082",
+   "site": "jsm",
+   "type": "20 t excavator",
+   "hours": 3510,
+   "fitted_order": 6,
+   "health_base": 92
+  },
+  {
+   "id": "SIP-0007",
+   "customer": "SIP",
+   "unit": "HCU-2604-0089",
+   "site": "jsm",
+   "type": "14 t excavator",
+   "hours": 2960,
+   "fitted_order": 7,
+   "health_base": 89
+  },
+  {
+   "id": "SIP-0001",
+   "customer": "SIP",
+   "unit": "HCU-2604-0096",
+   "site": "leh",
+   "type": "20 t excavator",
+   "hours": 4410,
+   "fitted_order": 8,
+   "health_base": 95,
+   "fault": {
+    "kind": "cav",
+    "onset_day": 15,
+    "health_today": 63,
+    "curve_exponent": 1.2
+   }
+  },
+  {
+   "id": "SIP-0005",
+   "customer": "SIP",
+   "unit": "HCU-2605-0103",
+   "site": "leh",
+   "type": "20 t excavator",
+   "hours": 3020,
+   "fitted_order": 9,
+   "health_base": 94
+  },
+  {
+   "id": "SIP-0008",
+   "customer": "SIP",
+   "unit": "HCU-2605-0110",
+   "site": "leh",
+   "type": "14 t excavator",
+   "hours": 1980,
+   "fitted_order": 10,
+   "health_base": 90,
+   "sensor_problem": {
+    "channel": "Oil temperature",
+    "what": "No valid reading (−127 °C)"
+   }
+  },
+  {
+   "id": "SEM-0002",
+   "customer": "SEM",
+   "unit": "HCU-2606-0117",
+   "site": "mum",
+   "type": "20 t excavator",
+   "hours": 5230,
+   "fitted_order": 11,
+   "health_base": 93
+  },
+  {
+   "id": "SEM-0005",
+   "customer": "SEM",
+   "unit": "HCU-2606-0124",
+   "site": "mum",
+   "type": "14 t excavator",
+   "hours": 4760,
+   "fitted_order": 12,
+   "health_base": 94,
+   "fault": {
+    "kind": "filter",
+    "onset_day": 8,
+    "health_today": 57,
+    "curve_exponent": 1
+   }
+  },
+  {
+   "id": "SEM-0007",
+   "customer": "SEM",
+   "unit": "HCU-2607-0131",
+   "site": "mum",
+   "type": "20 t excavator",
+   "hours": 1460,
+   "fitted_order": 13,
+   "health_base": 95
+  },
+  {
+   "id": "SMN-0001",
+   "customer": "SMN",
+   "unit": "HCU-2607-0138",
+   "site": "kjr",
+   "type": "40 t mining excavator",
+   "hours": 9120,
+   "fitted_order": 14,
+   "health_base": 89
+  },
+  {
+   "id": "SMN-0002",
+   "customer": "SMN",
+   "unit": "HCU-2608-0145",
+   "site": "kjr",
+   "type": "40 t mining excavator",
+   "hours": 8890,
+   "fitted_order": 15,
+   "health_base": 92,
+   "past_problems": [
+    [
+     24,
+     66
+    ]
+   ]
+  },
+  {
+   "id": "SMN-0003",
+   "customer": "SMN",
+   "unit": "HCU-2608-0152",
+   "site": "kjr",
+   "type": "40 t mining excavator",
+   "hours": 9650,
+   "fitted_order": 16,
+   "health_base": 93,
+   "fault": {
+    "kind": "pump",
+    "onset_day": 10,
+    "health_today": 55,
+    "curve_exponent": 1.1
+   }
+  },
+  {
+   "id": "SMN-0004",
+   "customer": "SMN",
+   "unit": "HCU-2609-0159",
+   "site": "kjr",
+   "type": "40 t mining excavator",
+   "hours": 7310,
+   "fitted_order": 17,
+   "health_base": 90
+  },
+  {
+   "id": "SMN-0005",
+   "customer": "SMN",
+   "unit": "HCU-2609-0166",
+   "site": "kjr",
+   "type": "40 t mining excavator",
+   "hours": 6880,
+   "fitted_order": 18,
+   "health_base": 91,
+   "sensor_problem": {
+    "channel": "Oil flow",
+    "what": "Stuck at 96 L/min for 6 h"
+   }
+  },
+  {
+   "id": "SIP-0002",
+   "customer": "SIP",
+   "unit": "HCU-2610-0173",
+   "site": "ghy",
+   "type": "20 t excavator",
+   "hours": 3340,
+   "fitted_order": 19,
+   "health_base": 95,
+   "fault": {
+    "kind": "water",
+    "onset_day": 11,
+    "health_today": 62,
+    "curve_exponent": 1
+   }
+  },
+  {
+   "id": "SIP-0006",
+   "customer": "SIP",
+   "unit": "HCU-2610-0180",
+   "site": "ghy",
+   "type": "14 t excavator",
+   "hours": 2870,
+   "fitted_order": 20,
+   "health_base": 93
+  },
+  {
+   "id": "SEM-0004",
+   "customer": "SEM",
+   "unit": "HCU-2611-0187",
+   "site": "pdp",
+   "type": "20 t excavator",
+   "hours": 7730,
+   "fitted_order": 21,
+   "health_base": 86,
+   "no_data_minutes": 4320
+  },
+  {
+   "id": "SEM-0009",
+   "customer": "SEM",
+   "unit": "HCU-2611-0194",
+   "site": "pdp",
+   "type": "14 t excavator",
+   "hours": 38,
+   "fitted_order": 22,
+   "health_base": 94,
+   "learning_hours": 38
+  }
+ ],
+ "faults": {
+  "pump": {
+   "name": "Pump wear",
+   "evidence": [
+    [
+     "Pump case drain flow (internal leakage)",
+     1.9
+    ],
+    [
+     "Pump vibration",
+     2.1
+    ],
+    [
+     "Pump pressure rise at the same speed",
+     0.88
+    ],
+    [
+     "Oil flow",
+     0.9
+    ]
+   ]
+  },
+  "filter": {
+   "name": "Return filter clogging",
+   "evidence": [
+    [
+     "Filter pressure drop",
+     3.5
+    ],
+    [
+     "Particles in the oil",
+     1.6
+    ],
+    [
+     "Oil flow",
+     0.95
+    ]
+   ]
+  },
+  "contam": {
+   "name": "Oil contamination",
+   "evidence": [
+    [
+     "Particles in the oil",
+     2.8
+    ],
+    [
+     "Filter pressure drop",
+     1.4
+    ],
+    [
+     "Pump vibration",
+     1.05
+    ]
+   ]
+  },
+  "heat": {
+   "name": "Overheating",
+   "evidence": [
+    [
+     "Oil temperature, against this site’s normal",
+     1.3
+    ],
+    [
+     "Oil thickness",
+     0.7
+    ],
+    [
+     "Pump pressure rise",
+     0.96
+    ]
+   ]
+  },
+  "cav": {
+   "name": "Pump cavitation",
+   "evidence": [
+    [
+     "Air in the oil",
+     3
+    ],
+    [
+     "Suction at the pump inlet",
+     2.1
+    ],
+    [
+     "Pump vibration",
+     1.5
+    ]
+   ]
+  },
+  "water": {
+   "name": "Water ingress",
+   "evidence": [
+    [
+     "Water in the oil",
+     2.4
+    ],
+    [
+     "Particles in the oil",
+     1.3
+    ],
+    [
+     "Oil level",
+     1
+    ]
+   ]
+  },
+  "oil": {
+   "name": "Oil degradation",
+   "evidence": [
+    [
+     "Water in the oil",
+     1.4
+    ],
+    [
+     "Oil acid number",
+     1.3
+    ],
+    [
+     "Oil viscosity",
+     1.1
+    ]
+   ]
+  }
+ },
+ "channels": [
+  {
+   "key": "temp",
+   "label": "Oil temperature",
+   "unit": "°C",
+   "field": "oil_temperature_c",
+   "kind": "measured"
+  },
+  {
+   "key": "flow",
+   "label": "Oil flow",
+   "unit": "L/min",
+   "field": "oil_flow_lpm",
+   "kind": "measured"
+  },
+  {
+   "key": "level",
+   "label": "Oil level",
+   "unit": "%",
+   "field": "oil_level_pct",
+   "kind": "measured"
+  },
+  {
+   "key": "vib",
+   "label": "Pump vibration (RMS, root mean square)",
+   "unit": "mm/s",
+   "field": "pump_vibration_rms_mm_s",
+   "kind": "measured"
+  },
+  {
+   "key": "case",
+   "label": "Pump case drain flow",
+   "unit": "L/min",
+   "field": "pump_case_drain_flow_lpm",
+   "kind": "measured"
+  },
+  {
+   "key": "part",
+   "label": "Particles ≥ 4 µm",
+   "unit": "per mL",
+   "field": "oil_particles_ge_4um_per_ml",
+   "kind": "measured"
+  },
+  {
+   "key": "pin",
+   "label": "Pump inlet pressure",
+   "unit": "bar(g)",
+   "field": "pump_inlet_pressure_bar_g",
+   "kind": "measured"
+  },
+  {
+   "key": "pout",
+   "label": "Pump outlet pressure",
+   "unit": "bar(g)",
+   "field": "pump_outlet_pressure_bar_g",
+   "kind": "measured"
+  },
+  {
+   "key": "fin",
+   "label": "Filter inlet pressure",
+   "unit": "bar(g)",
+   "field": "filter_inlet_pressure_bar_g",
+   "kind": "measured"
+  },
+  {
+   "key": "fout",
+   "label": "Filter outlet pressure",
+   "unit": "bar(g)",
+   "field": "filter_outlet_pressure_bar_g",
+   "kind": "measured"
+  },
+  {
+   "key": "water",
+   "label": "Water in oil",
+   "unit": "% saturation",
+   "field": "oil_water_saturation_pct",
+   "kind": "measured"
+  },
+  {
+   "key": "air",
+   "label": "Air in oil",
+   "unit": "index",
+   "field": "oil_air_index",
+   "kind": "measured"
+  },
+  {
+   "key": "dp",
+   "label": "Filter pressure drop (inlet − outlet)",
+   "unit": "bar",
+   "field": "filter_delta_p_bar",
+   "kind": "derived"
+  },
+  {
+   "key": "rise",
+   "label": "Pump pressure rise (outlet − inlet)",
+   "unit": "bar",
+   "field": "pump_pressure_rise_bar",
+   "kind": "derived"
+  },
+  {
+   "key": "rpm",
+   "label": "Engine speed (from the vibration spectrum)",
+   "unit": "rpm",
+   "field": "engine_speed_rpm",
+   "kind": "derived"
+  }
+ ]
+}
