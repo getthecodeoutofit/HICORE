@@ -1,0 +1,4 @@
+component,currency,price,labor,downtime_hours,assumption
+filter,INR,1200,500,2,"Illustrative parts and labor, unverified local rates"
+pump,INR,55000,6000,12,"Illustrative parts and labor, unverified local rates"
+oil,INR,9000,1200,3,"Illustrative parts and labor, unverified local rates"
