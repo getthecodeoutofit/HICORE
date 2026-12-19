@@ -3,11 +3,10 @@ import argparse,time
 def main():
  p=argparse.ArgumentParser()
  p.add_argument('--asset',required=True,choices=['hicore-node-'+str(i) for i in range(2,6)])
- p.add_argument('--scenario',choices=cases+['dropout','spikes','bad-data'],default=cases[0])
+ p.add_argument('--scenario',choices=cases+['dropout','spikes','bad-data','maintenance'],default=cases[0])
  for k,v in [('rate',1),('duration',0),('time-compression',1)]:p.add_argument('--'+k,type=float,default=v)
  p.add_argument('--dry-run',action='store_true')
- p.add_argument('--profile',choices=['bench','full-scale'])
- a=p.parse_args();rig=Rig(a.asset,a.scenario,profile=a.profile)
+ a=p.parse_args();rig=Rig(a.asset,a.scenario)
  assert 0<a.rate<=1 and a.time_compression>0
  if not a.dry_run:
   import paho.mqtt.client as mqtt

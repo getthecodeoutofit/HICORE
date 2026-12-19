@@ -8,11 +8,11 @@
 #include <esp_task_wdt.h>
 #include <esp_idf_version.h>
 #include <sys/time.h>
-#include "../spec.h"
+#include "../profile.h"
 const char *asset="hicore-node-1";
 String topic=String("hicore/")+asset+"/",host,ssid,pass,ca,cert,priv;
 WiFiClientSecure tls;
-MQTTClient mqtt(2048);
+MQTTClient mqtt(4096);
 volatile bool online,joining,storageFault;
 volatile int cloudRisk;
 volatile uint32_t alertAt;
@@ -23,20 +23,15 @@ int localRisk;
 bool bad=true;
 String readFile(String name){File f=LittleFS.open(name,"r");return f?f.readString():String();}
 int convert(Packet &p,JsonDocument &d){
- int *r=p.r;
- float t=r[0]/16.f,l=INVERT?1023-r[2]:r[2],dist=r[3]*(331.3f+.606f*t)/20000;
- float x[]={t,float(r[1]/HZ_FLOW),constrain((CLEAR_RAW-l)*100.f/(CLEAR_RAW-OPAQUE_RAW),0.f,100.f),r[3]?max(0.f,HEIGHT_CM-dist):0.f,float(r[4]*VIB_SCALE),r[5]*FILTER_FS/1023.f,r[6]*PUMP_FS/1023.f};
- int risk=0;
- if(dist<2||dist>400)p.mask&=~8;
- for(int i=0;i<7;i++){
-  d[raw[i]]=r[i];d[fields[i]]=x[i]*scaleBy[i];
-  if(!(p.mask&(1<<i))||(!p.on&&(i==1||i>=5)))continue;
-  if((x[i]-failAt[i])*directionBy[i]>=0)risk=2;
-  else if((x[i]-warnAt[i])*directionBy[i]>=0)risk=max(risk,1);
- }
+ double x[14];
+ double cm=p.r[3]*(331.3+.606*p.r[0]/16.)/20000;
+ if(cm<2||cm>400)p.mask&=~8;
+ int risk=calc(p.r,p.mask,p.on,x);
+ for(int i=0;i<7;i++)d[raw[i]]=p.r[i];
+ for(int i=0;i<14;i++)d[fields[i]]=x[i];
+ d["units_profile"]=PROFILE;d["profile_hash"]=PHASH;d["thresholds_hash"]=THASH;
  d["sensor_ok"]=p.mask;d["fault_flag"]=risk||p.mask!=127||p.fault;d["can_fault"]=p.fault;d["pump_on"]=p.on;
  d["status"]=risk==2?"critical":risk?"warning":"healthy";
- d["dp_ratio"]=r[6]?x[5]*scaleBy[5]/(x[6]*scaleBy[6]):0;
  return risk;
 }
 int64_t utc(){
@@ -45,7 +40,7 @@ int64_t utc(){
 }
 String payload(Packet p){
  JsonDocument d;convert(p,d);
- d["asset_id"]=asset;d["machine_id"]=asset;d["device_id"]=asset;d["seq"]=p.seq;d["fw_version"]="2.0";d["source"]="real";d["scaling_profile"]=PROFILE;
+ d["asset_id"]=asset;d["machine_id"]=asset;d["device_id"]=asset;d["seq"]=p.seq;d["fw_version"]="3.0";d["source"]="real";d["scaling_profile"]=PROFILE;
  if(!p.ms)p.ms=utc()-uint32_t(millis()-p.boot);
  time_t s=p.ms/1000;tm tmv;gmtime_r(&s,&tmv);
  char buf[40];strftime(buf,25,"%Y-%m-%dT%H:%M:%S",&tmv);snprintf(buf+19,12,".%03dZ",int(p.ms%1000));
@@ -53,6 +48,7 @@ String payload(Packet p){
 }
 void alert(String &name,String &body){
  JsonDocument d;if(deserializeJson(d,body))return;
+ if(String(d["profile_hash"]|"")!=PHASH){cloudRisk=1;alertAt=millis();return;}
  String s=d["status"]|"healthy";cloudRisk=s=="critical"?2:s=="warning"?1:0;alertAt=millis();
 }
 void keys(WiFiClientSecure &c){c.setCACert(ca.c_str());c.setCertificate(cert.c_str());c.setPrivateKey(priv.c_str());c.setHandshakeTimeout(5);}
@@ -146,6 +142,6 @@ void loop(){
    }
   }
  }
- int risk=max(localRisk,millis()-alertAt<120000?int(cloudRisk):0);
+ int risk=max(localRisk,millis()-alertAt<660000?int(cloudRisk):0);
  digitalWrite(25,online||(joining&&millis()/400%2));digitalWrite(26,risk<2&&(risk||bad||storageFault||millis()-lastGood>=3000));digitalWrite(27,risk>=2);
 }
