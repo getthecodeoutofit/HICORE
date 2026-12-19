@@ -1,32 +1,50 @@
 from config.core import *
-import numpy as np,onnxruntime as ort
+from functools import lru_cache
+import numpy as np
 root=Path(__file__).parent/'models'
-meta=json.loads((root/'metadata.json').read_text())
-if meta['thresholds_hash']!=digest(T) or meta['config_hash']!=digest(S):raise RuntimeError('Retrain for current configuration')
-sessions={}
-def infer(rows):
- w=Window()
- for d in rows:w.apply(d)
- x=np.array([([d[k] for k in meta['features']]-np.array(meta['mean']))/meta['scale']],dtype=np.float32)
- def get(k):
-  if k not in sessions:
-   opt=ort.SessionOptions();opt.intra_op_num_threads=1
-   sessions[k]=ort.InferenceSession(str(root/(k+'.onnx')),opt)
-  sess=sessions[k]
-  return float(sess.run(None,{sess.get_inputs()[0].name:x})[0].ravel()[0])
- result={}
- severity=levels.index(d['status'])
- for k in S['prices']:
-  risk=clip(get(k+'Risk'));rank=int(clip(round(get(k+'Status')),0,2))
-  rank=max(rank,int(risk>=.6))
-  severity=max(severity,rank)
-  a,b,h=S['prices'][k]
-  result[k]=dict(status=levels[rank],probability=round(risk,4),rul_h=round(max(0,get(k+'Rul')),2) if rank else None,cost=a+b+h*S['downtime'])
- curve=[]
- for n in meta['horizons_min']:
-  point={'minutes':n}
-  for k in F:
-   key=k+str(n);y=get(key);width=meta['models'][key]['radius']
-   point[k]=[round(z,4) for z in (y-width,y,y+width)]
-  curve.append(point)
- return dict(asset_id=d['asset_id'],ts_epoch_ms=d['ts_epoch_ms'],model_version=meta['model_version'],synthetic=True,components=result,curve=curve,status=levels[severity],currency=S['currency'])
+@lru_cache
+def load():
+ import onnxruntime as ort
+ meta=json.loads((root/'metadata.json').read_text())
+ if meta['profile_hash']!=HASH or meta['thresholds_hash']!=TH:raise ValueError('model profile mismatch')
+ opts=ort.SessionOptions();opts.intra_op_num_threads=opts.inter_op_num_threads=1
+ return meta,{k:ort.InferenceSession(str(root/(k+'.onnx')),opts,providers=['CPUExecutionProvider']) for k in meta['models']}
+def scores(batch):
+ from ml.features import features,sequences,pd
+ meta,models=load()
+ x=features(pd.DataFrame(batch))
+ if list(x)!=meta['features']:raise ValueError('features mismatch')
+ x=((x.values-np.array(meta['mean']))/np.array(meta['scale'])).astype('float32')
+ y={}
+ for k,s in models.items():
+  z=sequences(x) if len(s.get_inputs()[0].shape)==3 else x
+  pred=float(s.run(None,{s.get_inputs()[0].name:z[-1:]})[0].flatten()[0])
+  cfg=meta['models'][k]
+  if 'cal' in cfg:pred=float(np.interp(pred,*cfg['cal']))
+  if cfg.get('log'):pred=math.expm1(pred)
+  y[k]=pred
+ return meta,y
+def infer(batch):
+ if not batch or any(d['profile_hash']!=HASH for d in batch):raise ValueError('window profile mismatch')
+ row=batch[-1];trained=(root/'metadata.json').exists()
+ meta,y=scores(batch) if trained else ({'version':'persistence-v3'}, {})
+ components={};curve=[]
+ for k in C:
+  signals={'filter':[F[5]],'pump':[F[4],K[1]],'oil':[F[2],F[0],F[3]]}[k]
+  index=max([0]+[j for sig in signals for j in (1,2) if (sig!=K[1] or row[F[6]]>=80) and (sig!=F[5] or row[F[0]]>=40 or row[F[5]]>=P['bypass']) and (row[sig]-T[sig][j-1])*T[sig][2]>=0])
+  probs={str(h):clip(y[k+'_within_'+str(h)]) if trained else None for h in H}
+  if trained:
+   index=max(index,int(clip(round(y[k+'_state']),0,2)),int(probs['8']>=.5))
+  rul=sorted(max(0,y[k+'_q'+str(q)]) for q in [10,50,90]) if trained else [None]*3
+  components[k]=dict(status=levels[index],probabilities=probs,probability=probs['8'],rul_h=rul[1],rul=dict(zip(['q10','q50','q90'],rul)),cost=costs(k)[2])
+ for h in H:
+  pt={'hours':h,'minutes':h*60}
+  for sig in K:
+   key=f'{sig}_at_{h}'
+   mid=y.get(key,row[sig])
+   w=meta['models'][key]['width'] if trained else max(row.get(sig+'_std',0)*1.28,float(np.std([r[sig] for r in batch[-12:]]))*1.28)
+   lo,hi=(A[sig][0][1],A[sig][-1][1]) if sig in A else (0,100)
+   pt[sig]=[round(clip(mid+d,lo,hi),5) for d in (-w,0,w)]
+  curve.append(pt)
+ rank=max(levels.index(c['status']) for c in components.values())
+ return dict(asset_id=row['asset_id'],ts_epoch_ms=row['observed_ms'],profile_hash=HASH,model_version=meta['version'],trained=trained,components=components,curve=curve,status=levels[rank])

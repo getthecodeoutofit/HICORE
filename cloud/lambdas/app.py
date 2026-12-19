@@ -34,22 +34,36 @@ def ingest(e,ctx):
   raise
  return 'stored'
 def changed(event):
- return {r['dynamodb']['Keys']['asset_id']['S'] for r in event['Records'] if r['eventName']=='INSERT' and r['dynamodb']['Keys']['asset_id']['S'] in assets}
+ return {r['dynamodb']['Keys']['asset_id']['S'] for r in event['Records'] if r['eventName'] in ('INSERT','MODIFY') and r['dynamodb']['Keys']['asset_id']['S'] in assets}
+def aggregate(e,ctx):
+ from cloud.lambdas.aggregate import summarize
+ keys={(r['dynamodb']['Keys']['asset_id']['S'],int(r['dynamodb']['Keys']['ts_epoch_ms']['N'])//300000*300000) for r in e['Records'] if r['eventName']=='INSERT'}
+ for a,t in sorted(keys):
+  opts=dict(KeyConditionExpression=Key('asset_id').eq(a)&Key('ts_epoch_ms').between(t,t+299999),ConsistentRead=True)
+  values=[]
+  while True:
+   res=table('History').query(**opts);values.extend(native(res['Items']))
+   if 'LastEvaluatedKey' not in res:break
+   opts['ExclusiveStartKey']=res['LastEvaluatedKey']
+  f=summarize(values)
+  if not f:continue
+  try:table('Features').put_item(Item=item(f),ConditionExpression='attribute_not_exists(#n) OR #n < :n',ExpressionAttributeNames={'#n':'count'},ExpressionAttributeValues={':n':f['count']})
+  except ClientError as err:
+   if err.response['Error']['Code']!='ConditionalCheckFailedException':raise
 def predict(e,ctx):
  from ml.infer import infer
  for a in changed(e):
-  batch=rows('History',a,31)
-  if len(batch)<6:continue
-  if not batch[-1]['pump_on']:
-   boto3.client('iot-data',endpoint_url='https://'+env['Endpoint']).publish(topic='hicore/'+a+'/alerts',qos=1,payload=json.dumps(dict(status=batch[-1]['status'],ts_epoch_ms=batch[-1]['ts_epoch_ms'])).encode())
-   continue
+  batch=rows('Features',a,720)
+  if not batch:continue
   result=infer(batch);ts=result['ts_epoch_ms']
-  table('Pred').put_item(Item=item(result))
+  try:table('Pred').put_item(Item=item(result),ConditionExpression='attribute_not_exists(asset_id)')
+  except ClientError as err:
+   if err.response['Error']['Code']!='ConditionalCheckFailedException':raise
   try:table('Pred').put_item(Item=item(dict(result,ts_epoch_ms=0,observed_ms=ts)),ConditionExpression='attribute_not_exists(observed_ms) OR observed_ms <= :t',ExpressionAttributeValues={':t':ts})
   except ClientError as err:
    if err.response['Error']['Code']=='ConditionalCheckFailedException':continue
    raise
-  alert=dict(status=result['status'],components=result['components'],ts_epoch_ms=ts)
+  alert=dict(profile_hash=HASH,status=result['status'],components=result['components'],ts_epoch_ms=ts)
   boto3.client('iot-data',endpoint_url='https://'+env['Endpoint']).publish(topic='hicore/'+a+'/alerts',qos=1,payload=json.dumps(alert).encode())
 def latest(a):
  x=table('Pred').get_item(Key=dict(asset_id=a,ts_epoch_ms=0)).get('Item')
@@ -63,7 +77,7 @@ def api(e,ctx):
  path=e['path'].split('/')[-1];q=e.get('queryStringParameters') or {};a=q.get('asset',assets[0])
  if a not in assets:return reply({},400)
  if path=='assets':return reply(assets)
- if path=='thresholds':return reply(dict(thresholds=T,spec=S))
+ if path=='thresholds':return reply(dict(thresholds=T,spec=S,profile_hash=HASH))
  if path=='fleet':return reply([bundle(k,0) for k in assets])
  if path=='status':return reply(bundle(a,90))
  if path=='live':return reply([r for r in rows('Live',a,1) if r['expires']>time.time()])

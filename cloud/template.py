@@ -67,4 +67,5 @@ for name,resource in list(res.items()):
  if resource['Type']=='AWS::CloudWatch::Alarm':export(name+'Arn',attr(name))
  if resource['Type']=='AWS::Logs::LogGroup':export(name+'Arn',attr(name))
 for k in ['History','Pred','Live']:export(k+'StreamArn',attr(k,'StreamArn'))
-json.dump(dict(Transform='AWS::Serverless-2016-10-31',Parameters=params,Resources=res,Outputs=outs),open('template.json','w'),indent=2)
+from upgrade import upgrade
+json.dump(upgrade(dict(Transform='AWS::Serverless-2016-10-31',Parameters=params,Resources=res,Outputs=outs)),open('template.json','w'),indent=2)

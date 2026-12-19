@@ -1,0 +1,27 @@
+def upgrade(t,revision=None):
+ import copy
+ r=t['Resources']
+ def att(k,a='Arn'):return {'Fn::GetAtt':[k,a]}
+ def ref(k):return {'Ref':k}
+ def allow(ops,*ids):return {'Effect':'Allow','Action':ops.split(),'Resource':[att(k) for k in ids]}
+ feature=r['Features']=copy.deepcopy(r['History'])
+ feature['Properties']['TableName']={'Fn::Sub':'${AWS::StackName}-features_5min'}
+ pred=r['Predict']['Properties']
+ agg=r['Aggregate']=copy.deepcopy(r['Ingest'])
+ f=agg['Properties']
+ f.update(Timeout=60,MemorySize=512,Handler='cloud.lambdas.app.aggregate',Environment={'Variables':{k:ref(k) for k in ['Features','History']}},Policies=[{'Statement':[allow('dynamodb:Query','History'),allow('dynamodb:PutItem','Features'),allow('sqs:SendMessage','Dead')]}],Events=copy.deepcopy(pred['Events']))
+ pred['Events']['Window']['Properties']['Stream']=att('Features','StreamArn')
+ pred['Environment']['Variables'].pop('History',None)
+ pred['Environment']['Variables']['Features']=ref('Features')
+ pred['Policies'][0]['Statement'][0]=allow('dynamodb:Query','Features')
+ for suffix in ['Logs','Errors']:
+  d=r['Aggregate'+suffix]=copy.deepcopy(r['Ingest'+suffix])
+  if suffix=='Logs':d['Properties']['LogGroupName']={'Fn::Sub':'/aws/lambda/${Aggregate}'}
+  else:d['Properties']['Dimensions'][0]['Value']=ref('Aggregate')
+ if revision:
+  for k in ['Ingest','Aggregate','Read','Push','Socket']:
+   p=r[k]['Properties']
+   p['CodeUri']=p['CodeUri'].rsplit('/',1)[0]+'/'+revision+'.zip'
+  pred['ImageUri']=pred['ImageUri'].rsplit(':',1)[0]+':'+revision
+ for key,val in [('Features',ref('Features')),('FeaturesArn',att('Features')),('FeaturesStreamArn',att('Features','StreamArn')),('AggregateArn',att('Aggregate')),('AggregateLogsArn',att('AggregateLogs')),('AggregateErrorsArn',ref('AggregateErrors')),('AggregateRoleArn',att('AggregateRole'))]:t['Outputs'][key]={'Value':val}
+ return t
