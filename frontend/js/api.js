@@ -90,7 +90,7 @@
     if (!d) {
       m.tag = 'Not connected'; m.linkOff = true;
       m.reason = !res || res.status === 0 ? 'The HICORE cloud could not be reached from this page.'
-        : res.disconnected ? 'The HICORE cloud is disconnected. An operator connects it from the cloud data flow page.'
+        : res.disconnected ? 'The HICORE cloud is disconnected. Check the five-node connection.'
         : res.status === 503 ? 'The HICORE cloud is not connected to this website yet.' : 'No assessment is available yet.';
       return m;
     }

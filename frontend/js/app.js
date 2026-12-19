@@ -852,7 +852,7 @@
   }
   function dataView() {
     const a = S.api, u = U() || {}, cu = HC.CUST[u.customer] || {}, clk = clockText(), mc = HC.MECH[u.mechanic];
-    const link = a.state === 'disabled' ? (S.showSample ? 'Showing sample data' : 'Not connected yet') : { connecting: 'Connecting…', ok: Object.values(S.live).some(m => m.st !== 'nd') || !S.showSample ? 'Connected to the HICORE cloud' : 'Connected to the HICORE cloud. No machine has an assessment yet, so you see sample data', partial: 'Connected, some machines not answering', off: 'Not connected yet', paused: 'The HICORE cloud is disconnected. An operator connects it from the cloud data flow page; until then you see sample data', down: 'Can’t reach the HICORE cloud right now' }[a.state] || a.state;
+    const link = a.state === 'disabled' ? (S.showSample ? 'Showing sample data' : 'Not connected yet') : { connecting: 'Connecting…', ok: Object.values(S.live).some(m => m.st !== 'nd') || !S.showSample ? 'Connected to the HICORE cloud' : 'Connected to the HICORE cloud. No machine has an assessment yet, so you see sample data', partial: 'Connected, some machines not answering', off: 'Not connected yet', paused: 'The HICORE cloud is disconnected. Check the five-node connection. Sample data is shown for now', down: 'Can’t reach the HICORE cloud right now' }[a.state] || a.state;
     $('ds').innerHTML = `<dt>Signed in as</dt><dd>${esc(u.name)}, ${esc(u.title)}</dd><dt>Email</dt><dd>${esc(u.email)}</dd>` +
       (u.role === 'customer' ? `<dt>Company</dt><dd>${esc(cu.name)}</dd><dt>Customer code</dt><dd>${esc(cu.code)}</dd>` : u.role === 'admin' ? '<dt>Sees</dt><dd>Every customer, machine and mechanic</dd>' : `<dt>Covers</dt><dd>${esc(mc.covers.map(s => HC.SITE[s].name).join('; '))}</dd>`) +
       (u.role === 'mechanic' ? '' : `<dt>Data</dt><dd>${esc(link)}</dd>`) +
@@ -1122,14 +1122,14 @@
   function customersView() {
     if (U()?.role !== 'admin') return;
     const fleet = allMachines(), query = $('customer-search').value.trim().toLowerCase();
-    const groups = HC.CUSTOMERS.filter(c => c.code !== 'HCL').map(c => ({ ...c, ms: fleet.filter(m => m.id.startsWith(c.code + '-')) })).filter(c => c.ms.length);
+    const groups = HC.CUSTOMERS.filter(c => c.code !== 'HCL').map(c => ({ ...c, ms: fleet.filter(m => custOf(m).code === c.code) })).filter(c => c.ms.length);
     const ms = groups.flatMap(c => c.ms), lab = S.live[labId];
-    $('customer-summary').textContent = `${groups.length} customers · ${ms.length} machines · ${ms.filter(m => m.st === 'act').length} act now · ${ms.filter(m => m.st === 'plan').length} plan service · Lab rig ${lab && lab.st !== 'nd' ? 'reporting' : 'offline'}`;
+    $('customer-summary').textContent = `${groups.length} ${groups.length===1?'customer':'customers'} · ${ms.length} machines · ${ms.filter(m => m.st === 'act').length} act now · ${ms.filter(m => m.st === 'plan').length} plan service · Lab rig ${lab && lab.st !== 'nd' ? 'reporting' : 'offline'}`;
     const cards = groups.filter(c => [c.code, c.name, ...c.ms.flatMap(m => [m.id,site(m).name])].join(' ').toLowerCase().includes(query)).map(({code,name,ms}) => {
       const counts = Object.fromEntries(['act','plan','ok','nd'].map(st => [st,ms.filter(m => m.st === st).length]));
       const sites = [...new Set(ms.map(m => m.s))], first = ms.filter(m => ['act','plan'].includes(m.st)).sort(byRank).slice(0,3);
       const avg = Array.from({length:30}, (_,i) => ms.map(m => m.hi?.[i]).filter(Number.isFinite)).filter(v => v.length).map(v => v.reduce((a,b) => a+b,0)/v.length);
-      const fresh = alerts().filter(a => a.s === 'new' && a.m.startsWith(code+'-')).length;
+      const fresh = alerts().filter(a => a.s === 'new' && custOf(a.m).code === code).length;
       const open = (route,label,siteId='') => `<a class="btn${route==='home'?' pri':''}" href="#${route}" data-fleet="${code}" data-csite="${siteId}">${label}</a>`;
       return `<article class="owner-card" style="--stripe:var(--${first[0]?.st || (counts.nd?'nd':'ok')})">
         <div class="owner-head"><b class="tag">${code}</b><div><h2>${esc(name)}</h2><span class="mut sm">${ms.length} machines on ${sites.length} ${sites.length===1?'site':'sites'}</span></div></div>
@@ -1148,9 +1148,9 @@
   function labView() {
     if (U()?.role !== 'admin') return;
     const m = S.live[labId], live = m && m.st !== 'nd', demo = !!labDemo && !live, t = (Date.now()-labDemo)/1000;
-    const frame = m?.bundle?.live, r = frame?.rig || {}, x = live ? m.readings || {} : {};
-    const values = demo ? [26+t/12,3.4-.012*t,85,1.5+.02*t,3+t/5,.6+.01*t,80] : live ? [r.temp_c ?? frame?.bench_temp_c,r.flow_lpm ?? (Number.isFinite(frame?.flow_pulses_per_s)?frame.flow_pulses_per_s/7.5:null),x.oil_level_pct,r.vibration_mm_s ?? (Number.isFinite(frame?.vibration_raw_rms)?frame.vibration_raw_rms*.05:null),r.light_loss_pct ?? frame?.turbidity_pct,r.flicker_pct,r.duty_pct] : [];
-    const fields = [['Water temperature','°C','DS18B20 probe in the tank'],['Flow','L/min','YF-S201 flow sensor'],['Tank level','%','HC-SR04 ultrasonic'],['Pump vibration','mm/s','ADXL345 on the pump'],['Turbidity','% light lost','White LED and LDR'],['Bubble flicker','%','Variation in transmitted light'],['Pump setting','% duty','Motor controller']];
+    const frame = m?.bundle?.live;
+    const values = demo ? [26+t/12,3.4-.012*t,85,1.5+.02*t,3+t/5,.6+.01*t,80] : live ? Rig.bench(frame) : [];
+    const fields = [['Water temperature','°C','DS18B20 probe in the tank'],['Flow','L/min','YF-S201 flow sensor'],['Tank level','%','HC-SR04 ultrasonic'],['Pump vibration','mm/s','Analog RMS signal'],['Turbidity','% light lost','White LED and LDR'],['Filter ΔP','bar','Filter potentiometer · A1'],['Pump ΔP','bar','Pump potentiometer · A2']];
     const state = live ? m.st : 'nd';
     $('lab-state').innerHTML = `${IC[state]} ${demo?'Simulated run':SN[state]}`;
     $('lab-head').textContent = demo?'Simulated water loop':live?'Lab rig reporting':m?.linkOff||S.api.state==='disabled'?'Cloud disconnected':'Waiting for the board';
@@ -1158,10 +1158,10 @@
     $('lab-play').hidden = !!live;
     $('lab-play').textContent = demo?'Stop simulation':'Play a simulated run';
     $('lab-health').textContent = live && m.h!=null?Math.round(m.h)+'/100':'—';
-    $('lab-duty').textContent = Number.isFinite(values[6])?Math.round(values[6])+'%':'—';
-    $('lab-episodes').textContent = live && Number.isFinite(r.episodes_24h)?r.episodes_24h:'—';
+    $('lab-duty').textContent = demo?'On':live && typeof frame?.pump_on==='boolean'?(frame.pump_on?'On':'Off'):'—';
+    $('lab-episodes').textContent = live && Number.isFinite(frame?.episodes_24h)?frame.episodes_24h:'—';
     $('lab-readings').innerHTML = fields.map(([label,unit,info],i) => `<div><span>${label}</span><p><strong>${Number.isFinite(values[i])?num(values[i],i===6?0:2):'—'}</strong> ${unit}</p><span>${info}</span></div>`).join('');
-    $('lab-model').textContent = demo?'Simulation only. No trained forecast.':live?m.note||m.reason||'Waiting for a model assessment.':'No assessment yet. The model needs valid running data.';
+    $('lab-model').textContent = demo?'Simulation only. No trained forecast.':live?(m.bundle?.currentForecast?.trained?'Trained forecast':m.bundle?.currentForecast?'Persistence baseline · No trained model':'Waiting for an assessment.'):'No assessment yet. The model needs valid running data.';
   }
   $('customer-search').addEventListener('input',customersView);
   $('lab-play').addEventListener('click',()=>{ labDemo=labDemo?0:Date.now(); labView(); });
@@ -1275,7 +1275,7 @@
     const sm = sampleIds.has(id) && sample.find(m => m.id === id);   /* a sample-fleet ID keeps its site and model */
     return Object.assign({ id }, sm ? { site: sm.s, type: sm.type, unit: sm.unit } : {}, (C.liveMachines || {})[id]);
   };
-  const cloudKnows = id => sampleIds.has(id) || Object.prototype.hasOwnProperty.call(C.liveMachines || {}, id);
+  const cloudKnows = id => Object.prototype.hasOwnProperty.call(C.liveMachines || {}, id);
   async function refreshOne(id) {
     const res = await API.get('status', id);
     S.live[id] = trackAlert(API.toMachine(metaOf(id), res));

@@ -6,6 +6,12 @@ window.Rig = (() => {
   const ready=fetch('/spec.json').then(r=>r.json()).then(d=>{config=d;spec=d.spec})
   const states=['healthy','warning','critical']
   const stamp=ms=>new Date(ms).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'medium'})
+  function bench(l){
+    const read=(i,k,scale=1)=>l && !l.can_fault && (l.sensor_ok & (1<<i)) && Number.isFinite(l[k]) ? l[k]*scale : null
+    const temp=read(0,'bench_temp_c'),echo=read(3,'echo_us')
+    const level=temp==null || echo==null ? null : Math.max(0,Math.min(100,(spec.height+spec.full_gap-echo*(331.3+.606*temp)/20000)*100/spec.height))
+    return [temp,read(1,'flow_pulses_per_s',1/spec.hz),level,read(4,'vibration_raw_rms',spec.mm_s),read(2,'turbidity_pct'),read(5,'filter_dp_bar'),read(6,'pump_dp_bar')]
+  }
   function map(b){
     const id=b.asset_id,l=b.live,p=b.prediction
     const mismatch=l && (l.profile_hash!==config.profile_hash||l.thresholds_hash!==config.thresholds_hash)
@@ -116,5 +122,5 @@ window.Rig = (() => {
     }
     connect()
   }
-  return {ready,map,render,init,summary}
+  return {ready,map,render,init,summary,bench}
 })()

@@ -44,7 +44,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
     <div class="pop acp" id="acp" hidden>
      <div class="ah"><b id="who-n"></b><span id="who"></span><span class="conn" id="conn" role="status">Connecting…</span></div>
      <a class="mi" href="#data"><svg class="mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.5 7.5 0 0 0-2.6-1.5L14 2.6h-4l-.5 2.4a7.5 7.5 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9a7.5 7.5 0 0 0 2.6 1.5l.5 2.4h4l.5-2.4a7.5 7.5 0 0 0 2.6-1.5l2.3.9 2-3.4Z"/></svg>Settings</a>
-     <a class="mi" id="fl-lnk" href="https://hicore-flow.vercel.app/" target="_blank" rel="noopener" hidden><svg class="mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="M7 11l10-4M7 13l10 4"/></svg>Cloud data flow</a>
+     <a class="mi" id="fl-lnk" href="https://github.com/getthecodeoutofit/HICORE/blob/main/README.md#what-is-running" target="_blank" rel="noopener" hidden><svg class="mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="M7 11l10-4M7 13l10 4"/></svg>Cloud data flow</a>
      <button class="mi" id="so-btn" type="button" hidden><svg class="mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4.5h3.5a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H14"/><path d="M10 16.5 5.5 12 10 7.5M5.5 12H15"/></svg>Sign out</button>
     </div></div>
   </div>
@@ -82,11 +82,11 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  <p class="mut sm">HICORE lab · Water loop on the lab bench</p>
  <div class="mhd"><h1>hicore-node-1</h1><span class="tag" id="lab-state"></span></div>
  <div class="verdict nd"><div><p class="big" id="lab-head"></p><p id="lab-note"></p>
- <div class="acts"><a class="btn pri" href="https://hicore-flow.vercel.app/bridge.html" target="_blank" rel="noopener">Connect board</a><button type="button" class="btn" id="lab-play">Play a simulated run</button><a href="https://hicore-flow.vercel.app/" target="_blank" rel="noopener">Cloud data flow →</a></div></div>
+ <div class="acts"><a class="btn pri" href="#m-hicore-node-1">Open Node 1</a><button type="button" class="btn" id="lab-play">Play a simulated run</button><a href="https://github.com/getthecodeoutofit/HICORE/blob/main/README.md#what-is-running" target="_blank" rel="noopener">Cloud data flow →</a></div></div>
  <dl class="figs"><div><dt>Health out of 100</dt><dd id="lab-health">—</dd></div><div><dt>Pump</dt><dd id="lab-duty">—</dd></div><div><dt>Episodes</dt><dd id="lab-episodes">—</dd><p>in the last 24 pump-hours</p></div></dl></div>
- <div class="sf" id="lab-readings"></div><p class="mut sm">Water-loop readings. The two pressure knobs simulate hydraulic loads.</p>
+ <div class="sf" id="lab-readings"></div><p class="mut sm">Water-loop readings. The two pressure knobs simulate hydraulic loads. Pressure is shown in excavator-equivalent bar.</p>
  <h2>The rig’s model</h2><p id="lab-model" class="mut"></p>
- <details class="fold"><summary>What the rig measures, and what it can’t</summary><div>The probe measures temperature, the flow meter counts pulses and the ultrasonic sensor measures the gap. Light loss and flicker are proxies. The rig cannot measure actual oil chemistry, hydraulic pressure or case drain.</div></details>
+ <details class="fold"><summary>What the rig measures, and what it can’t</summary><div>The probe measures temperature, the flow meter counts pulses and the ultrasonic sensor measures the gap. Light loss is a cleanliness proxy. The rig cannot measure actual oil chemistry, hydraulic pressure or case drain.</div></details>
 </div></section>
 <section class="view" data-v="home"><div class="home" id="home">
  <canvas class="gl" id="gl" tabindex="0" aria-label="Globe of your sites. Drag to turn it, scroll or pinch to zoom, arrow keys to move. The site list beside it does the same."></canvas>
