@@ -1,3 +1,4 @@
+import {GET as dashboard} from '../frontend/api/data.js'
 import { redis, archiveKey, configured } from "../store.js";
 const IDS = ["sim-01", "sim-02", "sim-03", "mvp-01"];
 export default async function handler(req, res) {
@@ -5,6 +6,21 @@ export default async function handler(req, res) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   if (req.method !== "GET") return res.status(405).json({ error: "Read only" });
   const { kind, machine } = req.query;
+  if (['fleet','status','socket','thresholds','assets','history','predictions'].includes(kind) || String(machine || '').startsWith('hicore-node-')) {
+    if (!process.env.HICORE_WS_URL && !process.env.HICORE_CLOUD_URL) {
+      const nodes = Array.from({length:5},(_,i)=>({asset_id:'hicore-node-'+(i+1),live:null,history:[],prediction:null}))
+      if(kind==='fleet')return res.status(200).json(nodes)
+      if(kind==='status' && nodes.some(n=>n.asset_id===machine))return res.status(200).json(nodes.find(n=>n.asset_id===machine))
+      return res.status(503).json({error:'Rig cloud not configured'})
+    }
+    try {
+      const response=await dashboard(new Request('https://localhost/api/data?'+new URLSearchParams(req.query),{headers:req.headers}))
+      response.headers.forEach((value,key)=>res.setHeader(key,value))
+      return res.status(response.status).send(await response.text())
+    } catch {
+      return res.status(502).json({error:'Rig service unavailable'})
+    }
+  }
   if (kind === "machines")
     return res.status(200).json(IDS.map((machine_id) => ({ machine_id })));
   if (!["forecast","live"].includes(kind) || !IDS.includes(machine))
