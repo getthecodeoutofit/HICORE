@@ -8,7 +8,7 @@ import { createHash, createHmac } from 'node:crypto';
 //   1. trades the ID card for AWS credentials that last 15 minutes (STS AssumeRoleWithWebIdentity, no signing needed),
 //   2. reads /hicore/api-token with them (SSM GetParameter, signed with AWS Signature Version 4),
 //   3. keeps the token in memory for 10 minutes so most requests skip steps 1 and 2.
-const REGION = 'ap-southeast-2', TOKEN_PARAM = '/hicore/api-token';
+const REGION = process.env.HICORE_REGION || 'ap-southeast-2', TOKEN_PARAM = process.env.HICORE_WS_URL ? '/hicore/rig-v2/vercel' : '/hicore/api-token';
 let cachedToken = null, cachedAt = 0;
 // Called when the cloud refuses the token, so a changed token is read again on the next request.
 export const forgetToken = () => { cachedToken = null; };
@@ -18,7 +18,7 @@ const hmac = (k, d) => createHmac('sha256', k).update(d).digest();
 async function awsCreds(oidc) {
   const q = new URLSearchParams({ Action: 'AssumeRoleWithWebIdentity', Version: '2011-06-15', RoleArn: process.env.AWS_ROLE_ARN,
     RoleSessionName: 'hicore-preview', WebIdentityToken: oidc, DurationSeconds: '900' });
-  const r = await fetch(`https://sts.${REGION}.amazonaws.com/?${q}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(5000) });
+  const r = await fetch(`https://sts.${REGION}.amazonaws.com/`, { method:'POST', body:q, headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(5000) });
   if (!r.ok) throw new Error('sts ' + r.status);
   return (await r.json()).AssumeRoleWithWebIdentityResponse.AssumeRoleWithWebIdentityResult.Credentials;
 }
@@ -39,7 +39,7 @@ async function ssmGet(c) {
   return (await r.json()).Parameter.Value;
 }
 
-async function cloudToken(request) {
+export async function cloudToken(request) {
   if (process.env.HICORE_CLOUD_TOKEN) return process.env.HICORE_CLOUD_TOKEN;
   if (!process.env.AWS_ROLE_ARN) return null;
   if (cachedToken && Date.now() - cachedAt < 600000) return cachedToken;
@@ -60,4 +60,3 @@ export async function cloud(request) {
     return { base: url.replace(/\/$/, ''), token };
   } catch { return 'invalid'; }
 }
-
