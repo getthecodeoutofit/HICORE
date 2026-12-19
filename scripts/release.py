@@ -1,0 +1,53 @@
+from config.core import *
+import subprocess,boto3,os,zipfile,shutil
+def deploy(cf,stack,region,account):
+ get=cf.get_template(StackName=stack,TemplateStage='Original')['TemplateBody']
+ t=json.loads(get) if isinstance(get,str) else get
+ r=t['Resources']
+ if 'Features' not in r:raise ValueError('Upgrade the feature stream first')
+ stage=Path('build/runtime')
+ if stage.exists():shutil.rmtree(stage)
+ model=Path('ml/models/active')
+ meta=model/'metadata.json'
+ selected=[]
+ if meta.is_file():
+  m=json.loads(meta.read_text())
+  if m.get('profile_hash')==HASH and m.get('thresholds_hash')==TH and not m.get('smoke',True):
+   from ml.train import tasks
+   assert set(tasks)==set(m['models'])
+   selected=[meta]+[model/(k+'.onnx') for k in tasks]
+  elif m.get('version') and 'features' in m:raise ValueError('Unusable model. Archive obsolete metadata before deploying baseline')
+ files=[Path('cloud/Dockerfile'),Path('cloud/__init__.py'),Path('ml/__init__.py'),Path('ml/features.py'),Path('ml/infer.py'),*selected]
+ for folder in ['config','cloud/lambdas']:
+  files.extend(p for p in Path(folder).glob('*') if p.suffix in ('.json','.py'))
+ h=hashlib.sha256()
+ for p in sorted(files):
+  dest=stage/'ml/models'/p.name if p in selected else (stage/p if p.name!='Dockerfile' else stage/'Dockerfile')
+  dest.parent.mkdir(exist_ok=True,parents=True)
+  shutil.copy(p,dest)
+  h.update(str(p).encode());h.update(p.read_bytes())
+ rev=h.hexdigest()[:32]
+ uri=r['Predict']['Properties']['ImageUri'].rsplit(':',1)[0]
+ registry=uri.split('/')[0]
+ assert registry.startswith(account+'.dkr.ecr.'+region+'.') and uri.endswith('/hicore-rig-v2-inference')
+ key=r['Ingest']['Properties']['CodeUri'].rsplit('/',1)[0]+'/'+rev+'.zip'
+ bucket,object_key=key.removeprefix('s3://').split('/',1)
+ with zipfile.ZipFile('build/runtime.zip','w',compression=zipfile.ZIP_DEFLATED) as z:
+  for p in files:
+   if p.parts[0] in ['cloud','config'] and p.name!='Dockerfile':z.write(p)
+ boto3.client('s3').upload_file('build/runtime.zip',bucket,object_key,ExtraArgs={'ExpectedBucketOwner':account})
+ ecr=boto3.client('ecr')
+ try:ecr.describe_images(repositoryName=uri.split('/',1)[1],imageIds=[{'imageTag':rev}])
+ except ecr.exceptions.ImageNotFoundException:
+  token=subprocess.check_output(['aws','ecr','get-login-password','--region',region])
+  subprocess.run(['docker','login','--username','AWS','--password-stdin',registry],input=token,check=True)
+  subprocess.run(['docker','build','--platform','linux/amd64','--provenance=false','-t',uri+':'+rev,str(stage)],check=True)
+  subprocess.run(['docker','push',uri+':'+rev],check=True)
+ for k in ['Ingest','Read','Aggregate','Push','Socket']:r[k]['Properties']['CodeUri']=key
+ r['Predict']['Properties']['ImageUri']=uri+':'+rev
+ from botocore.exceptions import ClientError
+ try:cf.update_stack(StackName=stack,TemplateBody=json.dumps(t),Parameters=[dict(ParameterKey=k,UsePreviousValue=True) for k in t['Parameters']],Capabilities=['CAPABILITY_NAMED_IAM','CAPABILITY_AUTO_EXPAND'])
+ except ClientError as e:
+  if 'No updates' in str(e):return
+  raise
+ cf.get_waiter('stack_update_complete').wait(StackName=stack)

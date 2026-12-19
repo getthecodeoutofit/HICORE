@@ -22,7 +22,7 @@ try:
  mqttc.subscribe(f'hicore/{a}/alerts',1)
  if not subscribed.wait(15):raise TimeoutError('Subscribe failed')
  for i in range(35):
-  d=rig.row(17500+i*10,int(time.time()*1000),i)
+  d=rig.row(2100+i*10,int(time.time()*1000),i)
   result=mqttc.publish(f'hicore/{a}/telemetry',json.dumps(d),qos=1)
   result.wait_for_publish(10)
   if not result.is_published():raise TimeoutError('PUBACK')

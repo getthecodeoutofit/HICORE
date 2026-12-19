@@ -42,14 +42,29 @@ if 'destroy' in sys.argv:
  s=state()
  if s:
   out=outputs(s)
-  for i in range(1,6):cert(out[f'Node{i}'],out[f'Node{i}Policy'],True)
+  for i in range(1,6):
+   a=out[f'Node{i}']
+   arns=iot.list_thing_principals(thingName=a)['principals']
+   if not arns:continue
+   if len(arns)>1:raise ValueError('Multiple certificates, check ownership')
+   cid=arns[0].split('/')[-1];directory=vault/a;directory.mkdir(exist_ok=True)
+   if not (directory/'arn').exists():
+    if json.loads(Path('cloud-config.json').read_text()).get(f'Cert{i}Arn')!=arns[0]:raise ValueError('Unrecognized certificate')
+    (directory/'arn').write_text(arns[0])
+   cert(a,out[f'Node{i}Policy'],True)
+   if 'DashboardRoleArn' in out:
+    ssm=boto3.client('ssm')
+    try:ssm.delete_parameter(Name=f'/hicore/rig-v2/devices/{a}/{cid}')
+    except ssm.exceptions.ParameterNotFound:pass
   run('sam','delete','--stack-name',stack,'--region',region,'--no-prompts')
  sys.exit()
-email=os.environ['ALERT_EMAIL'];origin=os.environ.get('ORIGIN','https://hicore.vercel.app')
+existing=state()
+managed=bool(existing and 'DashboardRoleArn' in outputs(existing))
+email=os.environ.get('ALERT_EMAIL','');origin=os.environ.get('ORIGIN','https://hicore.vercel.app')
 endpoint=iot.describe_endpoint(endpointType='iot:Data-ATS')['endpointAddress']
 sign=vault/'sign'
-if not sign.exists():sign.write_text(secrets.token_hex(32))
-if not (Path('frontend/.vercel/project.json').exists() or (os.environ.get('VERCEL_PROJECT_ID') and os.environ.get('VERCEL_ORG_ID'))):
+if not managed and not sign.exists():sign.write_text(secrets.token_hex(32))
+if not (Path('.vercel/project.json').exists() or Path('frontend/.vercel/project.json').exists() or (os.environ.get('VERCEL_PROJECT_ID') and os.environ.get('VERCEL_ORG_ID'))):
  raise RuntimeError('Link the existing dashboard first with (cd frontend && vercel link)')
 for tool in ['vercel','sam','docker','pio','cfn-lint','node']:
  if not shutil.which(tool):raise RuntimeError('Missing tool '+tool)
@@ -58,28 +73,37 @@ run('docker','info','--format','{{.ServerVersion}}')
 run('python','-m','scripts.configure')
 run('node','tests/proxy.mjs')
 run('python','-m','ml.validate_datasets')
-run('python','-m','unittest','tests.test_system')
+run('python','-m','unittest','tests.test_system','tests.leakage')
 run('python','cloud/template.py')
 run('cfn-lint','template.json')
 run('pio','run')
-stage=Path('build/runtime')
-if stage.exists():shutil.rmtree(stage)
-for name in ['config','cloud','ml']:
- for p in Path(name).rglob('*'):
-  if p.is_file() and (p.suffix in ('.onnx','.json','.py') and (name!='ml' or p.name in ('__init__.py','infer.py','metadata.json') or p.suffix=='.onnx')):
-   (stage/p).parent.mkdir(exist_ok=True,parents=True);shutil.copy(p,stage/p)
-shutil.copy('cloud/Dockerfile',stage)
-run('sam','build','-t','template.json','--build-dir','.aws-sam/build')
-run('sam','deploy','--stack-name',stack,'--region',region,'--resolve-s3','--resolve-image-repos','--capabilities','CAPABILITY_IAM','--no-fail-on-empty-changeset','--no-confirm-changeset','--parameter-overrides','Origin='+origin,'Email='+email,'Endpoint='+endpoint,'Signing='+sign.read_text())
+if managed:
+ from scripts.release import deploy
+ deploy(cf,stack,region,account)
+else:
+ if not email:raise ValueError('Set ALERT_EMAIL')
+ stage=Path('build/runtime')
+ if stage.exists():shutil.rmtree(stage)
+ for name in ['config','cloud','ml']:
+  for p in Path(name).rglob('*'):
+   if p.is_file() and p.suffix in ('.onnx','.json','.py') and (name!='ml' or p.name in ('__init__.py','infer.py','features.py') or p.parent==Path('ml/models/active') and (p.name=='metadata.json' or p.suffix=='.onnx')):
+    (stage/p).parent.mkdir(exist_ok=True,parents=True);shutil.copy(p,stage/p)
+ shutil.copy('cloud/Dockerfile',stage)
+ run('sam','build','-t','template.json','--build-dir','.aws-sam/build')
+ run('sam','deploy','--stack-name',stack,'--region',region,'--resolve-s3','--resolve-image-repos','--capabilities','CAPABILITY_IAM','--no-fail-on-empty-changeset','--no-confirm-changeset','--parameter-overrides','Origin='+origin,'Email='+email,'Endpoint='+endpoint,'Signing='+sign.read_text())
 s=state();out=outputs(s);out.update(Account=account,Region=region,StackArn=s['StackId'])
-for i in range(1,6):out[f'Cert{i}Arn']=cert(out[f'Node{i}'],out[f'Node{i}Policy'])
+for i in range(1,6):
+ a=out[f'Node{i}']
+ arns=iot.list_thing_principals(thingName=a)['principals']
+ out[f'Cert{i}Arn']=arns[0] if managed and len(arns)==1 else cert(a,out[f'Node{i}Policy'])
 Path('certs/root.pem').write_bytes(urllib.request.urlopen('https://www.amazontrust.com/repository/AmazonRootCA1.pem',timeout=20).read())
 Path('cloud-config.json').write_text(json.dumps(out,indent=2))
-public=dict(HICORE_CLOUD_URL=out['ApiUrl'],HICORE_WS_URL=out['WsUrl'],HICORE_REGION=region,HICORE_MACHINE_IDS=','.join(out[f'Node{i}'] for i in range(1,6)),HICORE_LIVE=out['Live'],HICORE_HISTORY=out['History'],HICORE_PRED=out['Pred'],HICORE_API_ID=out['Rest'])
+public=dict(HICORE_CLOUD_URL=out['ApiUrl'],HICORE_WS_URL=out['WsUrl'],HICORE_REGION=region,HICORE_MACHINE_IDS=','.join(out[f'Node{i}'] for i in range(1,6)),HICORE_FEATURES=out['Features'],HICORE_LIVE=out['Live'],HICORE_HISTORY=out['History'],HICORE_PRED=out['Pred'],HICORE_API_ID=out['Rest'])
 Path('.env.example').write_text(''.join(k+'='+v+'\n' for k,v in {**out,**public}.items())+'HICORE_CLOUD_TOKEN=\nHICORE_WS_SIGNING=\nAWS_ROLE_ARN=\n')
-secret=boto3.client('apigateway').get_api_key(apiKey=out['Access'],includeValue=True)['value']
-os.chdir('frontend')
-for key,value in dict(public,HICORE_CLOUD_TOKEN=secret,HICORE_WS_SIGNING=sign.read_text()).items():
+if managed:public['AWS_ROLE_ARN']=out['DashboardRoleArn']
+else:public.update(HICORE_CLOUD_TOKEN=boto3.client('apigateway').get_api_key(apiKey=out['Access'],includeValue=True)['value'],HICORE_WS_SIGNING=sign.read_text())
+if not Path('index.html').exists() or Path('frontend/.vercel/project.json').exists() and not Path('.vercel/project.json').exists():os.chdir('frontend')
+for key,value in public.items():
  run('vercel','env','add',key,'production','--force','--yes',data=value)
 run('vercel','deploy','--prod','--yes')
 for kind in ['fleet','status&machine=hicore-node-2']:

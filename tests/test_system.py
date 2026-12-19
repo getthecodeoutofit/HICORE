@@ -20,6 +20,8 @@ class Tests(unittest.TestCase):
    db.create_table(TableName=name,KeySchema=[dict(AttributeName='asset_id',KeyType='HASH'),dict(AttributeName='ts_epoch_ms',KeyType='RANGE')],AttributeDefinitions=[dict(AttributeName='asset_id',AttributeType='S'),dict(AttributeName='ts_epoch_ms',AttributeType='N')],BillingMode='PAY_PER_REQUEST')
   os.environ['Dead']=boto3.client('sqs').create_queue(QueueName='reject')['QueueUrl']
   from cloud.lambdas import app
+  from ml import infer
+  old=infer.root;infer.root=Path('build/no-trained-model');self.addCleanup(setattr,infer,'root',old)
   a='hicore-node-2';rig=Rig(a,cases[1]);ms=int(time.time()*1000)-30000
   for i in range(31):
    e=dict(rig.row(1800+i*10,ms+1000*i,i),topic_asset=a,received=ms+1000*i)
@@ -41,6 +43,7 @@ class Tests(unittest.TestCase):
   self.assertEqual(broker.publish.call_args.kwargs['topic'],'hicore/'+a+'/alerts')
   status=json.loads(app.api(dict(path='/status',queryStringParameters={'asset':a}),None)['body'])
   self.assertEqual(len(status['prediction']['curve']),4)
+  self.assertEqual(len(app.rows('Features',a)),1)
   self.assertEqual(len(app.rows('Pred',a)),1)
   self.assertEqual(len(status['history']),31)
   db.create_table(TableName='clients',KeySchema=[dict(AttributeName='id',KeyType='HASH')],AttributeDefinitions=[dict(AttributeName='id',AttributeType='S')],BillingMode='PAY_PER_REQUEST')

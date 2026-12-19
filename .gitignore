@@ -35,3 +35,5 @@ ml/work/
 *.parquet
 *.sqlite*
 firmware/**/secrets.h
+template.json
+.pioenvs/
