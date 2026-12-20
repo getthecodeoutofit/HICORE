@@ -1,3 +1,4 @@
+import { excavators } from './_excavators.js';
 // HICORE data gateway (a Vercel Function, served at /api/data).
 //
 // Why it exists: the HICORE cloud on AWS (Amazon Web Services) needs a secret token. A browser can't keep a
@@ -6,8 +7,8 @@
 //
 // Rules it enforces:
 //   - GET only. Nothing a visitor sends can change data in the cloud.
-//   - Three routes only: ?kind=machines, ?kind=fleet (every allowed machine's status in one call) and
-//     ?kind=status&machine=<machine ID>.
+//   - source=demo runs the local excavator simulator without cloud credentials or AWS writes.
+//   - The rig adapter owns its cloud routes. The standard API below supports machines, fleet and status.
 //   - Vercel's own _vercel... query settings (such as a share link) are ignored.
 //   - Only machine IDs on the allowed list, in the form SEM-0007 (3-letter customer code, 4-digit number).
 //   - Only the fields listed in STATUS_FIELDS are passed on; anything else the cloud sends is dropped.
@@ -43,6 +44,8 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), {
 
 import {rig} from './_rig.js'
 export async function GET(request) {
+  const params = new URL(request.url).searchParams;
+  if (params.get("source") === "demo") return excavators(params, json);
   if(process.env.HICORE_WS_URL)return rig(request,json)
   const q = new URL(request.url).searchParams;
   const kind = q.get('kind'), mid = q.get('machine'), ids = allowedIds();
