@@ -16,7 +16,7 @@ window.Rig = (() => {
   const validRisk=v=>Number.isFinite(v)&&v>=0&&v<=1
   const risk=c=>c.probabilities?.[8]??c.probability
   const partName={pump:'Pump',filter:'Filter',oil:'Oil'}
-  const source=m=>[(m.bundle?.live?.source==='sim'||m.id!=='hicore-node-1')&&'Test machine',m.bundle?.online?'Live':'Not connected'].filter(Boolean).join(' · ')
+  const source=m=>[(m.bundle?.live?.source==='sim'||m.bundle?.live?.fw_version==='hardcoded-test-1'||m.id!=='hicore-node-1')&&'Test machine',m.bundle?.online?'Live':'Not connected'].filter(Boolean).join(' · ')
   const hours=n=>n+' '+(n===1?'hour':'hours')
   function serviceTime(p,c){
     if(!p?.trained)return null
@@ -83,9 +83,11 @@ window.Rig = (() => {
     if(sensorIssue)result.sensor_fault={
       sensor:[...(l.can_fault?['CAN']:[]),...invalid.map(k=>names[spec.fields.indexOf(k)])].join(', '),
       value:issues.join(', ')||'Check connection',reason:'Verify the connection and readings. Some values may be held from earlier samples.'}
-    return Object.assign(result,{readings,part_scores:scores,condition:['ok','plan','act'][rank]||'nodata',
+    const condition=['ok','plan','act'][rank]||'nodata'
+    const affected=rank>0&&!sensorIssue?focus({bundle,st:condition}):null
+    return Object.assign(result,{readings,part_scores:scores,condition,
       health:currentForecast?.trained&&part&&!result.sensor_fault?Math.round(100*(1-scores[part])):null,
-      assessed_at:l.timestamp,inspect_now:rank===2,problem:rank>0&&!sensorIssue&&scores[part]>=.5?part:null,
+      assessed_at:l.timestamp,inspect_now:rank===2,problem:affected?.key||null,
       note:l.source==='sim'?'Test machine':'Live'})
   }
   function summary(m){

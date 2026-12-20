@@ -18,7 +18,7 @@
   const addD = n => { const d = day0(nowD()); d.setDate(d.getDate() + n); return d; };
   const dayIdx = d => Math.round((day0(d) - day0(nowD())) / 864e5);
   const ago = m => m == null ? 'never' : m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
-  const since = m => { const d = new Date(API.now() - m * 6e4); return m < 1440 ? ft(d) : `${fd(d)}, ${ft(d)}`; };
+  const since = (m, at) => { const d = new Date(at ?? API.now() - m * 6e4); return m < 1440 ? ft(d) : `${fd(d)}, ${ft(d)}`; };
   const inr = n => '₹' + Math.round(n).toLocaleString('en-IN');
   const roundEstimate = n => Math.round(n / 1000) * 1000;
   const num = (v, dp) => typeof v === 'number' && isFinite(v) ? v.toLocaleString('en-IN', { minimumFractionDigits: dp, maximumFractionDigits: dp }) : '—';
@@ -369,7 +369,7 @@
     box.innerHTML = html;
     if (key) {
       const next = [...box.querySelectorAll('article,li')].find(x => x.querySelector('a')?.hash === key);
-      (next?.querySelectorAll('a,button')[index] || $(id === 'tc' ? 'blocked' : 'gq')).focus({ preventScroll: true });
+      (next?.querySelectorAll('a,button')[index] || $(id === 'tc' ? 'attention' : 'gq')).focus({ preventScroll: true });
     }
   }
 
@@ -427,13 +427,15 @@
   function today() {
     fillSiteSelect();
     const adm = (U() || {}).role === 'admin';
-    const customer = U()?.role === 'customer', metrics = $('stake').closest('.decision'), filters = $('tk');
-    const more = $('fall').querySelector('div');
-    if (customer && !more.contains(filters)) more.prepend(filters);
-    if (!customer && more.contains(filters)) $('attention').before(filters);
-    if (customer && !blockedOnly) {
-      if (!more.contains(metrics)) filters.before(metrics);
-    } else if (more.contains(metrics)) $('today-health').before(metrics);
+    const customer = U()?.role === 'customer', metrics = $('stake').closest('.decision');
+    const more = $('fall').querySelector('div'), cloud = $('owner-cloud');
+    const detailed = !customer || blockedOnly;
+    if (!detailed) {
+      if (!more.contains(metrics)) more.prepend(metrics, cloud);
+    } else if (more.contains(metrics)) {
+      $('today-health').before(metrics);
+      $('tk').before(cloud);
+    }
     $('cf-l').hidden = !adm;
     if (adm) $('cf').innerHTML = '<option value="">All customers</option>' + HC.CUSTOMERS.map(c => `<option value="${c.code}"${c.code === custF ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
     const all = machines().filter(m => !siteF || m.s === siteF), c = { act: 0, plan: 0, ok: 0, nd: 0 };
@@ -446,12 +448,23 @@
     $('ts').textContent = all.length ? [all.some(m => m.src === 'sample') && 'Sample fleet included',
       c.nd && c.nd + ' without data', nsc && nsc + ' sensor checks'].filter(Boolean).join(' · ') :
       'No machines in this selection. Check the filters or sample fleet setting.';
-    $('tk').innerHTML = ['act', 'plan', 'ok', 'nd'].map((s, i) => `<button type="button" class="${s}" data-f="${s}" style="--i:${i}" aria-pressed="${filt === s}"><b>${c[s]}</b>${chip(s)}</button>`).join('');
+    if (!$('tk').childElementCount) {
+      $('tk').innerHTML = ['act', 'plan', 'ok', 'nd'].map((s, i) => `<button type="button" class="${s}" data-f="${s}" style="--i:${i}"><b></b>${chip(s)}</button>`).join('');
+    }
+    for (const button of $('tk').children) {
+      const key = button.dataset.f;
+      button.querySelector('b').textContent = c[key];
+      button.setAttribute('aria-pressed', String(filt === key));
+    }
     $('fc').hidden = !filt;
     cloudMachines(all);
     const d = decisions(all);
     const nodesOnly = all.length && all.every(m => m.id.startsWith('hicore-node-'));
-    if (nodesOnly) {
+    if (!detailed && all.length) {
+      $('ts').textContent = [`${d.reporting} of ${all.length} machines sending data`,
+        nsc && nsc + (nsc === 1 ? ' sensor needs checking' : ' sensors need checking'),
+        all.some(m => m.src === 'sample') && 'Sample fleet included'].filter(Boolean).join(' · ');
+    } else if (nodesOnly) {
       const first = all.filter(isFault).sort(byRank)[0];
       const message = first ? [first.id, Rig.outlook(first) || Rig.summary(first), first.st === 'act' ? 'Inspect now' : 'Plan an inspection'].filter(Boolean).join(' · ') :
         all.some(m => m.linkOff) ? 'Monitoring unavailable. Check the cloud connection.' :
@@ -471,23 +484,34 @@
     $('trust').textContent = d.closed ? d.hits + ' of ' + d.closed : '—';
     $('attention').textContent = blockedOnly ? 'Blocked / delayed · ' + d.blocked : 'Needs your attention';
     const blockedIds = new Set(d.rows.filter(r => r.severity).map(r => r.m.id));
-    const cards = d.rows.filter(r => r.severity || (!blockedOnly && (r.m.st !== 'ok' || r.m.sensor))).sort(byDecision);
+    const cards = d.rows.filter(r => r.severity || (!blockedOnly && (r.m.st !== 'ok' || r.m.sensor)))
+      .sort(detailed ? byDecision : (a, b) => byRank(a.m, b.m));
+    $('tc').closest('.pg').classList.toggle('detailed', detailed);
     const html = cards.map((row, i) => {
       const { m, list, label, extra } = row;
       const fx = HC.F[m.f], st = m.st === 'ok' && m.sensor ? 'sc' : m.st;
-      const what = m.bundle && isFault(m) ? Rig.summary(m) : m.st === 'nd' ? (m.linkOff ? 'Not connected yet' : 'No data') :
-        m.st === 'ok' ? (m.sensor ? m.sensor + ' sensor' : 'Service booking') : fx?.short || 'Needs a look';
-      const line = Rig.outlook(m) || (m.st === 'nd' ? (m.last != null ? 'Last data ' + since(m.last) : 'Check unit and signal') :
-        m.st === 'ok' ? m.sensorVal || jobOf(m)?.task || 'Check visit' :
-        m.svc ? win(m) : (m.st === 'act' ? 'Inspect soon' : 'Plan an inspection'));
-      const delay = list.length ? list.filter(x => list.length === 1 || x.reason !== 'To confirm').map(blockerText).join(' · ') : label;
-      const cost = extra == null ? '' : ` · <span>${extra >= 0 ? '+' : '−'}${inr(Math.abs(extra))} if delayed 4 wk</span>`;
+      const affected = m.bundle && isFault(m) && Rig.parts(m).filter(x => x.rank > 0).map(x => x.name).join(', ');
+      const what = m.st === 'nd' ? (m.linkOff ? 'Not connected yet' : 'No data') :
+        m.st === 'ok' ? (m.sensor ? m.sensor + ' sensor' : 'Service booking') :
+        m.bundle ? (affected || 'Needs a look') : fx?.short || 'Needs a look';
+      const outlook = Rig.outlook(m);
+      const last = m.bundle?.live?.ts_epoch_ms || m.bundle?.history.at(-1)?.ts_epoch_ms;
+      const line = m.bundle?.mismatch ? 'Readings paused. Contact HICORE support.' :
+        m.st === 'nd' ? (m.linkOff ? 'Not connected to the HICORE cloud yet.' : m.last != null ? `No data since ${since(m.last, last)}.` : 'No data yet.') :
+        m.st === 'ok' ? (m.sensor ? `Check the ${esc(m.sensor.toLowerCase())} sensor at the next stop.` : esc(jobOf(m)?.task || 'Check visit')) :
+        m.svc?.kind === 'now' ? '<b>Inspect now</b>' :
+        outlook ? esc(outlook) :
+        m.svc ? `${m.st === 'act' ? 'Service' : 'Plan a service'} by <b>${esc(win(m))}</b>` : (m.st === 'act' ? 'Inspect soon.' : 'Plan an inspection.');
+      let details = `<p class="cl">${line}</p>`;
+      if (detailed) {
+        const delay = list.length ? list.filter(x => list.length === 1 || x.reason !== 'To confirm').map(blockerText).join(' · ') : label;
+        const cost = extra == null ? '' : ` · <span>${extra >= 0 ? '+' : '−'}${inr(Math.abs(extra))} if delayed 4 wk</span>`;
+        details = `<div class="details">${details}<p class="delay"><b>${esc(delay)}</b>${cost}</p>${partsLine(row)}</div>`;
+      }
       return `<article class="card ${m.st === 'ok' ? '' : m.st}" data-go="m-${esc(m.key)}" style="--i:${i}">
         <div class="top">${chip(st)}<span class="mut sm">${esc(site(m).short)}</span></div>
         <h3><a href="#m-${esc(m.key)}">${esc(m.id)}</a> · ${esc(what)}</h3>
-        <div class="details"><p class="cl">${esc(line)}</p>
-        <p class="delay"><b>${esc(delay)}</b>${cost}</p>${partsLine(row)}</div>
-        <div class="acts">${actBtns(m)}${callButton(row)}</div></article>`;
+        ${details}<div class="acts">${actBtns(m)}${detailed ? callButton(row) : ''}</div></article>`;
     }).join('') || `<p class="empty">${blockedOnly ? 'No blocked or delayed machines.' : 'Nothing needs your attention right now.'}</p>`;
     updateList('tc', html);
 
