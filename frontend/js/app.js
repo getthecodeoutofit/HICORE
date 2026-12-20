@@ -461,7 +461,7 @@
       <td>${m.st === 'nd' ? (m.linkOff ? 'Not connected' : m.src === 'live' ? 'No current assessment' : 'Unit offline') : m.f ? esc(HC.F[m.f].short) : m.sensor ? esc(m.sensor) + ' sensor' : '—'}</td>
       <td>${m.svc ? esc(win(m)) : m.st === 'ok' ? 'Routine only' : '—'}</td>
       <td>${ring(m.h, m.st, 42)}</td>
-      <td class="${m.last == null || m.last > 15 ? 'mut' : ''}">${ago(m.last)}</td></tr>`).join('') || '<tr><td colspan="6" class="mut">No machines match.</td></tr>';
+      <td class="${!unitReporting(m) ? 'mut' : ''}">${ago(m.last)}</td></tr>`).join('') || '<tr><td colspan="6" class="mut">No machines match.</td></tr>';
   }
 
   /* ================= SITES ================= */
@@ -749,7 +749,7 @@
   /* Customer and admin: what needs a mechanic, what is booked, what is done. */
   function serviceView() {
     const vis = visIds(), js = S.jobs.filter(j => vis.has(j.m)), delays = blockers();
-    const need = machines().filter(m => (m.st === 'act' || m.st === 'plan') && m.f && !jobOf(m)).sort(byRank);
+    const need = machines().filter(m => (m.st === 'act' || m.st === 'plan') && (m.f || m.bundle) && !jobOf(m)).sort(byRank);
     $('kbs').textContent = `${need.length} ${need.length === 1 ? 'machine needs' : 'machines need'} a mechanic · ${js.filter(j => j.s === 'sched').length} booked`;
     const card = (j, k) => {
       const m = byId(j.m), c = HC.COST[j.f] || HC.COST.pump, key = m ? m.key : j.m.toLowerCase();
@@ -759,7 +759,7 @@
         ${k === 'done' && j.rep ? `<p class="sm mut">${esc(repText(j.rep))}</p>` : ''}</div>`;
     };
     const cols = [
-      ['To book', need.map(m => `<div class="job"><p class="sm mut"><a href="#m-${esc(m.key)}">${esc(m.id)}</a> · ${esc(site(m).short)}</p><p><b>${esc(HC.F[m.f].job)}</b></p><p class="sm">${chip(m.st)} Needed: ${m.svc ? esc(byWhen(m)) : 'soon'}.</p><div class="acts"><button class="btn pri" type="button" data-bk="${esc(m.key)}">Book a mechanic</button></div></div>`)],
+      ['To book', need.map(m => !m.f ? `<div class="job"><b>${esc(m.id)}</b> ${chip(m.st)}<p>Review the recorded condition and schedule inspection.</p><a class="btn" href="./#m-${esc(m.key)}/maintenance">Open maintenance</a></div>` : `<div class="job"><p class="sm mut"><a href="#m-${esc(m.key)}">${esc(m.id)}</a> · ${esc(site(m).short)}</p><p><b>${esc(HC.F[m.f].job)}</b></p><p class="sm">${chip(m.st)} Needed: ${m.svc ? esc(byWhen(m)) : 'soon'}.</p><div class="acts"><button class="btn pri" type="button" data-bk="${esc(m.key)}">Book a mechanic</button></div></div>`)],
       ['Booked', js.filter(j => j.s === 'sched').sort((a, b) => a.due.localeCompare(b.due)).map(j => card(j, 'sched'))],
       ['Done', js.filter(j => j.s === 'done').sort((a, b) => b.done.localeCompare(a.done)).map(j => card(j, 'done'))]
     ];
@@ -834,11 +834,12 @@
   $('rt').addEventListener('input', e => { const k = e.target.id.slice(2), v = Number(e.target.value); if (k in S.rates && isFinite(v) && v >= 0) { S.rates[k] = v; save(); } });
 
   /* ================= UNITS ================= */
+  function unitReporting(m) { return m.bundle ? m.bundle.online : m.last != null && m.last <= 15; }
   function unitsView() {
-    const all = machines(), on = all.filter(m => m.last != null && m.last <= 15).length;
+    const all = machines(), on = all.filter(unitReporting).length;
     $('sysh').textContent = `${on} of ${all.length} HICORE units sending data`;
     $('sys').innerHTML = all.slice().sort((a, b) => (b.last == null ? 1e9 : b.last) - (a.last == null ? 1e9 : a.last)).map(m => {
-      return `<tr><td><a href="#m-${esc(m.key)}"><b>${esc(m.id)}</b></a><br><span class="sm mut">${esc(site(m).short)}</span></td><td>${esc(m.unit)}</td><td>${m.last == null || m.last > 15 ? chip('nd') + ' ' : ''}${ago(m.last)}</td><td>${esc(m.sig)}</td><td>${m.q ? `${m.q.toLocaleString('en-IN')} readings, ${m.last > 15 ? 'will upload on reconnect' : 'uploading now'}` : m.src === 'live' ? '—' : 'Nothing'}</td></tr>`;
+      return `<tr><td><a href="#m-${esc(m.key)}"><b>${esc(m.id)}</b></a><br><span class="sm mut">${esc(site(m).short)}</span></td><td>${esc(m.unit)}</td><td>${!unitReporting(m) ? chip('nd') + ' ' : ''}${ago(m.last)}</td><td>${esc(m.sig)}</td><td>${m.q ? `${m.q.toLocaleString('en-IN')} readings, ${m.last > 15 ? 'will upload on reconnect' : 'uploading now'}` : m.src === 'live' ? '—' : 'Nothing'}</td></tr>`;
     }).join('');
   }
 

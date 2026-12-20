@@ -9,14 +9,15 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 <title>HICORE fleet dashboard</title>
 <meta name="description" content="HICORE hydraulic health monitoring for excavator fleets: what needs doing, by when, and what it costs.">
 <link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/rajdhani-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+
 <link rel="icon" href="brand/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="brand/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="brand/apple-touch-icon.png">
-<link rel="stylesheet" href="styles.css">
-<link rel="stylesheet" href="js/archive.css">
 </head>
 <body>
+<template id="classic">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="js/archive.css">
 <a class="skip" href="#main">Skip to content</a>
 <header class="hd">
  <div class="wrap hdw">
@@ -41,7 +42,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
   <div class="more" id="more"><button class="mbtn" id="more-b" type="button" aria-expanded="false" aria-controls="more-p">More <svg class="chv" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div class="pop" id="more-p" hidden></div></div>
   <div class="hdr">
    <div class="acw"><button class="acb" id="acb" type="button" aria-expanded="false" aria-controls="acp" aria-label="Account, settings and sign out"><span class="av"><span id="av"></span><i id="av-d"></i></span><span class="acn" id="acn"></span><svg class="chv" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-    <div class="pop acp" id="acp" hidden>
+    <div class="pop acp" id="acp" hidden><a href="./#today">Operations workspace</a>
      <div class="ah"><b id="who-n"></b><span id="who"></span><span class="conn" id="conn" role="status">Connecting…</span></div>
      <a class="mi" href="#data"><svg class="mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.5 7.5 0 0 0-2.6-1.5L14 2.6h-4l-.5 2.4a7.5 7.5 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9a7.5 7.5 0 0 0 2.6 1.5l.5 2.4h4l.5-2.4a7.5 7.5 0 0 0 2.6-1.5l2.3.9 2-3.4Z"/></svg>Settings</a>
      <a class="mi" id="fl-lnk" href="https://github.com/getthecodeoutofit/HICORE/blob/main/README.md#what-is-running" target="_blank" rel="noopener" hidden><svg class="mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="M7 11l10-4M7 13l10 4"/></svg>Cloud data flow</a>
@@ -284,14 +285,10 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 <div class="toast" id="toast" role="status" hidden></div>
 <div class="demo" id="demo" role="region" aria-label="Demo controls" hidden><span class="dl"><i></i><b id="dm-t">Demo</b><span id="dm-s"></span></span><span class="dbar"><i id="dm-p"></i></span><button class="btn" id="dm-pp" type="button">Pause</button><button class="btn" id="dm-r" type="button">Restart</button><button class="btn ghost-x" id="dm-x" type="button" aria-label="End the demo">End</button></div>
 
+</template>
 <script src="config.js"></script>
 <script src="js/sample-data.js"></script>
-<script src="js/globe-data.js"></script>
-<script src="js/globe.js"></script>
 <script src="js/auth.js"></script>
-<script src="js/rig.js"></script>
-<script src="js/api.js"></script>
-<script src="js/app.js"></script>
-<script src="js/archive.js"></script>
+<script type="module" src="js/boot.js"></script>
 </body>
 </html>

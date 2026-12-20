@@ -20,7 +20,7 @@ window.Rig = (() => {
     if(l&&!mismatch&&(!history.length||history.at(-1).ts_epoch_ms<l.ts_epoch_ms))history.push(l)
     cache.set(id,history)
     const now=HC.api.now()
-    const recent=ts=>Number.isFinite(ts)&&ts<=now+5000&&now-ts<=120000
+    const recent=ts=>Number.isFinite(ts)&&ts<=now+5000&&now-ts<=HICORE_CONFIG.freshness.expired
     const online=!mismatch && recent(l?.ts_epoch_ms)
     const currentForecast=online && recent(p?.observed_ms) && p.profile_hash===config.profile_hash ? p : null
     const bundle={...b,history,mismatch,currentForecast,online}
@@ -57,8 +57,8 @@ window.Rig = (() => {
     $('rig-asset').value=b.asset_id
     const l=b.live, last=l||b.history.at(-1)
     // Retain historical curves for review, never as a live forecast.
-    const p=b.currentForecast || (!b.online && !b.mismatch && b.prediction?.profile_hash===config.profile_hash && last && Math.abs(b.prediction.observed_ms-last.ts_epoch_ms)<=120000 ? b.prediction : null)
-    $('rig-summary').textContent=[m.id.endsWith('-1')?'ESP32 gateway':'PC simulator',
+    const p=b.currentForecast || (!b.online && !b.mismatch && b.prediction?.profile_hash===config.profile_hash && last && Math.abs(b.prediction.observed_ms-last.ts_epoch_ms)<=HICORE_CONFIG.freshness.expired ? b.prediction : null)
+    $('rig-summary').textContent=[last?.source==='real'?'ESP32 bench':last?.source==='sim'?'PC simulator':'Source unverified',
       b.online?'Live':'Offline',last?'Last reading '+stamp(last.ts_epoch_ms):'Waiting for the first reading',
       p?(b.online?'':'Archived · ')+(p.trained?'Trained forecast':'Persistence baseline · No trained model'):'No current forecast'].join(' · ')
     const keys=raw?['bench_temp_c',...spec.raw.slice(1)]:[...spec.fields,'filter_dp_norm','pump_vol_eff_index','oil_level_cm']
@@ -68,7 +68,7 @@ window.Rig = (() => {
     const k=keys[channel]
     const series=b.history.slice(-90).map(r=>r[k]).filter(Number.isFinite)
 
-    const future=raw?[]:(p?.curve||[]).filter(v=>v[k]?.every(Number.isFinite))
+    const future=raw?[]:(p?.curve||[]).filter(v=>Array.isArray(v?.[k])&&v[k].length===3&&v[k].every(Number.isFinite))
     $('cht').textContent=(raw?'Raw bench · ':'Excavator equivalent · ')+names[channel]+' · '+(b.online&&Number.isFinite(l[k])?Number(l[k].toFixed(3))+' '+units[channel]:!b.mismatch&&series.length?'Last stored '+Number(series.at(-1).toFixed(3))+' '+units[channel]:'No reading')
     $('chs').textContent=(b.online?'Current readings':'Archived observations')+' · '+series.length+(series.length===1?' reading':' readings')+(future.length?(p.trained?' · Forecast with 80% interval':' · Persistence baseline and observed spread · No trained model'):'')
     $('cb').hidden=!series.length
@@ -80,7 +80,8 @@ window.Rig = (() => {
       el.className='cbx'
       const probs=c.probabilities||{}
       const risk=p?.trained?(Object.entries(probs).filter(([,v])=>Number.isFinite(v)).map(([h,v])=>h+' h '+Math.round(v*100)+'%').join(' · ')||'Risk unavailable'):'Awaiting trained model'
-      const rul=c.rul_h==null?'':(' · RUL '+Math.round(c.rul_h)+' h ('+Math.round(c.rul.q10)+'–'+Math.round(c.rul.q90)+')')
+      const band=[c.rul?.q10,c.rul?.q90]
+      const rul=p?.trained&&Number.isFinite(c.rul_h)?' · RUL '+Math.round(c.rul_h)+' h'+(band.every(Number.isFinite)?' ('+band.map(Math.round).join('–')+')':''):''
       const title=document.createElement('h3'),text=document.createElement('p')
       title.textContent=key.toUpperCase()+' '
       const status=b.online?({critical:'act',warning:'plan',healthy:'ok'}[c.status]||'nd'):'nd'
