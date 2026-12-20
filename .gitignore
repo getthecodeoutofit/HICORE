@@ -37,3 +37,7 @@ ml/work/
 firmware/**/secrets.h
 template.json
 .pioenvs/
+
+hydraulic/weights/
+*.safetensors
+*.ubj

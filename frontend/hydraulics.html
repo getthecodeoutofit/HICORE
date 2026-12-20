@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hydraulic outlook · HICORE</title>
+<style>
+:root{color-scheme:dark;--bg:#0c121c;--p:#141e2e;--ink:#edf4fc;--mut:#a5b5ca;--line:#2b3b50;--ok:#61d5b2;--act:#ff958d;--plan:#f8c875;--blue:#9ac8ff}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--ink);font:15px/1.46 system-ui,sans-serif;margin:0;font-variant-numeric:tabular-nums}main{max-width:1260px;margin:auto;padding:22px 28px 36px}
+header,.row,.card h3{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{border-bottom:1px solid var(--line);padding-bottom:15px;margin-bottom:22px}
+header strong{letter-spacing:.21em;font-size:14px}a{color:var(--blue);text-underline-offset:4px;text-decoration-thickness:1px}
+h1,h2,h3,p{margin:0}h1{font-size:28px;line-height:1.25;letter-spacing:-.03em}h2{font-size:19px;margin-bottom:5px}h3{font-size:17px}
+.small,.pf-label,.caption{color:var(--mut);font-size:13px}.caption{margin:8px 0 18px}
+label{display:grid;gap:5px;color:var(--mut);font-size:12px;max-width:100%}
+select{color:var(--ink);background:var(--p);border:1px solid #44546a;padding:9px;font:600 14px system-ui;border-radius:8px;width:100%;max-width:100%}button{font:inherit}
+#mode{color:var(--ok);font-size:12px;letter-spacing:.055em;font-weight:650;text-transform:uppercase}#cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.card,.box{background:var(--p);border:1px solid var(--line);padding:18px;border-radius:15px;min-width:0}
+.card h3 span{font-size:12px;color:var(--signal);border:1px solid currentColor;border-radius:16px;padding:3px 9px}
+.pf-hours{display:inline-block;margin:11px 0 0;font-size:28px;letter-spacing:-.05em}
+.pf-card div.pf-label:nth-of-type(3){margin-top:14px}
+.pf-step{border-top:1px solid var(--line);margin-top:9px;padding-top:12px;font-size:14px;line-height:1.48}
+.pf-risk{display:block;color:var(--signal);width:100%;max-height:142px;margin:6px auto}
+.pf-risk text{font:600 12px system-ui;fill:var(--ink)}.pf-risk .pf-tick{fill:var(--mut)}
+#signals{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin:14px 0}
+#signals button{display:flex;flex-direction:column;align-items:flex-start;gap:6px;cursor:pointer;padding:10px;text-align:left;border:1px solid var(--line);background:#101827;color:var(--mut);border-radius:9px;font-size:12px}
+#signals button[aria-pressed=true]{border-color:var(--blue);color:var(--blue);background:#1c3149}
+#signals strong{font-size:15px;color:var(--ink)}
+.box{margin:15px 0}#plot{width:100%;height:240px;display:block}#events{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:12px}
+.event{border-left:3px solid var(--accent);padding-left:12px;display:flex;flex-direction:column;font-size:13px}.event strong{color:var(--accent);font-size:16px}.event small{color:var(--mut)}
+#readout{margin:4px 0 0;font-size:13px;color:var(--mut)}#alerts{padding:15px 0;color:var(--plan)}.mut{color:var(--mut)}
+@media(max-width:920px){#cards{grid-template-columns:repeat(auto-fit,minmax(248px,1fr))}#signals{grid-template-columns:repeat(4,minmax(0,1fr))}#events{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:560px){main{padding:16px 12px}h1{font-size:24px}.card,.box{padding:14px}#signals,#events{grid-template-columns:repeat(2,minmax(0,1fr))}label{flex:1 1 42%;min-width:120px}.row>div:first-child{flex-basis:100%}#plot{height:215px}#signals strong{font-size:14px}}
+</style>
+</head>
+<body><main>
+<header><strong>HICORE</strong><span id="mode">Hydraulic monitoring</span><a href="https://hicore.vercel.app/#today">Open fleet dashboard</a></header>
+<div class="row"><div><h1>Hydraulic outlook</h1><p class="small" id="subtitle"></p></div>
+<label>Machine<select id="asset"></select></label>
+<label id="selectTime" hidden>Replay time<select id="when"></select></label></div>
+<p class="caption" id="status">Loading observations…</p>
+<div id="alerts" hidden></div><div id="cards"></div>
+<section class="box"><h2>Predicted events</h2><div id="events"></div></section>
+<section class="box"><h2>Sensor forecasts</h2><p class="small">Choose a signal to inspect its readings and four future estimates.</p>
+<div id="signals"></div><svg id="plot" role="img" aria-label="Sensor readings"></svg><p id="readout"></p></section>
+<footer class="small">XGBoost + LSTM · Trained on synthetic windows. Forecasts assume comparable duty with no repairs. The intervals reflect simulation errors. Never delay inspection based on an estimate. Oil quality uses an optical contamination proxy. Confirm changes by sampling.</footer>
+</main>
+<script src="js/service-forecast.js"></script>
+<script>
+const recorded=null;
+const $=k=>document.getElementById(k)
+const fields=['flow_lpm','oil_temp_c','filter_dp_bar','pump_dp_bar','oil_level_pct','vibration_rms_mms','oil_cleanliness_iso4um']
+const labels=['Oil flow','Oil temperature','Filter ΔP','Pump ΔP','Oil level','Pump vibration','Contamination']
+const units=['L/min','°C','bar','bar','%','mm/s','ISO est.']
+const outcomes={pump_wear:'Pump wear',pump_failure:'Pump failure',filter_clogging:'Filter clogging',filter_failure:'Filter failure',oil_degradation:'Hydraulic oil decline'}
+const states={low:['Low risk','ok'],watch:['Watch','plan'],elevated:['Elevated','plan'],indicated:['Indicated now','act']}
+const options=recorded?Object.keys(recorded):['1','2','3','4','5']
+let index=5,current=null,revision=0
+$('mode').textContent=recorded?'Offline · PC simulation':'AWS · Test rig'
+$('selectTime').style.display=recorded?'grid':'none'
+options.forEach(n=>$('asset').add(new Option('Excavator '+n,n)))
+const requested=new URLSearchParams(location.search).get('asset')
+if(options.includes(requested))$('asset').value=requested
+if(recorded){
+ const first=recorded[options[0]]
+ first.forEach((x,i)=>$('when').add(new Option(x.time,i)))
+ $('when').value=String(first.length-1)
+}
+function fmt(x){return Number.isFinite(x)?Number(x.toFixed(2)).toLocaleString('en-IN'):'—'}
+function colour(s){return s==='critical'?'act':s==='warning'?'plan':'ok'}
+function graph(){
+ if(!current)return
+ const k=fields[index],u=units[index],svg=$('plot')
+ const hist=current.history.map(r=>r[k]).filter(Number.isFinite)
+ const f=(current.prediction?.curve||[]).filter(p=>[8,50,250,1000].includes(p.hours)&&p[k]?.length===3&&p[k].every(Number.isFinite))
+ const W=Math.max(250,svg.clientWidth),H=svg.clientHeight,top=26,bottom=H-32,left=42,right=W-22
+ svg.setAttribute('viewBox','0 0 '+W+' '+H)
+ if(!hist.length){svg.replaceChildren();$('readout').textContent='No valid data.';return}
+ const all=hist.concat(f.flatMap(p=>p[k])),lo=Math.min(...all),hi=Math.max(...all),pad=Math.max(.01,(hi-lo)*.13)
+ const y=v=>top+(hi+pad-v)/(hi-lo+2*pad)*(bottom-top)
+ const split=f.length?left+(right-left)*(W<500?.31:.54):right
+ const x=i=>split+(right-split)*(i+1)/4
+ const xy=(x,y)=>x+','+y
+ const text=(x,y,t,anchor='middle',color='var(--mut)')=>'<text x="'+x+'" y="'+y+'" fill="'+color+'" text-anchor="'+anchor+'" font-size="'+(W<500?10:12)+'">'+t+'</text>'
+ let html=''
+ for(let i=0;i<=3;i++){
+   let z=lo-pad+(hi-lo+2*pad)*i/3
+   html+='<path stroke="var(--line)" d="M'+left+' '+y(z)+'H'+right+'"/>'+text(left-6,y(z)+4,fmt(z),'end')
+ }
+ const pts=hist.map((v,i)=>xy(split-(split-left)*(hist.length-1-i)/Math.max(1,hist.length-1),y(v)))
+ html+='<polyline points="'+pts.join(' ')+'" fill="none" stroke="var(--blue)" stroke-width="2"/>'+text(left,bottom+20,'Past','start')+text(split,bottom+20,'Now')
+ if(f.length){
+   let edge=j=>f.map((p,i)=>xy(x(i),y(p[k][j])))
+   html+='<polygon points="'+[pts.at(-1),...edge(0),...edge(2).reverse()].join(' ')+'" fill="var(--ok)" opacity=".12"/><polyline points="'+[pts.at(-1),...edge(1)].join(' ')+'" fill="none" stroke="var(--ok)" stroke-width="2" stroke-dasharray="5 4"/>'
+   f.forEach((p,i)=>{html+='<circle cx="'+x(i)+'" cy="'+y(p[k][1])+'" r="3" fill="var(--ok)"/>'+text(x(i),bottom+20,'+'+p.hours+'h')+text(x(i),y(p[k][1])-10,fmt(p[k][1]),'middle','var(--ok)')})
+ }
+ svg.innerHTML=html
+ svg.setAttribute('aria-label',labels[index]+' in '+u+' · '+f.map(p=>p.hours+' h '+fmt(p[k][1])).join(', '))
+ $('readout').textContent=labels[index]+' ('+u+') · '+(f.length?'Blue shows prior readings. Green shows the estimate and interval at each horizon. Spacing is categorical.':'Awaiting a current prediction.')
+ ;[...$('signals').children].forEach((e,i)=>e.setAttribute('aria-pressed',String(index===i)))
+}
+function show(d,fresh){
+ const p=d.prediction,l=d.live
+ const valid=fresh&&p?.trained&&/^hicore-7-xgb-lstm-/.test(p.model_version)&&l?.pump_on&&l?.sensor_ok===127&&!l?.issues?.length&&!l?.can_fault&&
+   p.asset_id===l.asset_id&&p.profile_hash===l.profile_hash&&p.thresholds_hash===l.thresholds_hash&&p.stream===l.source+'/'+l.fw_version&&
+   p.observed_ms<=l.ts_epoch_ms&&l.ts_epoch_ms-p.observed_ms<=15000
+ current={history:fresh?d.history.filter(r=>(recorded||(r.asset_id===l.asset_id&&r.source===l.source&&r.fw_version===l.fw_version&&r.profile_hash===l.profile_hash))&&r.sensor_ok===127&&!r.issues?.length&&!r.can_fault&&r.ts_epoch_ms>=l.ts_epoch_ms-90000):[],prediction:valid?p:null}
+ $('status').textContent=recorded?'Recorded simulator output · '+d.time+' elapsed · No live equipment connection':fresh?'Latest reading · '+new Date(l.ts_epoch_ms).toLocaleString():'Offline · No recent readings'
+ $('subtitle').textContent=recorded?['Early pump wear','Progressive filter restriction','Advanced pump wear','Rising contamination'][Number($('asset').value)-2]:'Excavator '+$('asset').value+' · '+($('asset').value==='1'?'Bench feed':'PC simulator')
+ $('alerts').hidden=!!valid
+ $('alerts').textContent=!fresh?'Predictions paused. Check the source and connection.':p?.reason||'Waiting for a compatible model and a valid 90-second window.'
+ const h=Hydraulics
+ $('cards').innerHTML=h.keys.map(k=>{
+   const c=valid?p.components[k]:null
+   if(!c||!h.valid(c.rul_h))return '<section class="card"><h3>'+h.names[k]+'</h3><p class="caption">Estimate unavailable</p><p>'+h.signs[k]+'</p></section>'
+   const rank=['healthy','warning','critical'].indexOf(c.status)
+   const range=[Math.round(c.rul.q10),Math.round(c.rul.q90)]
+   return '<section class="card" style="--signal:var(--'+colour(c.status)+')"><h3>'+h.names[k]+' <span>'+h.label[c.status]+'</span></h3>'+h.render(k,c,rank,{mid:c.rul_h,range})+'</section>'
+ }).join('')
+ $('events').innerHTML=Object.entries(outcomes).map(([k,name])=>{
+   const e=valid?p.events?.[k]:null, [label,col]=states[e?.state]||['Paused','mut']
+   return '<div class="event" style="--accent:var(--'+col+')">'+name+'<strong>'+label+'</strong><small>'+(e?.state==='indicated'?'Current pattern':Number.isFinite(e?.hours)?'Within '+e.hours+' h':'Waiting for data')+'</small></div>'
+ }).join('')
+ $('signals').replaceChildren(...fields.map((k,i)=>{
+   const b=document.createElement('button');b.innerHTML=labels[i]+'<strong>'+fmt(current.history.at(-1)?.[k])+' '+units[i]+'</strong>'
+   b.onclick=()=>{index=i;graph()};return b
+ }))
+ graph()
+}
+async function update(){
+ const n=$('asset').value,rev=++revision
+ if(recorded){show(recorded[n][Number($('when').value)],true);return}
+ try{
+  const r=await fetch('/api/data?kind=status&machine=hicore-node-'+n,{cache:'no-store',signal:AbortSignal.timeout(9000)})
+  const d=await r.json()
+  if(rev!==revision)return
+  if(!r.ok||d.asset_id!=='hicore-node-'+n||d.live?.asset_id!==d.asset_id)throw Error()
+  const age=(Number(r.headers.get('X-HICORE-Server-Time'))||Date.now())-d.live.ts_epoch_ms
+  show(d,age>=-5000&&age<=120000)
+ }catch{if(rev===revision)show({},false)}
+}
+$('asset').onchange=()=>{index=({3:2,5:6})[$('asset').value]??5;if(!recorded)show({},false);update()}
+$('when').onchange=update
+window.addEventListener('resize',graph)
+$('asset').onchange()
+if(!recorded){let active=false;setInterval(async()=>{if(document.hidden||active)return;active=true;try{await update()}finally{active=false}},10000)}
+</script></body></html>

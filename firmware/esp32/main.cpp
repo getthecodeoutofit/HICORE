@@ -40,11 +40,16 @@ int64_t utc(){
 }
 String payload(Packet p){
  JsonDocument d;convert(p,d);
- d["asset_id"]=asset;d["machine_id"]=asset;d["device_id"]=asset;d["seq"]=p.seq;d["fw_version"]="3.0";d["source"]="real";d["scaling_profile"]=PROFILE;
+ // Only measured, valid frames use the seven-field contract. Fault frames
+ // carry explicit nulls so they cannot be scored as healthy.
+ JsonDocument packet;
+ for(int i=0;i<7;i++){
+  if(!p.fault && (p.mask & (1<<i)))packet[fields[i]]=d[fields[i]].as<double>();
+  else packet[fields[i]]=nullptr;
+ }
  if(!p.ms)p.ms=utc()-uint32_t(millis()-p.boot);
- time_t s=p.ms/1000;tm tmv;gmtime_r(&s,&tmv);
- char buf[40];strftime(buf,25,"%Y-%m-%dT%H:%M:%S",&tmv);snprintf(buf+19,12,".%03dZ",int(p.ms%1000));
- d["timestamp"]=buf;d["ts_epoch_ms"]=p.ms;String out;serializeJson(d,out);return out;
+ packet["ts_epoch_ms"]=p.ms;
+ String out;serializeJson(packet,out);return out;
 }
 void alert(String &name,String &body){
  JsonDocument d;if(deserializeJson(d,body))return;

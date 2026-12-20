@@ -6,10 +6,11 @@
   const timestamp=t=>new Date(t).toLocaleString('en-GB',{hour12:false})+'.'+String(t%1000).padStart(3,'0')
   const fields=channels=>channels.map(c=>c[4])
   const titles=channels=>channels.map(([,name,unit])=>name+' ('+unit+')')
-  // The forecast model provides only a subset of the seven measured variables.
-  const projected=HC.rigChannels.filter(([k])=>['temp','vib','part'].includes(k))
+  const projected=HC.rigChannels
+  const lives=['pump','filter','oil']
+  const lifeValues=d=>lives.map(k=>d?.components?.[k]?.rul_h)
   const headers=['Local time','Source','Status',...titles(HC.rigChannels)]
-  const labels=['Local time','Forecast','Status','Hours',...titles(projected)]
+  const labels=['Local time','Forecast','Status','Hours',...titles(projected),'Pump life (h)','Filter life (h)','Hydraulic oil life (h)']
   const metric=x=>Number.isFinite(x)?fmt.format(x):'—'
   let data=[],cursor,controller,selected,signature='',waiting=false
   const EX=HC.excavators
@@ -49,7 +50,7 @@
       const readings=Rig.readingsFor(d)
       return [[time,sourceName(d),d.status,...fields(HC.rigChannels).map(k=>metric(readings[k]))]]
     }
-    return (d.curve||[]).map(v=>[time,d.trained&&!/^persistence/i.test(d.model_version||'')?'Available':'Last reading only',d.status,v.hours,...fields(projected).map(k=>metric(v[k]?.[1]))])
+    return (d.curve||[]).map(v=>[time,d.trained&&!/^persistence/i.test(d.model_version||'')?'Available':'Last reading only',d.status,v.hours,...fields(projected).map(k=>metric(v[k]?.[1])),...lifeValues(d).map(metric)])
   }
   function render(batch){
     const table=el('table').querySelector('table')
@@ -138,7 +139,7 @@
     const history=selected.kind==='history'
     const keys=fields(selected.demo?HC.demoChannels:HC.rigChannels)
     const header=['machine','ts_epoch_ms','source','status',...(history?keys:selected.demo?
-      ['service_min_h','service_max_h','inspect_now',...eventKeys]:['forecast_hours',...fields(projected)])]
+      ['service_min_h','service_max_h','inspect_now',...eventKeys]:['forecast_hours',...fields(projected),...lives.map(k=>k+'_rul_h'),...eventKeys,'model_version'])]
     const rows=data.flatMap(d=>{
       const base=[HC.machineName(d.asset_id),d.ts_epoch_ms,sourceName(d),d.status]
       if(history){
@@ -146,7 +147,7 @@
         return [[...base,...keys.map(k=>r[k])]]
       }
       return selected.demo?[[...base,d.service_min_h,d.service_max_h,d.inspect_now,...eventKeys.map(k=>EX.eventLabel(d.hydraulic_outlook?.events[k]))]]:
-        (d.curve||[]).map(point=>[...base,point.hours,...fields(projected).map(k=>point[k]?.[1])])
+        (d.curve||[]).map(point=>[...base,point.hours,...fields(projected).map(k=>point[k]?.[1]),...lifeValues(d),...eventKeys.map(k=>d.events?.[k]?.state),d.model_version])
     })
     const quote=x=>{
       const raw=x==null?'':typeof x==='object'?JSON.stringify(x):String(x)

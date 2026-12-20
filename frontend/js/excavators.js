@@ -6,7 +6,7 @@
   let loading = false, version = 0, current = null;
   sim.events = {
     pump_wear:'Pump wear',pump_failure:'Pump failure',filter_clogging:'Filter clogging',
-    filter_failure:'Filter failure',oil_degradation:'Oil quality decline'
+    filter_failure:'Filter failure',oil_degradation:'Hydraulic oil quality decline'
   };
   const bands={low:'Low risk',watch:'Watch',elevated:'Elevated risk',indicated:'Indicated now'};
   sim.eventLabel = e => e && bands[e.state] ? bands[e.state]+(e.state==='indicated'?'':' · '+e.hours+' h') : '—';
@@ -17,7 +17,8 @@
     const forecast=m.demo?m.outlook:m.bundle.outlook;
     const paused=m.st==='nd' || m.sensor || m.activity?.phase==='Parked' || (m.demo && sim.state==='paused');
     const data=!paused && forecast?.synthetic_training && forecast.events;
-    const title='<div class="ex-head"><h2>Hydraulic forecasts</h2><span class="tag">ML preview · synthetic training</span></div>';
+    const method=/^hicore-7-xgb-lstm-/.test(forecast?.version||'')?'XGBoost + LSTM':m.demo?'Demo preview':'ML preview';
+    const title='<div class="ex-head"><h2>Hydraulic forecasts</h2><span class="tag">'+method+' · synthetic training</span></div>';
     if (!data) {
       const reason=paused?'Forecast paused. Current, valid operating data is required.':'Waiting for 90 seconds of valid readings with the hydraulics warm and under load.';
       box.innerHTML=title+'<p class="mut sm">'+reason+'</p>';

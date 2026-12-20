@@ -13,7 +13,7 @@ window.Rig = (() => {
   const stamp=ms=>new Date(ms).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'medium'})
   const validRisk=v=>Number.isFinite(v)&&v>=0&&v<=1
   const risk=c=>c.probabilities?.[8]??c.probability
-  const partName={pump:'Pump',filter:'Filter',oil:'Oil'}
+  const partName={pump:'Pump',filter:'Filter',oil:'Hydraulic oil'}
   const rigType=m=>m.bundle?.live?.source==='sim'||m.bundle?.live?.fw_version==='hardcoded-test-1'||m.id!=='hicore-node-1'?'Simulated':'Bench'
   const source=m=>'Test rig · '+rigType(m)+' · '+(m.bundle?.online?'Reporting':'Offline')
   const hours=n=>n+' '+(n===1?'hour':'hours')
@@ -27,8 +27,7 @@ window.Rig = (() => {
   }
   function parts(m){
     const p=m.sensor?null:m.bundle?.currentForecast
-    const order=Object.keys(m.bundle?.prediction?.components||{}).filter(key=>Object.hasOwn(partName,key))
-    return [...new Set([...order,...Object.keys(config.costs)])].map(key=>{
+    return ['pump','filter','oil'].map(key=>{
       const c=p?.components?.[key]
       const rank=Math.max(states.indexOf(c?.status),p?.trained&&c&&validRisk(risk(c))&&risk(c)>=.5?1:-1)
       return {key,c,name:partName[key],rank,time:serviceTime(p,c)}
@@ -42,6 +41,7 @@ window.Rig = (() => {
   }
   function outlook(m){
     const x=focus(m)
+    if(x?.rank===2)return x.name+' needs inspection now.'
     if(!x?.time)return ''
     const {when,range}=x.time
     return x.rank?x.name+' needs service '+when+(range?' (between '+range.join(' and ')+')':'')+'.':
@@ -68,7 +68,13 @@ window.Rig = (() => {
       if(belongs(r)&&r.profile_hash===config.profile_hash&&(!r.thresholds_hash||r.thresholds_hash===config.thresholds_hash))rows.set(r.ts_epoch_ms,r)
     }
     const history=[...rows.values()].sort((a,b)=>a.ts_epoch_ms-b.ts_epoch_ms).slice(-90)
-    const candidate=Object.hasOwn(b,'hydraulic_outlook')?b.hydraulic_outlook:saved?.outlook
+    const hybrid=/^hicore-7-xgb-lstm-/.test(p?.model_version||'')
+    const aligned=l?.pump_on && l?.sensor_ok===127 && !l?.can_fault && !l?.issues?.length &&
+      p?.thresholds_hash===config.thresholds_hash && p?.profile_hash===config.profile_hash &&
+      p?.asset_id===id && p?.stream===l.source+'/'+l.fw_version &&
+      p?.observed_ms<=l.ts_epoch_ms && l.ts_epoch_ms-p.observed_ms<=15000
+    const candidate=hybrid ? aligned&&p.trained&&p.events ? {events:p.events,version:p.model_version,synthetic_training:true,observed_ms:p.observed_ms}:null :
+      p?.model_version==='seven-warmup'?null:Object.hasOwn(b,'hydraulic_outlook')?b.hydraulic_outlook:saved?.outlook
     const outlook=candidate && l && l.pump_on && l.sensor_ok===127 && !l.can_fault && !l.issues?.length &&
       candidate.observed_ms<=l.ts_epoch_ms &&
       l.ts_epoch_ms-candidate.observed_ms<=15000 ? candidate : null
@@ -76,7 +82,7 @@ window.Rig = (() => {
     const now=HC.api.now()
     const recent=ts=>Number.isFinite(ts)&&ts<=now+5000&&now-ts<=120000
     const online=!mismatch && recent(l?.ts_epoch_ms)
-    const currentForecast=online && recent(p?.observed_ms) && p.profile_hash===config.profile_hash &&
+    const currentForecast=online && (!hybrid||aligned) && recent(p?.observed_ms) && p.profile_hash===config.profile_hash &&
       (!p.asset_id||p.asset_id===id) && (!p.trained||!/^persistence/i.test(p.model_version||'')) ? p : null
     const bundle={...b,live:l,prediction:p,history,mismatch,currentForecast,online,outlook:online?outlook:null}
     const result={machine_id:id,condition:'nodata',bundle,last_reading_at:l?.timestamp||history.at(-1)?.timestamp}
@@ -134,12 +140,13 @@ window.Rig = (() => {
     const label=names[channel]
     const title=value==null?label+' · '+(count?'Latest reading unavailable':'No readings yet'):
       (b.online?label+' now: ':'Last '+label.toLowerCase()+': ')+reading(value,unit)
-    const mode=future.length?'Dashed line shows the forecast. Shading shows the estimated range.':''
+    const mode=future.length?'Dashed forecast at comparable load. Shading shows the estimated range. Horizons are spaced by category.':''
     const breaks=history.some((r,i)=>i>0&&(r.t-history[i-1].t>120000||r.v==null))
     const x=focus(m)
     const related=x&&channels[x.key].includes(channel)
-    const service=related&&future.length&&(p.service_hours||b.service_hours||x.time?.range)
-    const note=[related&&x.time&&x.name+' service '+x.time.when,desc+' · '+count+(count===1?' reading':' readings'),mode,breaks&&'Gaps in history',
+    const own=parts(m).find(part=>channels[part.key].includes(channel))
+    const service=future.length&&own?.time?.range
+    const note=[own?.time&&own.name+' estimated remaining '+own.time.short,desc+' · '+count+(count===1?' reading':' readings'),mode,breaks&&'Gaps in history',
       b.online&&latest&&'Updated '+clock(latest.t)].filter(Boolean).join(' · ')
     const limits=config.thresholds[k]
     const qualified=channel!==5||b.history.at(-1)?.pump_on!==false&&!(b.history.at(-1)?.oil_temp_c<40&&value<config.profile.bypass)
@@ -364,6 +371,7 @@ window.Rig = (() => {
       return
     }
     $('rig-asset').value=b.asset_id
+    $('hydraulic-link').href='/hydraulics.html?asset='+b.asset_id.slice(-1)
     const last=b.live||b.history.at(-1)
     const p=m.sensor?null:b.currentForecast
     $('rig-summary').textContent=[source(m),last?'Last reading '+stamp(last.ts_epoch_ms):'Waiting for the first reading'].join(' · ')
@@ -375,6 +383,11 @@ window.Rig = (() => {
     HC.renderReadings($('rig-values'),HC.rigChannels,b.mismatch?{}:readingsFor(last))
     sensorPlot(m,p,spec.fields[channel],units[channel])
     const cards=$('rig-cards')
+    const hybrid=p?.trained&&/^hicore-7-xgb-lstm-/.test(p.model_version)
+    $('pf-context').textContent=hybrid?'XGBoost + LSTM · Synthetic training · Estimates assume similar duty. Inspection alerts take priority.':
+      !b.online?'Forecasts paused until readings resume.':m.sensor?'Verify the sensor connection before using predictions.':
+      p?.reason||(!p?.trained?'Collecting a warm, loaded window of readings.':'Earlier service model · Synthetic training')
+    const savedShortcut=cards.contains(document.activeElement)?document.activeElement.dataset.channel:null
     const open=new Set([...cards.querySelectorAll('details[open]')].map(d=>d.dataset.part))
     const focused=cards.contains(document.activeElement)&&document.activeElement.closest('details')?.dataset.part
     const fragment=document.createDocumentFragment()
@@ -382,18 +395,34 @@ window.Rig = (() => {
       const el=document.createElement('div')
       el.className='cbx'
       const title=document.createElement('h3'),text=document.createElement('p')
-      title.textContent=name.toUpperCase()+' '
+      title.textContent=name+' '
       title.insertAdjacentHTML('beforeend',chip(['ok','plan','act'][rank]||'nd'))
       text.textContent=!b.online?'No current readings':m.sensor?'Check the sensor first':!time?'Forecast not ready yet':
         (rank?'Needs service ':'Next service expected ')+time.when+(time.range?' ('+time.range.join('–')+')':'')+'.'
-      el.append(title,text)
+      el.append(title)
+      if(hybrid&&time&&rank>=0){
+        const details=document.createElement('div')
+        details.innerHTML=Hydraulics.render(key,c,rank,time)
+        const action=document.createElement('button')
+        action.className='pf-choose';action.type='button'
+        const idx={pump:4,filter:5,oil:2}[key]
+        action.dataset.channel=String(idx)
+        action.textContent='View '+names[idx].toLowerCase()+' graph'
+        action.onclick=()=>{
+          $('rig-sensor').value=String(idx)
+          $('rig-sensor').dispatchEvent(new Event('change'))
+          $('cht').scrollIntoView({block:'center'})
+          $('rig-sensor').focus({preventScroll:true})
+        }
+        el.append(details,action)
+      }else el.append(text)
       if(rank>0){
         const cost=document.createElement('small')
         cost.textContent='If it breaks: ₹'+HC.COST[key].b(rates).toLocaleString('en-IN')
         el.append(cost)
       }
       const probs=p?.trained?Object.entries(c?.probabilities||{}).filter(([h,v])=>config.profile.horizons.includes(Number(h))&&validRisk(v)):[]
-      if(probs.length){
+      if(probs.length&&!hybrid){
         const details=document.createElement('details'),caption=document.createElement('summary'),values=document.createElement('small')
         details.dataset.part=m.id+'-'+key
         details.open=open.has(details.dataset.part)
@@ -405,6 +434,7 @@ window.Rig = (() => {
       fragment.append(el)
     }
     cards.replaceChildren(fragment)
+    if(savedShortcut)cards.querySelector('[data-channel="'+savedShortcut+'"]')?.focus({preventScroll:true})
     if(focused)cards.querySelector('details[data-part="'+focused+'"] summary')?.focus({preventScroll:true})
     const alert=summary(m)
     if($('rig-alert').textContent!==alert)$('rig-alert').textContent=alert

@@ -759,7 +759,7 @@
     if (m.demo && m.st === 'nd') { big = 'Simulation paused.'; sub = m.reason; why = ''; }
     const was = m.hi && m.hi.length >= 15 ? m.hi[m.hi.length - 15] : null;
     const prices = part?.rank > 0 && HC.COST[part.key];
-    const figs = node ? `<dl class="figs"><div><dt>Time to service</dt><dd>${part?.time?.short || (m.st === 'act' ? 'Now' : '—')}</dd></div>
+    const figs = node ? `<dl class="figs"><div><dt>Time to service</dt><dd>${m.st === 'act' ? 'Inspect now' : part?.time?.short || '—'}</dd></div>
       ${prices ? `<div><dt>Fix now</dt><dd>${inr(prices.e(S.rates))}</dd></div><div><dt>If it breaks</dt><dd>${inr(prices.b(S.rates))}</dd></div>` :
         `<div><dt>Status</dt><dd>${m.sensor ? 'Check sensor' : m.bundle?.mismatch ? 'Paused' : SN[m.st]}</dd></div><div><dt>Last reading</dt><dd>${m.last == null ? '—' : esc(ago(m.last))}</dd></div>`}</dl>` :
       `<dl class="figs"><div><dt>Health out of 100</dt><dd class="rg">${ring(m.h, m.st === 'nd' ? 'nd' : m.st, 78)}</dd><p>${m.h == null ? 'no assessment yet' : was == null ? 'latest assessment' : was - m.h > 5 ? `down from ${was} two weeks ago` : 'steady over two weeks'}</p></div>

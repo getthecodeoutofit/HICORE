@@ -18,5 +18,7 @@ def summarize(batch):
   pos=.95*(len(x)-1);j=int(pos)
   for key,val in zip(['mean','std','min','max','p95'],[statistics.mean(x),statistics.pstdev(x),x[0],x[-1],x[j]+(x[min(j+1,len(x)-1)]-x[j])*(pos-j)]):out[k+'_'+key]=round(val,6)
  out['pressure_ripple']=out['pump_dp_bar_std']
+ from cloud.lambdas.seven import pack7
+ pack7(rows,out)
  pack(rows,out)
  return out

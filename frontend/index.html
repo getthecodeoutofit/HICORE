@@ -181,7 +181,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
   <div id="ex-place"></div>
  </section>
  <section class="cbx" id="event-outlook" hidden aria-label="Hydraulic forecasts"></section>
- <section class="comp" id="standard-components" aria-labelledby="comp-h"><h2 id="comp-h">Pump, filter and oil</h2><div class="cg" id="mcomp"></div></section>
+ <section class="comp" id="standard-components" aria-labelledby="comp-h"><h2 id="comp-h">Pump, filter and hydraulic oil</h2><div class="cg" id="mcomp"></div></section>
  <div class="cbx" id="mwhen">
   <div id="rig-controls" hidden>
    <div class="ex-head"><h2>Hydraulic readings</h2><a class="btn" href="#history" id="rig-history">View history</a></div>
@@ -196,7 +196,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
   <p id="chs" class="mut sm"></p>
   <div class="cb" id="cb"><svg id="hc" role="img"></svg><div class="tip" id="tip" hidden></div></div>
   <div id="mrisk"></div>
-  <div id="rig-outlook" hidden><p id="rig-alert" role="status"></p><div class="cg" id="rig-cards"></div></div>
+  <div id="rig-outlook" hidden><div class="ex-head"><h2>Component forecasts</h2><a class="btn" id="hydraulic-link" href="/hydraulics.html">Open forecast view</a></div><div class="pf-context" id="pf-context"></div><p id="rig-alert" role="status"></p><div class="cg" id="rig-cards"></div></div>
  </div>
  <div class="cbx" id="mdo"></div>
  <div class="cbx" id="msvc">
@@ -349,6 +349,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 <script src="js/globe-data.js"></script>
 <script src="js/globe.js"></script>
 <script src="js/auth.js"></script>
+<script src="js/service-forecast.js"></script>
 <script src="js/rig.js"></script>
 <script src="js/api.js"></script>
 <script src="js/excavators.js"></script>

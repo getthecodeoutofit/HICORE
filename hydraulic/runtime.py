@@ -1,0 +1,126 @@
+"""Portable inference for AWS Lambda and local playback. Requires only NumPy."""
+from hydraulic.signals import *
+from config.core import costs, T, levels
+from pathlib import Path
+from functools import lru_cache
+import json,gzip,math,bisect
+
+@lru_cache(maxsize=2)
+def model(folder):
+    path=Path(folder)
+    m=json.loads((path/'meta.json').read_text())
+    if (m['fields'],m['features'],m['profile'],m['thresholds'],m['horizons'])!=(F,NAMES,HASH,TH,TIMES):raise ValueError('Incompatible trained profile')
+    with np.load(path/'lstm.npz',allow_pickle=False) as arrays:w=dict(arrays)
+    with gzip.open(path/'trees.json.gz','rt') as f:trees=json.load(f)
+    if len(trees)!=34:raise ValueError('Expected all 34 prediction heads')
+    return m,w,trees
+
+def neural(inputs,features,w,layers):
+    for layer in range(layers):
+        a,b,c,d=[w['lstm.'+k+'_l'+str(layer)] for k in ['weight_ih','weight_hh','bias_ih','bias_hh']]
+        linear=inputs@a.T+(c+d)
+        h=memory=np.zeros(b.shape[1],dtype='f')
+        out=[]
+        for row in linear:
+            i,f,g,o=np.split(row+b@h,4)
+            memory=memory/(1+np.exp(-f))+np.tanh(g)/(1+np.exp(-i))
+            h=np.tanh(memory)/(1+np.exp(-o));out.append(h)
+        inputs=np.array(out)
+    v=np.maximum(0,w['a.weight']@np.r_[h,features]+w['a.bias'])
+    return w['b.weight']@v+w['b.bias']
+
+def softmax(x):
+    a=np.exp(x-np.max(x))
+    return a/a.sum()
+
+def forward(folder,x,mask):
+    m,w,trees=model(folder)
+    f=summary(x[None],mask[None])[0]
+    def norm(x,k):
+        u,s=m['norm'][k];return ((x-u)/s).astype('f')
+    time=norm(x,'raw');time[~mask]=0
+    r=neural(time,norm(f,'features'),w,m['layers'])
+    out=[];start=0
+    for j,head in enumerate(trees):
+        n=[5,5,3][j] if j<3 else 1
+        score=np.zeros(n,'f')
+        for i,(left,right,indices,values) in enumerate(head):
+            k=0
+            while left[k]!=-1:
+                k=left[k] if f[indices[k]]<np.float32(values[k]) else right[k]
+            score[i%n]+=values[k]
+        net=r[start:start+n];start+=n
+        if n>1:score,net=softmax(score),softmax(net)
+        alpha=m['weights'][j]
+        out.append(alpha*score+(1-alpha)*net)
+    u,s=m['norm']['reg']
+    return out[:3],np.concatenate(out[3:])*s+u
+
+def window(batch):
+    last=batch[-1]
+    end=last['observed_ms']
+    slots=[None]*WINDOW
+    for b in reversed(batch):
+        if b['asset_id']!=last['asset_id'] or b.get('profile_hash')!=HASH or b.get('stream')!=last.get('stream'):break
+        for row in reversed(b.get('window7',[])):
+            ms,valid,*values=row
+            if not 0<=end-ms<=92000:continue
+            if not valid or len(values)!=7:return None,'Sensor or operating gap'
+            i=18-round((end-ms)/5000)
+            if 0<=i<WINDOW and (slots[i] is None or abs(end-ms-(18-i)*5000)<abs(end-slots[i][0]-(18-i)*5000)):slots[i]=row
+    present=[r for r in slots if r]
+    if len(present)<16 or not slots[-1] or slots[-1][0]!=end or end-present[0][0]<80000 or any(b[0]-a[0]>15500 for a,b in zip(present,present[1:])):
+        return None,'Collecting a 90-second window'
+    x=np.array([r[2:] if r else [0]*7 for r in slots],dtype='f')
+    mask=np.array([bool(r) for r in slots])
+    if not np.isfinite(x).all() or (x[mask]<LIMITS[:,0]).any() or (x[mask]>LIMITS[:,1]).any():return None,'Out-of-profile readings'
+    if np.all(np.ptp(x[mask],axis=0)==0):return None,'Unchanging readings'
+    valid=(x[:,0]>=40)&(x[:,1]>=60)&(x[:,6]>=80)
+    if valid.sum()<6 or not valid[-1]:return None,'Waiting for warm hydraulics under load'
+    return (x,mask),None
+
+def severity(row,k):
+    rank=0
+    for sig in {'pump':[F[4],'pump_vol_eff_index'],'filter':[F[5]],'oil':[F[0],F[2],F[3]]}[k]:
+        if sig=='pump_vol_eff_index' and row[F[6]]<80:continue
+        if sig==F[5] and (not row.get('pump_on') or row[F[0]]<40 and row[F[5]]<P['bypass']):continue
+        a,b,d=T[sig];rank=max(rank,2 if (row[sig]-b)*d>=0 else int((row[sig]-a)*d>=0))
+    return rank
+def infer(batch,folder):
+    last=batch[-1];ms=last['observed_ms']
+    obs,reason=window(batch)
+    res=dict(asset_id=last['asset_id'],profile_hash=HASH,thresholds_hash=TH,ts_epoch_ms=ms,observed_ms=ms,stream=last.get('stream',''),
+        synthetic_training=True,field_validated=False,model_version='seven-warmup',trained=False,curve=[],events={},components={})
+    for k in PARTS:
+        res['components'][k]=dict(status=levels[severity(last,k)],rul_h=None,rul=dict(q10=None,q50=None,q90=None),probabilities={},probability=None,cost=costs(k)[2])
+    if reason:res['reason']=reason
+    else:
+        m=model(folder)[0];classes,y=forward(folder,*obs)
+        res.update(model_version=m['version'],trained=True)
+        for ev,(j,s,h) in EVENTS.items():
+            active=float(classes[j][s+1:].sum());by=min(1.,float(classes[j][s:].sum()))
+            state='indicated' if active>=.5 else 'elevated' if by>=.5 else 'watch' if by>=.2 else 'low'
+            res['events'][ev]=dict(state=state,hours=h,current_score=round(min(active,1.),5),by_horizon_score=round(by,5))
+        for j,k in enumerate(PARTS):
+            comp=res['components'][k]
+            z=float(y[j]);high=P['operating'][k+'_life_h'][1]
+            def hours(log):return round(min(high,max(0,math.expm1(log))),2)
+            mid=hours(z)
+            dlow,dhigh=m['local'][j][bisect.bisect_right(m['bins'],mid)]
+            lo=min(mid,hours(z+dlow));hi=max(mid,hours(z+dhigh))
+            terminal=j<2 and classes[j][4]>=.5
+            if terminal:lo=mid=0
+            component_events=[res['events'][ev] for ev,(i,s,h) in EVENTS.items() if i==j]
+            rank=max(levels.index(comp['status']),int(any(e['state'] in ['indicated','elevated'] for e in component_events)),2 if terminal or mid<=8 else int(mid<=50))
+            # Interpolate the empirical residual CDF in log time. Report as a score.
+            dist=m['cdf'][j][bisect.bisect_right(m['bins'],mid)]
+            probs={str(h):round(float(np.interp(math.log1p(h)-z,dist,np.linspace(0,1,101))),4) if not terminal else 1. for h in TIMES}
+            comp.update(rul_h=mid,rul=dict(q10=lo,q50=mid,q90=hi),status=levels[rank],probabilities=probs,probability=probs['8'],inspect_now=rank==2)
+        for i,h in enumerate(TIMES):
+            point={'hours':h,'minutes':h*60}
+            for j,name in enumerate(F):
+                k=3+i*7+j;lo,hi=m['offsets'][k]
+                point[name]=np.clip([y[k]+min(0,lo),y[k],y[k]+max(0,hi)],*LIMITS[j]).round(5).tolist()
+            res['curve'].append(point)
+    res['status']=levels[max(levels.index(v['status']) for v in res['components'].values())]
+    return res

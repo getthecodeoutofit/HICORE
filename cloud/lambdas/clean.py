@@ -4,6 +4,11 @@ import statistics
 assets=['hicore-node-'+str(i) for i in range(1,6)]
 def clean(event,prior):
  a=event['topic_asset'];now=event['received']
+ if a not in assets:raise ValueError('identity')
+ if 'asset_id' not in event:
+  from cloud.lambdas.seven import compact
+  return compact(event,prior)
+ prior=[r for r in prior if all(k in r for k in R)]
  if a not in assets or event['asset_id']!=a or event['device_id']!=a or event['source']!=('real' if a==assets[0] else 'sim'):raise ValueError('identity')
  if 'temp_ticks' not in event and type(event.get('bench_temp_c')) in (float,int):event['temp_ticks']=round(event['bench_temp_c']*16)
  event.setdefault('scaling_profile',event.get('units_profile'))

@@ -58,11 +58,12 @@ def aggregate(e,ctx):
   except ClientError as err:
    if err.response['Error']['Code']!='ConditionalCheckFailedException':raise
 def predict(e,ctx):
- from ml.infer import infer
+ from hydraulic.runtime import infer
  for a in changed(e):
-  batch=rows('Features',a,720)
+  batch=rows('Features',a,3)
   if not batch:continue
-  result=infer(batch,live=True);ts=result['ts_epoch_ms']
+  if 'window7' not in batch[-1]:continue
+  result=infer(batch,env.get('HICORE_MODEL_PATH','/var/task/hydraulic/weights'));ts=result['ts_epoch_ms']
   try:table('Pred').put_item(Item=item(result),ConditionExpression='attribute_not_exists(asset_id)')
   except ClientError as err:
    if err.response['Error']['Code']!='ConditionalCheckFailedException':raise
@@ -70,7 +71,10 @@ def predict(e,ctx):
   except ClientError as err:
    if err.response['Error']['Code']=='ConditionalCheckFailedException':continue
    raise
-  alert=dict(profile_hash=HASH,status=result['status'],components=result['components'],ts_epoch_ms=ts)
+  # Physical equipment receives measured warnings only during synthetic validation.
+  bench=a==assets[0]
+  alert=dict(profile_hash=HASH,status=batch[-1].get('measured_status','warning') if bench else result['status'],
+             components={} if bench else result['components'],ts_epoch_ms=ts)
   boto3.client('iot-data',endpoint_url='https://'+env['Endpoint']).publish(topic='hicore/'+a+'/alerts',qos=1,payload=json.dumps(alert).encode())
 def latest(a):
  x=table('Pred').get_item(Key=dict(asset_id=a,ts_epoch_ms=0)).get('Item')

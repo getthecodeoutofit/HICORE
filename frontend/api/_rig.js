@@ -33,7 +33,20 @@ export async function rig(request, json) {
   const r=await fetch(root.href+'/'+path+(query.toString()?'?'+query.toString():''),{headers:{'x-api-key':key},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(9000)})
   if(!r.ok)return json({},502)
   const data=await r.json()
-  if(kind==='status' && data?.asset_id===asset) data.hydraulic_outlook=rigOutlook(data,Date.now())
+  function enrich(b){
+    const p=b?.prediction,l=b?.live
+    if(!b?.asset_id)return
+    if(/^hicore-7-xgb-lstm-/.test(p?.model_version||'')||p?.model_version==='seven-warmup'){
+      const age=Date.now()-l?.ts_epoch_ms
+      const valid=age>=-5000&&age<=120000&&p.asset_id===b.asset_id&&l?.asset_id===b.asset_id&&
+        p.profile_hash===l.profile_hash&&p.thresholds_hash===l.thresholds_hash&&p.stream===l.source+'/'+l.fw_version&&
+        l.pump_on&&l.sensor_ok===127&&!l.can_fault&&!l.issues?.length&&p.observed_ms<=l.ts_epoch_ms&&l.ts_epoch_ms-p.observed_ms<=15000
+      if(kind==='forecast'&&!valid)b.prediction=null
+      b.hydraulic_outlook=valid&&p.trained&&p.events?{version:p.model_version,synthetic_training:true,observed_ms:p.observed_ms,events:p.events}:null
+    }else if(kind==='status')b.hydraulic_outlook=rigOutlook(b,Date.now())
+  }
+  if(kind==='fleet'&&Array.isArray(data))data.forEach(enrich)
+  if((kind==='status'||kind==='forecast')&&data?.asset_id===asset)enrich(data)
   if(kind==='forecast')return json(data.prediction ?? null)
   if(kind==='machines')return json(data.map(machine_id=>({machine_id})))
   return json(data)
