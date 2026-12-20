@@ -43,7 +43,9 @@
       `<text x="50%" y="50%" dy=".35em" text-anchor="middle" style="font-size:${Math.round(sz * (sz > 50 ? .27 : .32))}px">${v == null ? '—' : v}</text></svg>`;
   };
   const pct = v => v == null ? '—' : v < 0.01 ? '<1%' : v > 0.99 ? '>99%' : Math.round(v * 100) + '%';
-  const srcTag = m => m.src === 'live' ? `<span class="src live${m.linkOff ? ' off' : ''}">${esc(m.tag || 'Live')}</span>` : m.cloud ? '<span class="src sample" title="The HICORE cloud knows this machine and has no assessment for it yet, so you see sample data">Sample, cloud linked</span>' : '<span class="src sample">Sample</span>';
+  const typeName = m => m.type === 'Simulator' ? 'Test machine' : m.type;
+  const srcTag = m => m.src === 'live' ? `<span class="src live${m.linkOff ? ' off' : ''}">${esc(m.bundle ? Rig.source(m) : m.tag || 'Live')}</span>` : m.cloud ? '<span class="src sample" title="The HICORE cloud knows this machine and has no assessment for it yet, so you see sample data">Sample, cloud linked</span>' : '<span class="src sample">Sample</span>';
+  const smallHealth = (m, size) => m.bundle ? `<small>${esc(Rig.focus(m)?.time?.short || '—')}</small>` : ring(m.h, m.st, size);
   const RANK = { act: 0, plan: 1, nd: 2, ok: 3 };
   const site = m => HC.SITE[m.s] || HC.SITE.lab;
 
@@ -145,7 +147,7 @@
         const last = m.bundle.live || m.bundle.history.at(-1);
         const stamp = last?.ts_epoch_ms, mismatch = m.bundle.mismatch;
         const id = (mismatch ? 'PROFILE-' : 'OFF-') + m.id + '-' + (mismatch ? last?.profile_hash : stamp ?? 'waiting');
-        const msg = mismatch ? 'Device profile mismatch. Check the device configuration.' :
+        const msg = mismatch ? 'Readings paused. Contact HICORE support.' :
           last ? 'The unit has stopped sending data. Check power and network connectivity.' : 'No readings yet. Check that the unit is connected.';
         list.push({ id, m: m.id, st: mismatch ? 'sc' : 'nd', s: 'new', live: true,
           t: Number.isFinite(stamp) ? new Date(stamp) : null, msg, ...S.alertState[id] });
@@ -160,7 +162,7 @@
       const fx = m.f && HC.F[m.f];
       list.push(Object.assign({ id, m: m.id, st: m.st, f: m.f, s: 'new', live: true,
         t: new Date(liveSince.get(m.id)?.at || API.now()),
-        msg: m.bundle ? [Rig.summary(m), Rig.outlook(m), m.st === 'act' ? 'Arrange an urgent inspection.' : 'Plan an inspection.'].filter(Boolean).join(' · ') : (m.st === 'act' ? 'Inspect: ' : 'Plan a service: ') + (fx ? fx.short.toLowerCase() : 'see machine page') }, S.alertState[id] || {}));
+        msg: m.bundle ? [Rig.outlook(m) || Rig.summary(m), m.st === 'act' ? 'Arrange an urgent inspection.' : 'Plan an inspection.'].filter(Boolean).join(' · ') : (m.st === 'act' ? 'Inspect: ' : 'Plan a service: ') + (fx ? fx.short.toLowerCase() : 'see machine page') }, S.alertState[id] || {}));
     }
     return list.filter(a => vis.has(a.m)).sort((a, b) => b.t - a.t);
   }
@@ -322,25 +324,26 @@
   const contacts = new Map();
   const demoNumber = phone => /^(?:\+?1)?20255501\d\d$/.test(phone.replace(/\s/g, ''));
   function contactFor(row) {
-    const who = row.nextCall.person;
-    return contacts.get(who) || (demoNumber(who.phone) ? '' : who.phone);
+    const who = custOf(row.m);
+    return contacts.get(who) || (who.phone && !demoNumber(who.phone) ? who.phone : '');
   }
   function callButton(row) {
-    const who = row.nextCall.person, phone = contactFor(row);
-    const label = esc('Call next · ' + who.name + ' · ' + row.m.id);
-    return phone ? `<a class="btn" href="tel:${esc(phone.replace(/\s/g, ''))}" aria-label="${label}">Call next</a>` :
-      `<button class="btn" type="button" data-call="${esc(row.m.id)}" aria-haspopup="dialog" aria-label="${label}">Call next</button>`;
+    const who = custOf(row.m), phone = contactFor(row);
+    const label = esc('Call owner · ' + who.name + ' · ' + row.m.id);
+    return phone ? `<a class="btn" href="tel:${esc(phone.replace(/\s/g, ''))}" aria-label="${label}">Call owner</a>` :
+      `<button class="btn" type="button" data-call="${esc(row.m.id)}" aria-haspopup="dialog" aria-label="${label}">Call owner</button>`;
   }
   function showContact(id) {
     const m = machines().find(x => x.id === id);
     if (!m) return;
-    const row = decisions([m]).rows[0], { person, role, instruction } = row.nextCall;
-    $('call-title').textContent = 'Call next · ' + m.id;
-    $('call-name').textContent = person.name + ' · ' + role + ' · ' + site(m).short;
-    $('call-task').textContent = [...row.list.map(blockerText), instruction].join(' · ');
+    const row = decisions([m]).rows[0], person = custOf(m);
+    $('call-title').textContent = 'Call owner · ' + m.id;
+    const owner = HC.auth.users().find(u => u.role === 'customer' && u.customer === person.code);
+    $('call-name').textContent = [owner?.name, person.name, site(m).short].filter(Boolean).join(' · ');
+    $('call-task').textContent = [...row.list.map(blockerText), row.nextCall.instruction].join(' · ');
     const input = $('call-phone'), dial = $('dial');
     input.value = contactFor(row);
-    $('call-info').textContent = 'Demo contact ' + person.phone + '. Enter a working number to call. It stays in this tab until reload or sign-out.';
+    $('call-info').textContent = "Enter the owner’s phone number. It stays in this tab until reload or sign-out.";
     input.oninput = () => {
       const number = input.value.replace(/[\s()-]/g, '');
       dial.hidden = !/^\+?[1-9]\d{6,14}$/.test(number) || demoNumber(number);
@@ -383,7 +386,7 @@
     const mech = (U() || {}).role === 'mechanic';
     if (m.st === 'nd' && !m.linkOff && !mech) b += `<a class="btn" href="#units">Check the unit</a>`;
     else if (j && j.s === 'sched') b += `<a class="btn" href="#m-${esc(m.key)}" data-svc="1">${esc(j.who.split(' ')[0])}, ${fd(pd(j.due))}${j.conf ? '' : ' (to confirm)'}</a>`;
-    else if ((m.st === 'act' || m.st === 'plan') && m.f && !mech) b += `<button class="btn pri" type="button" data-bk="${esc(m.key)}">Book a mechanic</button>`;
+    else if ((m.st === 'act' || m.st === 'plan') && (m.f || (m.bundle && Rig.focus(m))) && !mech) b += `<button class="btn pri" type="button" data-bk="${esc(m.key)}">Book a mechanic</button>`;
     if (onPage && al) b += `<button class="btn" type="button" data-ack="${esc(al.id)}">Mark as seen</button>`;
     /* Today cards always have something in the action row, so every card's bottom edge lines up. */
     if (!onPage && !b) b = `<a class="btn ghost" href="#m-${esc(m.key)}">View details</a>`;
@@ -395,7 +398,8 @@
     box.hidden = !nodes.length;
     if (!nodes.length) { $('cloud-machines').replaceChildren(); return; }
     $('owner-title').textContent = 'Machine health & failure risk';
-    $('cloud-only').textContent = siteF === 'lab' ? 'All sites' : 'Cloud only';
+    $('cloud-only').textContent = siteF === 'lab' ? 'All sites' : 'Live machines only';
+    $('cloud-only').title = siteF === 'lab' ? 'Include all sites' : 'Show the five monitored machines, including any that have stopped reporting.';
     const count = nodes.filter(m => m.st !== 'nd').length;
     const notices = openAlerts().filter(a => nodes.some(m => m.id === a.m));
     const high = notices.filter(a => a.st === 'act').length;
@@ -405,13 +409,13 @@
     $('cloud-high').textContent = high ? high + (high === 1 ? ' high alert' : ' high alerts') : open + (open === 1 ? ' open alert' : ' open alerts');
     $('cloud-high').dataset.high = high ? 'high' : 'open';
     const markup = nodes.map(m => {
-      const label = m.id.endsWith('-1') ? 'ESP32' : 'PC simulator';
+      const label = Rig.source(m);
       const last = m.bundle?.live || m.bundle?.history.at(-1);
       const oil = last && !last.can_fault && (last.sensor_ok & 1) && !last.issues?.length && Number.isFinite(last.oil_temp_c) ? ' · Oil ' + Math.round(last.oil_temp_c) + ' °C' : '';
-      const line = m.st === 'nd' ? m.linkOff ? 'Check connection' : m.bundle?.mismatch ? 'Profile mismatch' : m.last == null ? 'Waiting for data' : 'Last ' + ago(m.last) + oil :
-        m.sensor ? m.sensor + ' check' : [isFault(m) && Rig.summary(m), Rig.outlook(m) || 'No failure forecast'].filter(Boolean).join(' · ');
+      const line = m.st === 'nd' ? m.linkOff ? 'Check connection' : m.bundle?.mismatch ? 'Readings paused. Contact HICORE support.' : m.last == null ? 'Waiting for data' : 'Last ' + ago(m.last) + oil :
+        m.sensor ? m.sensor + ' check' : Rig.outlook(m) || [isFault(m) && Rig.summary(m), 'Forecast not ready yet'].filter(Boolean).join(' · ');
       const status = m.bundle?.mismatch || (m.sensor && m.st === 'ok') ? 'sc' : m.st;
-      return `<a href="#m-${esc(m.id)}"><strong>${esc(m.id)}</strong><small>${label} · ${m.st === 'nd' ? 'Offline' : 'Live'}</small>${chip(status)}<small>${esc(line)}</small></a>`;
+      return `<a href="#m-${esc(m.id)}"><strong>${esc(m.id)}</strong><small>${label}</small>${chip(status)}<small>${esc(line)}</small></a>`;
     }).join('');
     // Polling must not remove a focused machine link.
     const active = $('cloud-machines').contains(document.activeElement) && document.activeElement.hash;
@@ -423,6 +427,13 @@
   function today() {
     fillSiteSelect();
     const adm = (U() || {}).role === 'admin';
+    const customer = U()?.role === 'customer', metrics = $('stake').closest('.decision'), filters = $('tk');
+    const more = $('fall').querySelector('div');
+    if (customer && !more.contains(filters)) more.prepend(filters);
+    if (!customer && more.contains(filters)) $('attention').before(filters);
+    if (customer && !blockedOnly) {
+      if (!more.contains(metrics)) filters.before(metrics);
+    } else if (more.contains(metrics)) $('today-health').before(metrics);
     $('cf-l').hidden = !adm;
     if (adm) $('cf').innerHTML = '<option value="">All customers</option>' + HC.CUSTOMERS.map(c => `<option value="${c.code}"${c.code === custF ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
     const all = machines().filter(m => !siteF || m.s === siteF), c = { act: 0, plan: 0, ok: 0, nd: 0 };
@@ -442,13 +453,13 @@
     const nodesOnly = all.length && all.every(m => m.id.startsWith('hicore-node-'));
     if (nodesOnly) {
       const first = all.filter(isFault).sort(byRank)[0];
-      const message = first ? [first.id, Rig.summary(first), Rig.outlook(first), first.st === 'act' ? 'Inspect now' : 'Plan an inspection'].filter(Boolean).join(' · ') :
+      const message = first ? [first.id, Rig.outlook(first) || Rig.summary(first), first.st === 'act' ? 'Inspect now' : 'Plan an inspection'].filter(Boolean).join(' · ') :
         all.some(m => m.linkOff) ? 'Monitoring unavailable. Check the cloud connection.' :
-        all.some(m => m.bundle?.mismatch) ? 'Check device configuration before relying on these readings.' :
+        all.some(m => m.bundle?.mismatch) ? 'Readings paused. Contact HICORE support.' :
         nsc ? 'Check sensor connections before relying on the readings.' :
-        c.nd ? 'Check power and network connections. Health and failure forecasts are unavailable for offline machines.' :
-        all.some(m => Rig.outlook(m)) ? 'Failure risk covers the next 8 operating hours. Open a machine for component forecasts.' :
-        'Monitoring sensor limits. Failure forecasts are unavailable.';
+        c.nd ? 'Check power and network connections for machines without readings.' :
+        all.some(m => Rig.outlook(m)) ? 'Open a machine to see when each part may need service.' :
+        'Live status only. Service forecast not ready yet.';
       $('th').textContent = 'Fleet health' + (h.length ? ' · ' + h.join(' · ') : nsc ? ' · Sensor check' : c.nd ? ' · ' + c.nd + ' without data' : ' · All healthy');
       $('ts').textContent = message;
     }
@@ -459,7 +470,6 @@
     $('reporting').textContent = d.reporting + ' of ' + all.length;
     $('trust').textContent = d.closed ? d.hits + ' of ' + d.closed : '—';
     $('attention').textContent = blockedOnly ? 'Blocked / delayed · ' + d.blocked : 'Needs your attention';
-    productHealth('today-health');
     const blockedIds = new Set(d.rows.filter(r => r.severity).map(r => r.m.id));
     const cards = d.rows.filter(r => r.severity || (!blockedOnly && (r.m.st !== 'ok' || r.m.sensor))).sort(byDecision);
     const html = cards.map((row, i) => {
@@ -467,9 +477,9 @@
       const fx = HC.F[m.f], st = m.st === 'ok' && m.sensor ? 'sc' : m.st;
       const what = m.bundle && isFault(m) ? Rig.summary(m) : m.st === 'nd' ? (m.linkOff ? 'Not connected yet' : 'No data') :
         m.st === 'ok' ? (m.sensor ? m.sensor + ' sensor' : 'Service booking') : fx?.short || 'Needs a look';
-      const line = m.st === 'nd' ? (m.last != null ? 'Last data ' + since(m.last) : 'Check unit and signal') :
+      const line = Rig.outlook(m) || (m.st === 'nd' ? (m.last != null ? 'Last data ' + since(m.last) : 'Check unit and signal') :
         m.st === 'ok' ? m.sensorVal || jobOf(m)?.task || 'Check visit' :
-        m.svc ? win(m) : (m.st === 'act' ? 'Inspect soon' : 'Plan an inspection');
+        m.svc ? win(m) : (m.st === 'act' ? 'Inspect soon' : 'Plan an inspection'));
       const delay = list.length ? list.filter(x => list.length === 1 || x.reason !== 'To confirm').map(blockerText).join(' · ') : label;
       const cost = extra == null ? '' : ` · <span>${extra >= 0 ? '+' : '−'}${inr(Math.abs(extra))} if delayed 4 wk</span>`;
       return `<article class="card ${m.st === 'ok' ? '' : m.st}" data-go="m-${esc(m.key)}" style="--i:${i}">
@@ -484,11 +494,11 @@
     let rows = all.filter(m => (!blockedOnly || blockedIds.has(m.id)) && (!filt || m.st === filt) && (!query || m.id.toLowerCase().includes(query)));
     rows.sort(sortBy === 'id' ? (a, b) => a.id.localeCompare(b.id) : sortBy === 'h' ? (a, b) => (a.h == null ? 101 : a.h) - (b.h == null ? 101 : b.h) : byRank);
     $('fall-s').textContent = filt ? `${SN[filt]}: ${rows.length} ${rows.length === 1 ? 'machine' : 'machines'}` : blockedOnly ? 'Blocked machines' : 'All machines';
-    $('tb').innerHTML = rows.map(m => `<tr data-go="m-${esc(m.key)}"><td><span class="mid">${EXC}<span><a href="#m-${esc(m.key)}">${esc(m.id)}</a><br><span class="sm mut">${esc(m.type)} · ${esc(site(m).short)}${(U() || {}).role === 'admin' ? ' · ' + esc(custOf(m).name) : ''}</span></span></span></td>
+    $('tb').innerHTML = rows.map(m => `<tr data-go="m-${esc(m.key)}"><td><span class="mid">${EXC}<span><a href="#m-${esc(m.key)}">${esc(m.id)}</a><br><span class="sm mut">${esc(typeName(m))} · ${esc(site(m).short)}${(U() || {}).role === 'admin' ? ' · ' + esc(custOf(m).name) : ''}</span></span></span></td>
       <td>${chip(m.st)}${m.sensor ? '<br><span class="pill" style="margin-top:6px">Sensor check</span>' : ''}</td>
       <td>${m.st === 'nd' ? (m.linkOff ? 'Not connected' : m.src === 'live' ? 'No current assessment' : 'Unit offline') : m.f ? esc(HC.F[m.f].short) : m.sensor ? esc(m.sensor) + ' sensor' : '—'}</td>
-      <td>${m.svc ? esc(win(m)) : m.st === 'ok' ? 'Routine only' : '—'}</td>
-      <td>${ring(m.h, m.st, 42)}</td>
+      <td>${esc(Rig.focus(m)?.time?.short || (m.svc ? win(m) : m.st === 'ok' ? 'Routine only' : '—'))}</td>
+      <td>${m.bundle ? esc(Rig.summary(m)) : ring(m.h, m.st, 42)}</td>
       <td class="${!unitReporting(m) ? 'mut' : ''}">${ago(m.last)}</td></tr>`).join('') || '<tr><td colspan="6" class="mut">No machines match.</td></tr>';
   }
 
@@ -500,7 +510,7 @@
       const ms = all.filter(m => m.s === x.id).sort(byRank), n = s => ms.filter(m => m.st === s).length;
       const sum = [[n('act'), 'act now'], [n('plan'), 'plan service'], [n('nd'), 'no data']].filter(([k]) => k).map(([k, t]) => `${k} ${t}`);
       return `<article class="site" style="--i:${i}"><h2>${esc(x.name)}</h2><p class="mut sm" style="margin:0">${ms.length} ${ms.length === 1 ? 'machine' : 'machines'}${sum.length ? ' · ' + sum.join(' · ') : ' · all healthy'}</p>
-        <ul class="ml">${ms.map(m => `<li data-go="m-${esc(m.key)}">${EXC}<a href="#m-${esc(m.key)}">${esc(m.id)}</a><span class="ty">${esc(m.type)}</span><span class="cs">${m.sensor ? chip('sc') : ''}${chip(m.st)}</span></li>`).join('')}</ul>
+        <ul class="ml">${ms.map(m => `<li data-go="m-${esc(m.key)}">${EXC}<a href="#m-${esc(m.key)}">${esc(m.id)}</a><span class="ty">${esc(typeName(m))}</span><span class="cs">${m.sensor ? chip('sc') : ''}${chip(m.st)}</span></li>`).join('')}</ul>
         <details class="fold"><summary>Site conditions</summary><div><dl class="ctx"><dt>Weather</dt><dd>${esc(x.amb)}</dd><dt>Altitude</dt><dd>${x.alt == null ? '—' : x.alt.toLocaleString('en-IN') + ' m'}</dd><dt>Work</dt><dd>${esc(x.env)}</dd><dt>Signal</dt><dd>${esc(x.sig)}</dd><dt>Typical use</dt><dd>${x.hpd} hours a day</dd></dl></div></details></article>`;
     }).join('');
   }
@@ -519,18 +529,24 @@
       sub = m.svc ? (m.svc.kind === 'now' ? 'Inspect it now.' : `${m.st === 'act' ? 'Service it' : 'Plan a service'} by ${win(m)}.`) : 'No service window yet.';
       why = [fx && fx.what, m.why, live && m.note].filter(Boolean).join(' ');
     }
+    const node = m.id.startsWith('hicore-node-'), part = Rig.focus(m);
     if (m.bundle && m.st !== 'nd') {
-      big = Rig.summary(m);
-      sub = m.sensor ? 'Verify sensor readings before assessing failure risk.' : Rig.outlook(m) || 'Threshold monitoring · Trained forecast unavailable';
+      big = m.sensor ? 'Check the sensor readings.' : isFault(m) ? Rig.outlook(m) || Rig.summary(m) : 'All normal.';
+      sub = m.sensor ? 'Service forecast paused until the readings are reliable.' :
+        part?.time ? isFault(m) ? 'Estimates use operating hours.' : Rig.outlook(m) : 'Live status only. Service forecast not ready yet.';
+      if (m.st === 'act') sub = 'Arrange an inspection now. ' + sub;
     }
-    if (m.bundle && m.st === 'act') sub = [Rig.outlook(m), 'Review this alert now and verify the readings with the site supervisor.'].filter(Boolean).join(' · ');
-    if (m.bundle?.mismatch) { big = 'Device profile mismatch'; sub = 'Check the firmware and cloud profile before using these readings.'; }
+    if (m.bundle?.mismatch) { big = 'Readings paused.'; sub = 'Contact HICORE support.'; }
     const was = m.hi && m.hi.length >= 15 ? m.hi[m.hi.length - 15] : null;
-    const figs = `<dl class="figs"><div><dt>Health out of 100</dt><dd class="rg">${ring(m.h, m.st === 'nd' ? 'nd' : m.st, 78)}</dd><p>${m.bundle ? m.h == null ? 'no current model score' : 'based on 8 h risk' : m.h == null ? 'no assessment yet' : was == null ? 'latest assessment' : was - m.h > 5 ? `down from ${was} two weeks ago` : 'steady over two weeks'}</p></div>
+    const prices = part?.rank > 0 && HC.COST[part.key];
+    const figs = node ? `<dl class="figs"><div><dt>Time to service</dt><dd>${part?.time?.short || (m.st === 'act' ? 'Now' : '—')}</dd></div>
+      ${prices ? `<div><dt>Fix now</dt><dd>${inr(prices.e(S.rates))}</dd></div><div><dt>If it breaks</dt><dd>${inr(prices.b(S.rates))}</dd></div>` :
+        `<div><dt>Status</dt><dd>${m.sensor ? 'Check sensor' : m.bundle?.mismatch ? 'Paused' : SN[m.st]}</dd></div><div><dt>Last reading</dt><dd>${m.last == null ? '—' : esc(ago(m.last))}</dd></div>`}</dl>` :
+      `<dl class="figs"><div><dt>Health out of 100</dt><dd class="rg">${ring(m.h, m.st === 'nd' ? 'nd' : m.st, 78)}</dd><p>${m.h == null ? 'no assessment yet' : was == null ? 'latest assessment' : was - m.h > 5 ? `down from ${was} two weeks ago` : 'steady over two weeks'}</p></div>
       <div><dt>${m.svc ? 'Service' : 'Next service'}</dt><dd>${m.svc ? (m.svc.kind === 'now' ? 'Now' : m.svc.kind === 'days' ? `${m.svc.lo}–${m.svc.hi}<small> days</small>` : `${m.svc.lo}–${m.svc.hi}<small> h</small>`) : m.st === 'ok' ? 'Routine' : '—'}</dd><p>${m.svc ? esc(m.svc.kind === 'days' ? win(m) : winSub(m)) : m.st === 'ok' ? 'no extra work' : 'no service window yet'}</p></div>
-      <div><dt>${cs ? 'Fix now' : 'Cost'}</dt><dd>${cs ? inr(cs.e(S.rates)) : m.bundle ? '—' : '₹0'}</dd><p>${cs ? `If it breaks: ${inr(cs.b(S.rates))}` : m.bundle ? 'no repair estimate' : 'nothing due'}</p></div></dl>`;
+      <div><dt>${cs ? 'Fix now' : 'Cost'}</dt><dd>${cs ? inr(cs.e(S.rates)) : '₹0'}</dd><p>${cs ? `If it breaks: ${inr(cs.b(S.rates))}` : 'nothing due'}</p></div></dl>`;
     const dq = m.sensor ? `<p class="dq">${IC.sc}<span><b>1 sensor needs checking: ${esc(m.sensor.toLowerCase())}.</b> ${esc(m.sensorWhy)}</span></p>` : '';
-    $('mh').innerHTML = `<div class="mhd"><div><p class="mut sm" style="margin:0">${esc(custOf(m).name)} · ${esc(m.type)} · ${esc(st.name)}${m.hrs ? ' · ' + m.hrs.toLocaleString('en-IN') + ' engine hours' : ''}</p><h1>${esc(m.id)} ${srcTag(m)}</h1></div>${chip(m.st)}</div>
+    $('mh').innerHTML = `<div class="mhd"><div><p class="mut sm" style="margin:0">${esc(custOf(m).name)}${m.type === 'Simulator' ? '' : ' · ' + esc(m.type)} · ${esc(st.name)}${m.hrs ? ' · ' + m.hrs.toLocaleString('en-IN') + ' engine hours' : ''}</p><h1>${esc(m.id)} ${srcTag(m)}</h1></div>${chip(m.st)}</div>
       <div class="verdict ${m.st}"><div><p class="big">${esc(big)}</p><p>${esc(sub)}</p><div class="acts">${actBtns(m, true)}</div></div>${figs}</div>${dq}`;
     $('standard-components').hidden = !!m.bundle;
     $('mcomp').innerHTML = m.bundle ? '' : compData(m).map(x => compCard(m, x, compWhy(m))).join('');
@@ -549,21 +565,31 @@
       $('mrisk').innerHTML = `<p class="dq">${IC.nd}<span>${m.linkOff ? 'This machine is not connected to the HICORE cloud yet, so there is no health history.' : 'The health history starts once the cloud has two days of readings for this machine.'}</span></p>`;
     }
 
-    Rig.render(m, chip);
+    Rig.render(m, chip, S.rates);
     /* What to do */
     let todo;
     if (m.st === 'nd') todo = m.linkOff ? ['Nothing to do yet: this machine is not connected to the HICORE cloud.', 'Once it is, this page fills in by itself within a few minutes.'] : ['Check the machine is running and at its site.', 'If it is running, look at the light on the HICORE unit: slow amber blinking means no signal.', 'Readings are kept on the unit for up to 30 days and upload when it reconnects.'];
     else if (m.st === 'ok') todo = m.sensor ? [`Check the ${m.sensor.toLowerCase()} sensor and its cable at the next stop.`, 'Nothing else extra. Keep to the routine service schedule.'] : ['Nothing extra. Keep to the routine service schedule.'];
     else todo = fx ? fx.todo : ['Ask a mechanic to inspect the pump and filter.'];
-    if (m.bundle && m.st === 'nd') todo = [m.id === 'hicore-node-1' ? 'Check the ESP32, CAN frames and AWS IoT connection in Serial Monitor.' : 'Start the PC simulator for this node and check its AWS IoT connection.', 'Open History for earlier readings.'];
-    if (m.bundle && isFault(m)) todo = ['Review the flagged readings and contact the site supervisor.', 'Confirm the cause with a mechanic before scheduling repairs.'];
+    if (m.bundle && m.st === 'nd') todo = m.bundle.mismatch ? ['Contact HICORE support to restore readings.'] :
+      ['Check that the machine is switched on and connected.', 'Open History for earlier readings.'];
+    if (m.bundle && isFault(m)) {
+      const advice = {
+        pump: 'Ask a mechanic to check pump pressure, flow and vibration for signs of wear.',
+        filter: 'Ask a mechanic to check the pressure drop across the filter and confirm whether it needs replacing.',
+        oil: 'Ask a mechanic to check the oil level, temperature and cleanliness and arrange an oil test if needed.'
+      };
+      todo = Rig.parts(m).filter(x => x.rank > 0).map(x => advice[x.key]);
+      if (!todo.length) todo = [m.sensor ? 'Have the sensor and its connection checked.' : 'Ask a mechanic to identify the cause of the alert.'];
+      if (m.st === 'act') todo.unshift('Contact the site supervisor now to arrange an inspection.');
+    }
     $('mdo').innerHTML = `<h2>What to do</h2><ol class="do">${todo.map(t => `<li>${esc(t)}</li>`).join('')}</ol>`;
     svcView(m);
 
     /* Where and how it works */
     /* Machine and site details: two short lists side by side. */
     const unitLine = `${esc(m.unit)}${m.linkOff ? ', not connected to the cloud yet' : ', signal ' + esc(String(m.sig).toLowerCase())}`;
-    $('mcx').innerHTML = `<div class="g2"><div><h3>Machine</h3><dl class="ctx"><dt>Machine ID</dt><dd>${esc(m.id)}</dd><dt>Type</dt><dd>${esc(m.type)}</dd>` +
+    $('mcx').innerHTML = `<div class="g2"><div><h3>Machine</h3><dl class="ctx"><dt>Machine ID</dt><dd>${esc(m.id)}</dd><dt>Type</dt><dd>${esc(typeName(m))}</dd>` +
       `<dt>Engine hours</dt><dd>${m.hrs ? m.hrs.toLocaleString('en-IN') : '—'}</dd>` + (live ? '' : `<dt>Work today</dt><dd>${esc(m.today)}</dd>`) +
       `<dt>Owner</dt><dd>${esc(custOf(m).name)}</dd><dt>HICORE unit</dt><dd>${unitLine}</dd><dt>Last data</dt><dd>${m.last == null ? '—' : ago(m.last)}${m.q && m.last <= 15 ? `, uploading ${m.q.toLocaleString('en-IN')} stored readings` : ''}</dd>` +
       (live ? `<dt>Last assessment</dt><dd>${m.assessedAt ? fd(new Date(m.assessedAt)) + ', ' + ft(new Date(m.assessedAt)) : '—'}</dd>` : '') + `</dl></div>` +
@@ -809,7 +835,7 @@
         <h3><a href="#m-${esc(key)}">${esc(j.m)}</a> · ${esc(j.task)}</h3>
         ${j.s === 'done' ? `<p class="sm">${esc(repText(j.rep)) || 'Done.'}</p>` : `${a ? `<p class="sm">${chip(a.st)} ${esc(a.msg)}</p>` : ''}${j.note ? `<p class="sm mut">Customer’s note: ${esc(j.note)}</p>` : ''}`}
         <div class="acts">${j.s === 'sched' ? (j.conf ? '<span class="pill ok">Confirmed</span>' : `<button class="btn pri" type="button" data-cf="${esc(j.id)}">Confirm</button>`) + `<a class="btn" href="#m-${esc(key)}" data-jdgo="${esc(j.id)}">Open the machine and record the job</a>` : ''}</div></div>
-        ${m && j.s === 'sched' ? `<div class="mjr">${ring(m.h, m.st, 56)}</div>` : ''}</article>`;
+        ${m && j.s === 'sched' ? `<div class="mjr">${smallHealth(m, 56)}</div>` : ''}</article>`;
     };
     $('jl').innerHTML = (up.length ? up.map(row).join('') : '<p class="empty">Nothing booked. New bookings from customers appear here.</p>') + (done.length ? `<h2>Done</h2>${done.map(row).join('')}` : '');
   }
@@ -1022,7 +1048,7 @@
     const S0 = HC.SITE[x.id];
     box.hidden = false;
     box.innerHTML = `<div class="gsh"><div><h2>${esc(S0.name)}</h2><p>${esc(S0.region)}<span>${esc(S0.amb)}</span>${S0.alt != null ? `<span>${S0.alt.toLocaleString('en-IN')} m</span>` : ''}</p></div><button type="button" class="gx" data-gx="1" aria-label="Close the site card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
-      <ul class="gml">${x.ms.map(m => `<li class="${m.st}${m.id === gHi ? ' hi' : ''}${gHea && m.st !== gHea ? ' dim' : ''}"><a href="#m-${esc(m.key)}">${IC[m.st]}<b>${esc(m.id)}</b><span>${esc(m.st === 'act' || m.st === 'plan' ? (m.f && HC.F[m.f] ? HC.F[m.f].short : 'Needs a look') : m.st === 'nd' ? 'No data' : m.type)}</span>${ring(m.h, m.st, 34)}</a></li>`).join('')}</ul>`;
+      <ul class="gml">${x.ms.map(m => `<li class="${m.st}${m.id === gHi ? ' hi' : ''}${gHea && m.st !== gHea ? ' dim' : ''}"><a href="#m-${esc(m.key)}">${IC[m.st]}<b>${esc(m.id)}</b><span>${esc(m.st === 'act' || m.st === 'plan' ? (m.f && HC.F[m.f] ? HC.F[m.f].short : 'Needs a look') : m.st === 'nd' ? 'No data' : typeName(m))}</span>${smallHealth(m, 34)}</a></li>`).join('')}</ul>`;
   }
   /* Search: sites, cities, regions and machines, one list, arrow keys and Enter */
   let gOpts = [], gIdx = -1;
@@ -1033,7 +1059,7 @@
     else {
       REGIONS.filter(r => r.toLowerCase().includes(q) && sites.some(x => x.region === r)).forEach(r => out.push({ k: 'region', id: r, t: r, s: 'Region', st: '' }));
       sites.filter(x => (x.short + ' ' + x.name).toLowerCase().includes(q)).forEach(x => out.push({ k: 'site', id: x.id, t: x.short, s: HC.SITE[x.id].name, st: x.worst }));
-      sites.flatMap(x => x.ms).filter(m => m.id.toLowerCase().includes(q) || String(m.type).toLowerCase().includes(q)).slice(0, 6).forEach(m => out.push({ k: 'machine', id: m.id, t: m.id, s: `${m.type}, ${site(m).short}`, st: m.st }));
+      sites.flatMap(x => x.ms).filter(m => m.id.toLowerCase().includes(q) || String(m.type).toLowerCase().includes(q)).slice(0, 6).forEach(m => out.push({ k: 'machine', id: m.id, t: m.id, s: `${typeName(m)}, ${site(m).short}`, st: m.st }));
     }
     gOpts = out.slice(0, 9); gIdx = gOpts.length ? 0 : -1;
     const l = $('gql');
@@ -1180,18 +1206,18 @@
     const m = S.live[labId], live = m && m.st !== 'nd', demo = !!labDemo && !live, t = (Date.now()-labDemo)/1000;
     const frame = m?.bundle?.live;
     const values = demo ? [26+t/12,3.4-.012*t,85,1.5+.02*t,3+t/5,.6+.01*t,80] : live ? Rig.bench(frame) : [];
-    const fields = [['Water temperature','°C','DS18B20 probe in the tank'],['Flow','L/min','YF-S201 flow sensor'],['Tank level','%','HC-SR04 ultrasonic'],['Pump vibration','mm/s','Analog RMS signal'],['Turbidity','% light lost','White LED and LDR'],['Filter ΔP','bar','Filter potentiometer · A1'],['Pump ΔP','bar','Pump potentiometer · A2']];
+    const fields = [['Water temperature','°C','DS18B20 probe in the tank'],['Flow','L/min','YF-S201 flow sensor'],['Tank level','%','HC-SR04 ultrasonic'],['Pump vibration','mm/s','Analog RMS signal'],['Turbidity','% light lost','White LED and LDR'],['Filter pressure drop','bar','Filter potentiometer · A1'],['Pump pressure','bar','Pump potentiometer · A2']];
     const state = live ? m.st : 'nd';
     $('lab-state').innerHTML = `${IC[state]} ${demo?'Simulated run':SN[state]}`;
     $('lab-head').textContent = demo?'Simulated water loop':live?'Lab rig reporting':m?.linkOff||S.api.state==='disabled'?'Cloud disconnected':'Waiting for the board';
     $('lab-note').textContent = demo?'Local demonstration. No readings are sent to AWS.':live?'Latest available bench readings. A dash means the channel was not supplied.':'Connect the board and check the cloud link to see readings here.';
     $('lab-play').hidden = !!live;
     $('lab-play').textContent = demo?'Stop simulation':'Play a simulated run';
-    $('lab-health').textContent = live && m.h!=null?Math.round(m.h)+'/100':'—';
+    $('lab-health').textContent = live ? Rig.focus(m)?.time?.short || '—' : '—';
     $('lab-duty').textContent = demo?'On':live && typeof frame?.pump_on==='boolean'?(frame.pump_on?'On':'Off'):'—';
     $('lab-episodes').textContent = live && Number.isFinite(frame?.episodes_24h)?frame.episodes_24h:'—';
     $('lab-readings').innerHTML = fields.map(([label,unit,info],i) => `<div><span>${label}</span><p><strong>${Number.isFinite(values[i])?num(values[i],i===6?0:2):'—'}</strong> ${unit}</p><span>${info}</span></div>`).join('');
-    $('lab-model').textContent = demo?'Simulation only. No trained forecast.':live?(m.bundle?.currentForecast?.trained?'Trained forecast':m.bundle?.currentForecast?'Persistence baseline · No trained model':'Waiting for an assessment.'):'No assessment yet. The model needs valid running data.';
+    $('lab-model').textContent = demo ? 'Simulated readings only.' : live ? Rig.outlook(m) || 'Live status only. Service forecast not ready yet.' : 'Waiting for readings.';
   }
   $('customer-search').addEventListener('input',customersView);
   $('lab-play').addEventListener('click',()=>{ labDemo=labDemo?0:Date.now(); labView(); });
@@ -1462,7 +1488,7 @@
     if (DM.on) demoEnd(true);
     contacts.clear(); updateList('tc', ''); $('contact').close(); $('call-phone').value = ''; $('dial').removeAttribute('href');
     af = 'open'; blockedOnly = false; query = ''; $('q').value = '';
-    HC.auth.signOut(); productHealth('today-health'); productHealth('mechanic-health'); custF = ''; bk = { key: '', mech: '', date: '' }; jdOpen = '';
+    HC.auth.signOut(); productHealth('mechanic-health'); custF = ''; bk = { key: '', mech: '', date: '' }; jdOpen = '';
     location.hash = 'login'; route();
   }
   function loginView() {

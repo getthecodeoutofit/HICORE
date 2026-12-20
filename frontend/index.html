@@ -83,10 +83,10 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  <div class="mhd"><h1>hicore-node-1</h1><span class="tag" id="lab-state"></span></div>
  <div class="verdict nd"><div><p class="big" id="lab-head"></p><p id="lab-note"></p>
  <div class="acts"><a class="btn pri" href="#m-hicore-node-1">Open Node 1</a><button type="button" class="btn" id="lab-play">Play a simulated run</button><a href="https://github.com/getthecodeoutofit/HICORE/blob/main/README.md#what-is-running" target="_blank" rel="noopener">Cloud data flow →</a></div></div>
- <dl class="figs"><div><dt>Health out of 100</dt><dd id="lab-health">—</dd></div><div><dt>Pump</dt><dd id="lab-duty">—</dd></div><div><dt>Episodes</dt><dd id="lab-episodes">—</dd><p>in the last 24 pump-hours</p></div></dl></div>
+ <dl class="figs"><div><dt>Time to service</dt><dd id="lab-health">—</dd></div><div><dt>Pump</dt><dd id="lab-duty">—</dd></div><div><dt>Episodes</dt><dd id="lab-episodes">—</dd><p>in the last 24 pump-hours</p></div></dl></div>
  <div class="sf" id="lab-readings"></div><p class="mut sm">Water-loop readings. The two pressure knobs simulate hydraulic loads. Pressure is shown in excavator-equivalent bar.</p>
  <h2>The rig’s model</h2><p id="lab-model" class="mut"></p>
- <details class="fold"><summary>What the rig measures, and what it can’t</summary><div>The probe measures temperature, the flow meter counts pulses and the ultrasonic sensor measures the gap. Light loss is a cleanliness proxy. The rig cannot measure actual oil chemistry, hydraulic pressure or case drain.</div></details>
+ <details class="fold"><summary>What the rig measures, and what it can’t</summary><div>The probe measures temperature, the flow meter counts pulses and the ultrasonic sensor measures the gap. The rig estimates cleanliness from how much light passes through the water. The rig cannot measure actual oil chemistry, hydraulic pressure or case drain.</div></details>
 </div></section>
 <section class="view" data-v="home"><div class="home" id="home">
  <canvas class="gl" id="gl" tabindex="0" aria-label="Globe of your sites. Drag to turn it, scroll or pinch to zoom, arrow keys to move. The site list beside it does the same."></canvas>
@@ -125,7 +125,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  </div>
  <section id="today-health" class="product" hidden></section>
  <section id="owner-cloud" aria-labelledby="owner-title" hidden>
-  <div class="cloud-heading"><h2 id="owner-title">Cloud machines</h2><span id="cloud-state" class="mut sm" role="status"></span><button id="cloud-only" type="button" class="btn">Cloud only</button><a href="#alerts" data-high id="cloud-high">High alerts</a></div>
+  <div class="cloud-heading"><h2 id="owner-title">Cloud machines</h2><span id="cloud-state" class="mut sm" role="status"></span><button id="cloud-only" type="button" class="btn">Live machines only</button><a href="#alerts" data-high id="cloud-high">High alerts</a></div>
   <div id="cloud-machines"></div>
  </section>
  <div class="kp" id="tk" role="group" aria-label="Filter machines by condition"></div>
@@ -151,7 +151,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  <div id="mh"></div>
  <section class="comp" id="standard-components" aria-labelledby="comp-h"><h2 id="comp-h">Pump, filter and oil</h2><div class="cg" id="mcomp"></div></section>
  <div class="cbx" id="mwhen">
-  <div id="rig-controls" hidden><h2>Machine health &amp; outlook</h2><div id="rig-summary" class="mut sm"></div><div class="acts rig-tools"><label>Asset <select id="rig-asset"><option>hicore-node-1</option><option>hicore-node-2</option><option>hicore-node-3</option><option>hicore-node-4</option><option>hicore-node-5</option></select></label> <label>Sensor <select id="rig-sensor"><option value="0">Temperature</option><option value="1">Flow</option><option value="2">Cleanliness proxy</option><option value="3">Level</option><option value="4">Vibration</option><option value="5">Filter ΔP</option><option value="6">Pump ΔP</option><option value="7">Normalized filter ΔP</option><option value="8">Pump efficiency index</option><option value="9">Level in cm</option></select></label> <label><input type="checkbox" id="rig-raw"> Raw bench</label><a class="btn" href="#history" id="rig-history">View history</a></div><p id="rig-alert" role="status"></p><div class="cg" id="rig-cards"></div></div><h2 id="cht">Health over the last 30 days</h2>
+  <div id="rig-controls" hidden><h2>Machine health &amp; outlook</h2><div id="rig-summary" class="mut sm"></div><div class="acts rig-tools"><a class="btn" href="#history" id="rig-history">View history</a></div><p id="rig-alert" role="status"></p><div class="cg" id="rig-cards"></div></div><h2 id="cht">Health over the last 30 days</h2>
   <p id="chs" class="mut sm"></p>
   <div class="cb" id="cb"><svg id="hc" role="img"></svg><div class="tip" id="tip" hidden></div></div>
   <div id="mrisk"></div>
@@ -159,7 +159,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  <div class="cbx" id="mdo"></div>
  <div class="cbx" id="msvc"></div>
  <details class="fold"><summary>Machine and site details</summary><div id="mcx"></div></details>
- <details class="fold" id="mtech"><summary>Technical readings for the mechanic</summary><div id="mtd"></div></details>
+ <details class="fold" id="mtech"><summary>Technical readings</summary><div><div class="acts rig-tools" id="rig-tools" hidden><label>Asset <select id="rig-asset"><option>hicore-node-1</option><option>hicore-node-2</option><option>hicore-node-3</option><option>hicore-node-4</option><option>hicore-node-5</option></select></label> <label>Sensor <select id="rig-sensor"><option value="0">Oil temperature</option><option value="1">Flow</option><option value="2">Oil cleanliness</option><option value="3">Level</option><option value="4">Vibration</option><option value="5">Filter pressure drop</option><option value="6">Pump pressure</option><option value="7">Filter blockage</option><option value="8">Pump efficiency</option><option value="9">Level in cm</option></select></label> <label><input type="checkbox" id="rig-raw"> Raw bench</label></div><div id="mtd"></div></div></details>
 </div></section>
 
 <section class="view" data-v="jobs"><div class="wrap pg">
@@ -272,7 +272,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 
 </main>
 <dialog id="contact" aria-labelledby="call-title">
- <h2 id="call-title">Call next</h2>
+ <h2 id="call-title">Call owner</h2>
  <p id="call-task"></p><p id="call-name"></p>
  <label for="call-phone" class="sm">Phone number</label>
  <input id="call-phone" type="tel" autocomplete="off" maxlength="24" aria-describedby="call-info">

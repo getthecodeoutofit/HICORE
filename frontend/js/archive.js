@@ -5,8 +5,8 @@
   const fmt=new Intl.NumberFormat('en-IN',{maximumFractionDigits:3,useGrouping:false})
   const timestamp=t=>new Date(t).toLocaleString('en-GB',{hour12:false})+'.'+String(t%1000).padStart(3,'0')
   const signal=['oil_temp_c','flow_lpm','pump_dp_bar','filter_dp_bar','vibration_rms_mms','oil_level_pct','oil_cleanliness_iso4um']
-  const headers=['Local time','Source','Status','Oil °C','L/min','Pump ΔP bar','Filter ΔP bar','mm/s','Level %','ISO proxy']
-  const labels=['Local time','Model','Status','Hours','Oil °C','Filter norm bar','Pump index','mm/s','ISO proxy']
+  const headers=['Local time','Source','Status','Oil °C','L/min','Pump pressure (bar)','Filter pressure drop (bar)','mm/s','Level %','Oil cleanliness']
+  const labels=['Local time','Forecast','Status','Hours','Oil °C','Filter blockage (bar)','Pump efficiency','mm/s','Oil cleanliness']
   const metric=x=>Number.isFinite(x)?fmt.format(x):'—'
   let data=[],cursor,controller,selected,signature='',waiting=false
   const enabled=()=>{
@@ -34,8 +34,8 @@
   const columns=()=>selected.kind==='history'?headers:labels
   function values(d){
     const time=timestamp(d.ts_epoch_ms)
-    if(selected.kind==='history')return [[time,d.source,d.status,...signal.map(k=>metric(d[k]))]]
-    return (d.curve||[]).map(v=>[time,d.model_version,d.status,v.hours,...['oil_temp_c','filter_dp_norm','pump_vol_eff_index','vibration_rms_mms','oil_cleanliness_iso4um'].map(k=>metric(v[k]?.[1]))])
+    if(selected.kind==='history')return [[time,d.source==='sim'?'Test machine':d.source,d.status,...signal.map(k=>metric(d[k]))]]
+    return (d.curve||[]).map(v=>[time,d.trained&&!/^persistence/i.test(d.model_version||'')?'Available':'Last reading only',d.status,v.hours,...['oil_temp_c','filter_dp_norm','pump_vol_eff_index','vibration_rms_mms','oil_cleanliness_iso4um'].map(k=>metric(v[k]?.[1]))])
   }
   function render(batch){
     const table=el('table').querySelector('table')
@@ -53,7 +53,7 @@
     table.tBodies[0].append(rows)
     el('table').hidden=!data.length
     el('summary').textContent=selected.asset+' · '+(selected.kind==='history'?'Sensor readings':'Forecast snapshots')+' · '+data.length+' loaded'+(cursor?' · Older records may be available':'')
-    el('range').textContent=data.length?timestamp(data.at(-1).ts_epoch_ms)+' – '+timestamp(data[0].ts_epoch_ms)+' · '+Intl.DateTimeFormat().resolvedOptions().timeZone+' · Excavator equivalent · '+(selected.kind==='history'?'Newest first':'Central estimate at each horizon'):'No stored records for this selection.'
+    el('range').textContent=data.length?timestamp(data.at(-1).ts_epoch_ms)+' – '+timestamp(data[0].ts_epoch_ms)+' · '+Intl.DateTimeFormat().resolvedOptions().timeZone+' · '+(selected.kind==='history'?'Newest first':'Rows marked “Last reading only” repeat a reading because no forecast was available.'):'No stored records for this selection.'
   }
   async function fetchRows(older=false){
     if(!enabled())return

@@ -2,7 +2,8 @@ window.Rig = (() => {
   let channel=0, spec, config, raw=false
   const cache=new Map()
   const $=id=>document.getElementById(id)
-  const names=['Oil temperature','Flow','Cleanliness proxy','Level','Vibration','Filter ΔP','Pump ΔP','Normalized filter ΔP','Pump efficiency index','Level']
+  const names=['Oil temperature','Flow','Oil cleanliness','Level','Vibration','Filter pressure drop','Pump pressure','Filter blockage','Pump efficiency','Level']
+  const benchNames=['Bench temperature','Flow pulses','Light sensor','Echo time','Vibration','Filter pressure','Pump pressure']
   const ready=fetch('/spec.json').then(r=>r.json()).then(d=>{config=d;spec=d.spec})
   const states=['healthy','warning','critical']
   const stamp=ms=>new Date(ms).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'medium'})
@@ -15,14 +16,37 @@ window.Rig = (() => {
   const validRisk=v=>Number.isFinite(v)&&v>=0&&v<=1
   const risk=c=>c.probabilities?.[8]??c.probability
   const partName={pump:'Pump',filter:'Filter',oil:'Oil'}
+  const source=m=>[(m.bundle?.live?.source==='sim'||m.id!=='hicore-node-1')&&'Test machine',m.bundle?.online?'Live':'Not connected'].filter(Boolean).join(' · ')
+  const hours=n=>n+' '+(n===1?'hour':'hours')
+  function serviceTime(p,c){
+    if(!p?.trained)return null
+    const mid=c?.rul_h??c?.rul?.q50,lo=c?.rul?.q10,hi=c?.rul?.q90
+    if(!Number.isFinite(mid)||mid<0)return null
+    const range=Number.isFinite(lo)&&Number.isFinite(hi)&&lo>=0&&lo<=mid&&mid<=hi&&Math.round(lo)<Math.round(hi)?[Math.round(lo),Math.round(hi)]:null
+    const n=Math.round(mid)
+    return {mid,range,short:n?n+' h':mid?'<1 h':'Now',when:n?'in about '+hours(n):mid?'in under an hour':'now'}
+  }
+  function parts(m){
+    const p=m.sensor?null:m.bundle?.currentForecast
+    const order=Object.keys(m.bundle?.prediction?.components||{}).filter(key=>Object.hasOwn(partName,key))
+    return [...new Set([...order,...Object.keys(config.costs)])].map(key=>{
+      const c=p?.components?.[key]
+      const rank=Math.max(states.indexOf(c?.status),p?.trained&&c&&validRisk(risk(c))&&risk(c)>=.5?1:-1)
+      return {key,c,name:partName[key],rank,time:serviceTime(p,c)}
+    })
+  }
+  function focus(m){
+    if(!m.bundle?.online||m.sensor||m.st==='nd')return
+    const warning=m.st==='act'||m.st==='plan'
+    return parts(m).filter(x=>warning?x.rank>0:x.rank===0&&x.time)
+      .sort((a,b)=>b.rank-a.rank||(a.time?.mid??Infinity)-(b.time?.mid??Infinity))[0]
+  }
   function outlook(m){
-    const p=m.bundle?.currentForecast
-    if(!p?.trained||m.sensor)return ''
-    const parts=Object.entries(p.components||{}).filter(([k,c])=>partName[k]&&c)
-    const top=parts.filter(([,c])=>validRisk(risk(c))).sort((a,b)=>risk(b[1])-risk(a[1]))[0]
-    const soon=parts.filter(([,c])=>Number.isFinite(c.rul_h)&&c.rul_h>=0).sort((a,b)=>a[1].rul_h-b[1].rul_h)[0]
-    return [top&&partName[top[0]]+' risk '+Math.round(risk(top[1])*100)+'% in 8 h',
-      soon&&(soon[0]===top?.[0]?'~':partName[soon[0]]+' ~')+Math.round(soon[1].rul_h)+' h left'].filter(Boolean).join(' · ')
+    const x=focus(m)
+    if(!x?.time)return ''
+    const {when,range}=x.time
+    return x.rank?x.name+' needs service '+when+(range?' (between '+range.join(' and ')+')':'')+'.':
+      'Next service expected '+when+'.'
   }
   function map(b){
     const id=b.asset_id
@@ -62,20 +86,18 @@ window.Rig = (() => {
     return Object.assign(result,{readings,part_scores:scores,condition:['ok','plan','act'][rank]||'nodata',
       health:currentForecast?.trained&&part&&!result.sensor_fault?Math.round(100*(1-scores[part])):null,
       assessed_at:l.timestamp,inspect_now:rank===2,problem:rank>0&&!sensorIssue&&scores[part]>=.5?part:null,
-      note:l.source==='sim'?'PC simulator':'ESP32 gateway'})
+      note:l.source==='sim'?'Test machine':'Live'})
   }
   function summary(m){
-    const {online,mismatch,live,currentForecast:p}=m.bundle
-    if(mismatch)return 'Check the device profile'
-    if(!online)return 'No current readings'
-    const components=Object.entries(p?.components||{}).filter(([k,c])=>c&&partName[k]&&(states.indexOf(c?.status)>0||p.trained&&validRisk(risk(c))&&risk(c)>=.5))
-      .sort((a,b)=>states.indexOf(b[1].status)-states.indexOf(a[1].status)).map(([k])=>partName[k])
-    const label=m.st==='act'?'Critical':m.st==='plan'?'Warning':'Within thresholds'
-    if(m.sensor && live.status==='healthy')return m.sensor+' · Check signal'
-    return [label,components.join(', ')].filter(Boolean).join(' · ')
+    if(m.bundle.mismatch)return 'Readings paused. Contact HICORE support.'
+    if(!m.bundle.online)return 'Not connected'
+    if(m.sensor&&m.st==='ok')return m.sensor+' · Check the sensor'
+    const label=m.st==='act'?'Act now':m.st==='plan'?'Plan service':m.st==='ok'?'All normal':'Waiting for readings'
+    return [label,...parts(m).filter(x=>x.rank>0).map(x=>x.name)].join(' · ')
   }
   let chart=null, lastPlot=null, replay=null
   const fmt=n=>Number(n.toFixed(3)).toString()
+  const reading=(v,unit)=>unit==='ratio'?fmt(v*100)+'%':fmt(v)+' '+unit
   const pct=n=>n>0&&n<.01?'<1%':n<1&&n>.99?'>99%':Math.round(n*100)+'%'
   const clock=t=>new Date(t).toLocaleTimeString('en-GB',{hour12:false})
   function validReading(r,k){
@@ -88,26 +110,27 @@ window.Rig = (() => {
     const b=m.bundle
     const history=b.mismatch?[]:b.history.map(r=>({t:r.ts_epoch_ms,v:validReading(r,k)?r[k]:null}))
     const latest=history.at(-1), value=latest?.v
-    const future=(raw||value==null||!Array.isArray(p?.curve)?[]:p.curve)
+    const future=(raw||!b.online||!p?.trained||value==null||!Array.isArray(p?.curve)?[]:p.curve)
       .filter(v=>config.profile.horizons.includes(v?.hours)&&Array.isArray(v[k])&&v[k].length===3&&
         v[k].every(Number.isFinite)&&v[k][0]<=v[k][1]&&v[k][1]<=v[k][2])
       .map(v=>({h:v.hours,v:v[k][1],range:v[k]})).sort((a,b)=>a.h-b.h)
-    const desc=b.online?(b.live.source==='sim'?'Live simulation':'Live'):'Archived'
+    const desc=b.online?source(m):'Earlier readings'
     const count=history.filter(d=>d.v!=null).length
-    const detail=!count?'No valid readings':value==null?'Latest reading unavailable':(b.online?'':'Last stored ')+fmt(value)+' '+unit
-    const mode=future.length?p.trained?'Dashed forecast · shaded model range':'Dashed baseline · no trained forecast':
-      raw?'Raw readings only':value==null?'Check the sensor':!p?.trained?'Forecast unavailable':'No forecast for this sensor'
-    const label=raw?['Bench temperature','Flow pulses','Light sensor','Echo time','Vibration','Filter pressure','Pump pressure'][channel]:names[channel]
-    const title=(raw?'Raw bench · ':'Excavator equivalent · ')+label+' · '+detail
+    const label=(raw?benchNames:names)[channel]
+    const title=value==null?label+' · '+(count?'Latest reading unavailable':'No readings yet'):
+      (b.online?label+' now: ':'Last '+label.toLowerCase()+': ')+reading(value,unit)
+    const mode=future.length?'Dashed line shows the forecast. Shading shows the estimated range.':raw?'Raw readings only':''
     const breaks=history.some((r,i)=>i>0&&(r.t-history[i-1].t>120000||r.v==null))
-    const service=b.online&&p?.trained&&future.length&&(p.service_hours||b.service_hours)
-    const note=[desc+' · '+count+(count===1?' reading':' readings'),mode,breaks&&'Gaps in history',
-      b.online&&latest&&'Updated '+clock(latest.t),!b.online&&!raw&&'Try Sensor → Pump replay'].filter(Boolean).join(' · ')
+    const x=!raw&&focus(m)
+    const related=x&&channels[x.key].includes(channel)
+    const service=related&&future.length&&(p.service_hours||b.service_hours||x.time?.range)
+    const note=[related&&x.time&&x.name+' service '+x.time.when,desc+' · '+count+(count===1?' reading':' readings'),mode,breaks&&'Gaps in history',
+      b.online&&latest&&'Updated '+clock(latest.t)].filter(Boolean).join(' · ')
     const limits=!raw&&config.thresholds[k]
     const qualified=channel===8?b.history.at(-1)?.pump_dp_bar>=80:
       channel!==5||b.history.at(-1)?.pump_on!==false&&!(b.history.at(-1)?.oil_temp_c<40&&value<config.profile.bypass)
     showPlot({id:m.id+'-'+k,history,future,unit,title,note,limits:qualified&&limits,
-      service,marker:b.online?'Latest':'Last',kind:p?.trained?'Forecast':'Baseline'})
+      service,marker:b.online?'Latest':'Last',kind:'Forecast'})
   }
   function stopReplay(){
     if(!replay)return
@@ -124,7 +147,7 @@ window.Rig = (() => {
     const future=ranges.map((range,i)=>({h:config.profile.horizons[i],v:range[1],range}))
     const state=replay.step===60?'Finished':replay.paused?'Paused':'Playing'
     showPlot({id:'demo',history,future,unit:'ratio',limits:config.thresholds.pump_vol_eff_index,
-      title:'Simulation · Pump efficiency index · '+fmt(v),
+      title:'Simulation · Pump efficiency: '+reading(v,'ratio'),
       note:`Recorded pump demo · Hour ${hour} · Failure risk in 8 h ${pct(p8)} · In 50 h ${pct(p50)} · Dashed forecast · ${state} · Tap chart or press Space to ${state==='Finished'?'restart':replay.paused?'resume':'pause'}`,
       marker:'Demo',kind:'Simulated forecast'})
   }
@@ -176,7 +199,7 @@ window.Rig = (() => {
       hi=Math.max(hi,max+delta*.52,Math.max(w,c)+delta*.8)
     }
     const precision=hi-lo<1?3:hi-lo<5?2:hi-lo<20?1:0
-    const axis=v=>Number(v.toFixed(precision)).toString()
+    const axis=v=>unit==='ratio'?Number((v*100).toFixed(1))+'%':Number(v.toFixed(precision)).toString()
     const left=Math.max(34,Math.max(axis(hi).length,axis(lo).length)*7.8+9),right=W-28
     const split=future.length?left+(right-left)*(narrow ? .53 : .65):right
     const y=v=>top+(hi-v)/(hi-lo)*(bottom-top)
@@ -286,7 +309,7 @@ window.Rig = (() => {
       cursor.setAttribute('transform',`translate(${d.x} 0)`)
       cursor.lastChild.setAttribute('cy',y(d.v))
       const at=d.h?kind+' +'+d.h+' h':demo?'Demo hour '+d.t:stamp(d.t)
-      tip.textContent=at+' · '+fmt(d.v)+' '+unit+(d.range?' ('+fmt(d.range[0])+'–'+fmt(d.range[2])+')':'')
+      tip.textContent=at+' · '+reading(d.v,unit)+(d.range?' ('+reading(d.range[0],unit)+'–'+reading(d.range[2],unit)+')':'')
       tip.hidden=false
       const half=tip.offsetWidth/2
       tip.style.left=Math.max(half,Math.min(W-half,d.x))+'px'
@@ -307,9 +330,23 @@ window.Rig = (() => {
     }
   }
 
-  function render(m,chip){
+  const channels={pump:[8,4,6],filter:[5,7],oil:[0,2,3,9]}
+  let selectedAsset,manual=false
+  function defaultChannel(m,keys){
+    const x=focus(m),l=m.bundle.live
+    if(!x)return 0
+    const available=channels[x.key].filter(i=>i!==9&&Number.isFinite(l[keys[i]]))
+    if(x.key==='filter'&&available.includes(7)&&m.bundle.currentForecast.trained&&m.bundle.currentForecast.curve?.some(point=>Array.isArray(point?.filter_dp_norm)))return 7
+    const flagged=available.find(i=>{
+      const k=keys[i],limit=config.thresholds[k]
+      return limit&&(i!==8||l.pump_dp_bar>=80)&&(l[k]-limit[0])*limit[2]>=0
+    })
+    return flagged??available[0]??channels[x.key][0]
+  }
+  function render(m,chip,rates){
     const box=$('rig-controls'),b=m.bundle
     box.hidden=!b
+    $('rig-tools').hidden=!b
     if(replay&&(!b||replay.asset!==m.id))stopReplay()
     if(!b){
       if(chart){
@@ -322,52 +359,68 @@ window.Rig = (() => {
       return
     }
     $('rig-asset').value=b.asset_id
-    const l=b.live, last=l||b.history.at(-1)
-    // Retain historical curves for review, never as a live forecast.
-    const p=m.sensor ? null : b.currentForecast || (!b.online && !b.mismatch && b.prediction?.profile_hash===config.profile_hash &&
-      (!b.prediction.asset_id||b.prediction.asset_id===m.id)&&(!b.prediction.trained||!/^persistence/i.test(b.prediction.model_version||'')) && last && Math.abs(b.prediction.observed_ms-last.ts_epoch_ms)<=120000 ? b.prediction : null)
-    $('rig-summary').textContent=[m.id.endsWith('-1')?'ESP32 gateway':'PC simulator',
-      b.online?'Live':'Offline',last?'Last reading '+stamp(last.ts_epoch_ms):'Waiting for the first reading',
-      p?(b.online?'':'Archived · ')+(p.trained?'Trained forecast':'Persistence baseline · No trained model'):'No current forecast'].join(' · ')
+    const last=b.live||b.history.at(-1)
+    const p=m.sensor?null:b.currentForecast
+    $('rig-summary').textContent=[source(m),last?'Last reading '+stamp(last.ts_epoch_ms):'Waiting for the first reading'].join(' · ')
+    if(selectedAsset!==m.id){
+      selectedAsset=m.id
+      manual=raw=$('rig-raw').checked=false
+    }
     const keys=raw?['bench_temp_c',...spec.raw.slice(1)]:[...spec.fields,'filter_dp_norm','pump_vol_eff_index','oil_level_cm']
+    if(!manual&&!replay)$('rig-sensor').value=channel=defaultChannel(m,keys)
     const units=raw?['°C','pulses/s','ADC','µs','RMS counts','ADC','ADC']:[...spec.units,'bar','ratio','cm']
-    for(const opt of $('rig-sensor').options)opt.disabled=raw&&(opt.value==='replay'||Number(opt.value)>6)
+    if(!raw)units[2]='ISO (estimated)'
+    for(const opt of $('rig-sensor').options){
+      opt.disabled=raw&&(opt.value==='replay'||Number(opt.value)>6)
+      if(Number(opt.value)<7)opt.textContent=(raw?benchNames:names)[opt.value]
+    }
     if(raw&&channel>6){channel=0;$('rig-sensor').value=0}
     const k=keys[channel]
     if(replay)replayFrame()
     else sensorPlot(m,p,k,units[channel])
     const cards=$('rig-cards')
-    cards.replaceChildren()
-    for(const [key,c] of Object.entries(p?.components||Object.fromEntries(Object.entries(config.costs).map(([k,cost])=>[k,{cost,status:'pending'}])))){
+    const open=new Set([...cards.querySelectorAll('details[open]')].map(d=>d.dataset.part))
+    const focused=cards.contains(document.activeElement)&&document.activeElement.closest('details')?.dataset.part
+    const fragment=document.createDocumentFragment()
+    for(const {key,c,name,rank,time} of parts(m)){
       const el=document.createElement('div')
       el.className='cbx'
-      const probs=c.probabilities||{}
-      const risk=p?.trained?(Object.entries(probs).filter(([,v])=>validRisk(v)).map(([h,v])=>h+' h '+Math.round(v*100)+'%').join(' · ')||'Risk unavailable'):'Awaiting trained model'
-      const band=[c.rul?.q10,c.rul?.q90]
-      const rul=p?.trained&&Number.isFinite(c.rul_h)&&c.rul_h>=0?' · Estimated life '+Math.round(c.rul_h)+' h'+(band.every(Number.isFinite)?' ('+band.map(Math.round).join('–')+')':''):''
       const title=document.createElement('h3'),text=document.createElement('p')
-      title.textContent=key.toUpperCase()+' '
-      const status=b.online?({critical:'act',warning:'plan',healthy:'ok'}[c.status]||'nd'):'nd'
-      title.insertAdjacentHTML('beforeend',chip(status))
-      text.textContent=(p&&!b.online?'Last stored · '+c.status+' · ':'')+risk+rul
+      title.textContent=name.toUpperCase()+' '
+      title.insertAdjacentHTML('beforeend',chip(['ok','plan','act'][rank]||'nd'))
+      text.textContent=!b.online?'No current readings':m.sensor?'Check the sensor first':!time?'Forecast not ready yet':
+        (rank?'Needs service ':'Next service expected ')+time.when+(time.range?' ('+time.range.join('–')+')':'')+'.'
       el.append(title,text)
-      if(Number.isFinite(c.cost)){
+      if(rank>0){
         const cost=document.createElement('small')
-        cost.textContent='Failure estimate ₹'+c.cost.toLocaleString('en-IN')
+        cost.textContent='If it breaks: ₹'+HC.COST[key].b(rates).toLocaleString('en-IN')
         el.append(cost)
       }
-      cards.append(el)
+      const probs=p?.trained?Object.entries(c?.probabilities||{}).filter(([h,v])=>config.profile.horizons.includes(Number(h))&&validRisk(v)):[]
+      if(probs.length){
+        const details=document.createElement('details'),caption=document.createElement('summary'),values=document.createElement('small')
+        details.dataset.part=m.id+'-'+key
+        details.open=open.has(details.dataset.part)
+        caption.textContent='Failure risk by operating hour'
+        values.textContent=probs.map(([h,v])=>'Within '+hours(Number(h))+': '+pct(v)).join(' · ')
+        details.append(caption,values)
+        el.append(details)
+      }
+      fragment.append(el)
     }
-    const alert=[summary(m),...(b.online?l.issues||[]:[])].join(' · ')
+    cards.replaceChildren(fragment)
+    if(focused)cards.querySelector('details[data-part="'+focused+'"] summary')?.focus({preventScroll:true})
+    const alert=summary(m)
     if($('rig-alert').textContent!==alert)$('rig-alert').textContent=alert
   }
   function init(refresh){
     const menu=$('rig-sensor')
     menu.add(new Option('Pump replay · 60 s','replay'))
-    $('rig-raw').onchange=e=>{stopReplay();raw=e.target.checked;refresh()}
+    $('rig-raw').onchange=e=>{stopReplay();raw=e.target.checked;manual=true;refresh()}
     $('rig-asset').onchange=e=>{stopReplay();location.hash='m-'+e.target.value}
     menu.onchange=e=>{
       if(e.target.value==='replay')return startReplay()
+      manual=true
       channel=Number(e.target.value)
       stopReplay()
       refresh()
@@ -390,5 +443,5 @@ window.Rig = (() => {
     }
     connect()
   }
-  return {ready,map,render,init,summary,bench,outlook}
+  return {ready,map,render,init,summary,bench,outlook,source,focus,parts}
 })()
