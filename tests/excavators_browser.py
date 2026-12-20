@@ -74,6 +74,10 @@ def exercise(page, url):
     page.click('#ex-list a[href="#m-sem-0010"]')
     expect(find('#ex-work')).to_contain_text('Foundation')
     expect(find('#mcx')).to_contain_text('HCU-2612-0301')
+    expect(find('#event-outlook .event-bands>div')).to_have_count(5)
+    expect(find('#mcomp .cc')).to_have_count(3)
+    assert find('#event-outlook').bounding_box()['y'] < find('#machine-summary').bounding_box()['y'] < find('#ex-values').bounding_box()['y']
+    assert not any(word in find('.view.on').inner_text().lower() for word in ['demo','sample','test rig','simulat','synthetic'])
     labels=['Oil flow','Oil temperature','Filter pressure differential','Pump pressure differential','Hydraulic oil level','Pump vibration','Oil contamination']
     assert find('#ex-values span').all_text_contents()==labels
     assert find('#mtd tbody tr').count()==7
@@ -104,7 +108,7 @@ def exercise(page, url):
     assert len(csv.splitlines()[0].split(','))==11
     page.select_option('#ar-kind','predictions')
     expect(find('#ar-table thead')).to_contain_text('Service estimate')
-    for name in ['Pump wear','Pump failure','Filter clogging','Filter failure','Oil quality decline']:
+    for name in ['Pump wear','Pump failure','Filter clogging','Filter failure','Hydraulic oil quality decline']:
         expect(find('#ar-table thead')).to_contain_text(name)
     go('alerts')
     expect(find('#al')).to_contain_text('Sahyadri')

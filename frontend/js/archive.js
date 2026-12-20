@@ -10,7 +10,7 @@
   const lives=['pump','filter','oil']
   const lifeValues=d=>lives.map(k=>d?.components?.[k]?.rul_h)
   const headers=['Local time','Source','Status',...titles(HC.rigChannels)]
-  const labels=['Local time','Forecast','Status','Hours',...titles(projected),'Pump life (h)','Filter life (h)','Hydraulic oil life (h)']
+  const labels=['Local time','Forecast','Status','Hours',...titles(projected),'Pump life (h)','Filter life (h)','Hydraulic oil life (h)',...Object.values(HC.excavators.events)]
   const metric=x=>Number.isFinite(x)?fmt.format(x):'—'
   let data=[],cursor,controller,selected,signature='',waiting=false
   const EX=HC.excavators
@@ -38,19 +38,19 @@
     controls()
   }
   const columns=()=>selected.demo ? (selected.kind==='history'?demoHeaders:demoForecasts) : (selected.kind==='history'?headers:labels)
-  const sourceName=d=>selected.demo?'Simulated':'Test rig · '+Rig.rigType({id:d.asset_id,bundle:{live:d}})
+  const sourceName=d=>selected.demo?'Fleet records':HC.machineName(d.asset_id)
   function values(d){
     const time=timestamp(d.ts_epoch_ms)
     if(selected.demo){
-      if(selected.kind==='history')return [[time,'Simulated',d.phase,...fields(HC.demoChannels).map(k=>metric(d[k]))]]
+      if(selected.kind==='history')return [[time,sourceName(d),d.phase,...fields(HC.demoChannels).map(k=>metric(d[k]))]]
       const estimate=d.inspect_now?'Inspect now':d.service_min_h==null?'Routine':d.service_min_h+'–'+d.service_max_h+' h'
-      return [[time,'Simulated',d.status,estimate,...eventKeys.map(k=>EX.eventLabel(d.hydraulic_outlook?.events[k]))]]
+      return [[time,sourceName(d),d.status,estimate,...eventKeys.map(k=>EX.eventLabel(d.hydraulic_outlook?.events[k]))]]
     }
     if(selected.kind==='history'){
       const readings=Rig.readingsFor(d)
       return [[time,sourceName(d),d.status,...fields(HC.rigChannels).map(k=>metric(readings[k]))]]
     }
-    return (d.curve||[]).map(v=>[time,d.trained&&!/^persistence/i.test(d.model_version||'')?'Available':'Last reading only',d.status,v.hours,...fields(projected).map(k=>metric(v[k]?.[1])),...lifeValues(d).map(metric)])
+    return (d.curve||[]).map(v=>[time,d.trained&&!/^persistence/i.test(d.model_version||'')?'Available':'Last reading only',d.status,v.hours,...fields(projected).map(k=>metric(v[k]?.[1])),...lifeValues(d).map(metric),...eventKeys.map(k=>EX.eventLabel(d.events?.[k]))])
   }
   function render(batch){
     const table=el('table').querySelector('table')
@@ -68,7 +68,7 @@
     table.tBodies[0].append(rows)
     el('table').hidden=!data.length
     el('summary').textContent=HC.machineName(selected.asset)+' · '+(selected.kind==='history'?'Sensor readings':'Forecast snapshots')+' · '+data.length+' loaded'+(cursor?' · Older records may be available':'')
-    el('range').textContent=data.length?timestamp(data.at(-1).ts_epoch_ms)+' – '+timestamp(data[0].ts_epoch_ms)+' · '+Intl.DateTimeFormat().resolvedOptions().timeZone+' · '+(selected.demo?'Simulated · 30-day replay':selected.kind==='history'?'Newest first':'Rows marked “Last reading only” repeat a reading because no forecast was available.'):'No stored records for this selection.'
+    el('range').textContent=data.length?timestamp(data.at(-1).ts_epoch_ms)+' – '+timestamp(data[0].ts_epoch_ms)+' · '+Intl.DateTimeFormat().resolvedOptions().timeZone+' · '+(selected.demo?'30-day history':selected.kind==='history'?'Newest first':'Rows marked “Last reading only” repeat a reading because no forecast was available.'):'No stored records for this selection.'
   }
   async function fetchRows(older=false){
     if(!enabled()||!el('asset').value)return
@@ -79,7 +79,7 @@
       if(!Number.isFinite(start+end)||start<1||start>end){el('summary').textContent='Check the start and end times.';return}
       selected={asset:el('asset').value,kind:el('kind').value,start,end}
       selected.demo=EX.visible().some(m=>m.id===selected.asset)
-      el('title').textContent=selected.demo?'Simulated history':'Stored readings'
+      el('title').textContent=selected.demo?'Machine history':'Stored readings'
       cursor=end;signature=key()
     }
     if(!cursor||waiting||signature!==key())return
@@ -105,7 +105,7 @@
     if(!enabled()){box.hidden=true;reset();return}
     const u=HC.auth.user(), demos=EX.visible()
     const choices=(u.role==='admin'||u.customer==='SEM'?assets:[]).map(id=>[id,HC.machineName(id)])
-    for(const m of demos)choices.push([m.id,m.id+' · '+m.demo.name+' (demo)'])
+    for(const m of demos)choices.push([m.id,m.id+' · '+m.demo.name])
     const ids=choices.map(([id])=>id), next=ids.join('|')
     const previous=el('asset').value, requested=EX.requested
     if(roster!==next){
@@ -141,7 +141,7 @@
     const header=['machine','ts_epoch_ms','source','status',...(history?keys:selected.demo?
       ['service_min_h','service_max_h','inspect_now',...eventKeys]:['forecast_hours',...fields(projected),...lives.map(k=>k+'_rul_h'),...eventKeys,'model_version'])]
     const rows=data.flatMap(d=>{
-      const base=[HC.machineName(d.asset_id),d.ts_epoch_ms,sourceName(d),d.status]
+      const base=[HC.machineName(d.asset_id),d.ts_epoch_ms,d.source||d.stream||sourceName(d),d.status]
       if(history){
         const r=selected.demo?d:Rig.readingsFor(d)
         return [[...base,...keys.map(k=>r[k])]]

@@ -2,7 +2,7 @@ from playwright.sync_api import sync_playwright
 from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
 from threading import Thread
 from functools import partial
-import json
+import json, re
 server=ThreadingHTTPServer(('127.0.0.1',0),partial(SimpleHTTPRequestHandler,directory='frontend'))
 Thread(target=server.serve_forever,daemon=True).start()
 fixture=json.load(open('build/fixture.json'))
@@ -22,7 +22,7 @@ with sync_playwright() as p:
  page.goto('http://127.0.0.1:'+str(server.server_port)+'/#m-hicore-node-2')
  page.wait_for_timeout(1600)
  print(errors,page.locator('#cht').inner_text(),page.locator('#rig-alert').inner_text())
- assert not errors and page.locator('#hc polygon').count()==0 and page.locator('#rig-cards div').count()==3
+ assert not errors and page.locator('#hc polygon').count()==0 and page.locator('#rig-cards .cc').count()==3 and page.locator('#rig-cards .ring text').all_text_contents()==['—']*3
  assert 'Forecast not ready yet' in page.inner_text('#rig-cards')
  assert 'If it breaks' not in page.inner_text('#rig-cards')
  labels=['Oil flow','Oil temperature','Filter pressure differential','Pump pressure differential','Hydraulic oil level','Pump vibration','Oil contamination']
@@ -59,6 +59,63 @@ with sync_playwright() as p:
  page.select_option('#rig-asset','hicore-node-3')
  page.wait_for_timeout(400)
  assert page.url.endswith('node-3') and not errors
+ page.close()
+ # Check the owner layout with matched seven-channel model output and a stale copy.
+ page=b.new_page(reduced_motion='reduce',viewport={'width':360,'height':900})
+ page.on('pageerror',lambda e:errors.append(str(e)))
+ page.add_init_script("sessionStorage.setItem('hicore-session','jason@sem.example')")
+ page.set_default_timeout(6000)
+ origin='http://127.0.0.1:'+str(server.server_port)
+ row=fixture['live']
+ now=row['ts_epoch_ms']
+ trained=dict(prediction,model_version='hicore-7-xgb-lstm-check',observed_ms=now,
+   stream=row['source']+'/'+row['fw_version'],thresholds_hash=row['thresholds_hash'],
+   components={key:dict(status='warning' if key=='pump' else 'healthy',rul_h=100,
+      probabilities={'8':0,'50':0,'250':0,'1000':1}) for key in ['pump','filter','oil']},
+   events=fixture['hydraulic_outlook']['events'])
+ bundle=dict(fixture,history=[row],prediction=trained)
+ def owner_data(route):
+  url=route.request.url
+  data=[] if 'source=demo' in url else [bundle] if 'kind=fleet' in url else bundle if 'kind=status' in url else []
+  route.fulfill(json=data,headers={'X-HICORE-Server-Time':str(now)})
+ page.route('**/api/data?*',owner_data)
+ def clean():
+  assert not re.search(r'(?i)\b(demo|sample|test rigs?|lab|simulat\w*|synthetic|parts ok)\b',page.inner_text('body'))
+  assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+ page.goto(origin+'/#today')
+ page.wait_for_selector('#tc .machine-score .ring .rv')
+ assert 'Health / 100' in page.inner_text('#tc')
+ clean()
+ page.goto(origin+'/#m-hicore-node-2')
+ page.wait_for_selector('#rig-cards .pf-risk')
+ def top(selector):return page.locator(selector).bounding_box()['y']
+ assert top('#event-outlook')<top('#machine-summary')<top('#rig-cards')<top('#rig-values')
+ assert page.locator('#rig-cards .ring text').all_text_contents()==['50','100','100']
+ for key in ['pump','filter','oil']:
+  page.click('[data-cv="'+key+':why"]')
+ assert page.locator('#rig-cards .kr tbody tr').count()==9
+ assert 'Reference' in page.inner_text('#rig-cards')
+ clean()
+ page.click('#rig-cards [data-channel="5"]')
+ assert page.input_value('#rig-sensor')=='5'
+ now+=121000
+ page.reload()
+ page.wait_for_selector('#rig-cards .pf-risk')
+ assert 'Last saved forecast' in page.inner_text('#event-outlook')
+ assert 'Offline' in page.inner_text('#mh') and page.locator('#hc polygon').count()==0
+ page.click('#hydraulic-link')
+ page.wait_for_selector('#cards .pf-risk')
+ assert 'Last saved forecast' in page.inner_text('#status')
+ assert top('#events')<top('#cards')<top('#signals')
+ page.click('[data-view="pump:why"]')
+ assert 'Recorded' in page.inner_text('#cards .kr')
+ clean()
+ trained['stream']='other/device'
+ page.goto(origin+'/#m-hicore-node-2')
+ page.wait_for_selector('#rig-cards .cc')
+ assert page.locator('#rig-cards .ring text').all_text_contents()==['—']*3
+ assert 'Last saved forecast' not in page.inner_text('#event-outlook')
+ assert not errors,errors
  page.close()
  page=b.new_page(reduced_motion='reduce')
  page.on('pageerror',lambda e:errors.append(str(e)))

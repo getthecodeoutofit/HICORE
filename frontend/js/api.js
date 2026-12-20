@@ -25,6 +25,7 @@
     try {
       const t0 = Date.now();
       const r = await fetch('config.js?clock=' + t0, { method: 'HEAD', cache: 'no-store' });
+      if (offsetSource === 'api') return true;  // The fleet response may have arrived during the HEAD request.
       const t1 = Date.now(), d = Date.parse(r.headers.get('Date') || '');
       if (!isFinite(d) || t1 - t0 > 10000) return false;     /* no header, or too slow to trust */
       offset = d + 500 - (t0 + t1) / 2; offsetSource = 'page';
@@ -90,7 +91,7 @@
     if (!d) {
       m.tag = 'Not connected'; m.linkOff = true;
       m.reason = !res || res.status === 0 ? 'The HICORE cloud could not be reached from this page.'
-        : res.disconnected ? 'The HICORE cloud is disconnected. Check the test rig connection.'
+        : res.disconnected ? 'The HICORE cloud is disconnected. Check the machine connection.'
         : res.status === 503 ? 'The HICORE cloud is not connected to this website yet.' : 'No assessment is available yet.';
       return m;
     }

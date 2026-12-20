@@ -7,6 +7,7 @@ let now=1000000
 const env={window:{},HC:{api:{now:()=>now}},fetch:async()=>({json:async()=>spec})}
 env.window.HC=env.HC
 vm.runInNewContext(fs.readFileSync('frontend/js/sample-data.js','utf8'),env)
+vm.runInNewContext(fs.readFileSync('frontend/js/service-forecast.js','utf8'),env)
 vm.runInNewContext(fs.readFileSync('frontend/js/rig.js','utf8'),env)
 const rig=env.window.Rig
 await rig.ready

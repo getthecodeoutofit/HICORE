@@ -4,33 +4,34 @@
   const stamp = new Intl.DateTimeFormat('en-GB', {timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',second:'2-digit'});
   const sim = HC.excavators = { rows: [], state:'loading', requested:'', service:'' };
   let loading = false, version = 0, current = null;
-  sim.events = {
-    pump_wear:'Pump wear',pump_failure:'Pump failure',filter_clogging:'Filter clogging',
-    filter_failure:'Filter failure',oil_degradation:'Hydraulic oil quality decline'
-  };
-  const bands={low:'Low risk',watch:'Watch',elevated:'Elevated risk',indicated:'Indicated now'};
-  sim.eventLabel = e => e && bands[e.state] ? bands[e.state]+(e.state==='indicated'?'':' · '+e.hours+' h') : '—';
+  sim.events = Hydraulics.eventNames;
+  const bands = Hydraulics.stateNames;
+  sim.eventLabel = e => e && Object.hasOwn(bands,e.state) ? Hydraulics.eventState(e.state,true)+(e.state==='indicated'?'':' · '+e.hours+' h') : '—';
   sim.eventPanel = m => {
     const box=$('event-outlook');
     box.hidden=!m.demo && !m.bundle;
     if (box.hidden) return;
-    const forecast=m.demo?m.outlook:m.bundle.outlook;
-    const paused=m.st==='nd' || m.sensor || m.activity?.phase==='Parked' || (m.demo && sim.state==='paused');
-    const data=!paused && forecast?.synthetic_training && forecast.events;
-    const method=/^hicore-7-xgb-lstm-/.test(forecast?.version||'')?'XGBoost + LSTM':m.demo?'Demo preview':'ML preview';
-    const title='<div class="ex-head"><h2>Hydraulic forecasts</h2><span class="tag">'+method+' · synthetic training</span></div>';
-    if (!data) {
-      const reason=paused?'Forecast paused. Current, valid operating data is required.':'Waiting for 90 seconds of valid readings with the hydraulics warm and under load.';
-      box.innerHTML=title+'<p class="mut sm">'+reason+'</p>';
-      return;
-    }
+    const archived=Rig.savedForecast(m.bundle);
+    const forecast=m.demo?m.outlook:archived?.p||m.bundle.outlook;
+    const paused=!archived&&(m.st==='nd'||m.sensor||m.bundle?.live?.pump_on===false||m.activity?.phase==='Parked'||(m.demo&&sim.state==='paused'));
+    const events=!paused&&forecast?.events;
+    const at=archived?.p.observed_ms;
+    const caption=archived?'Last saved forecast · '+new Date(at).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'}):
+      paused?'Forecast paused':events?'Operating hours':'Collecting readings';
+    const title='<div class="ex-head"><h2>Hydraulic forecasts</h2><span class="forecast-time">'+caption+'</span></div>';
     const cards=Object.entries(sim.events).map(([key,label])=>{
-      const e=data[key];
-      if (!e || !Object.hasOwn(bands,e.state) || !Number.isFinite(e.hours)) return '';
-      return `<div class="${e.state}"><span>${label}</span><b>${bands[e.state]}</b><small>${e.state==='indicated'?'Current pattern':'Next '+e.hours+' operating h'}</small></div>`;
+      const e=events?.[key];
+      const ok=e&&Object.hasOwn(bands,e.state)&&Number.isFinite(e.hours);
+      const state=ok?e.state:'pending';
+      const risk=!ok?paused?'Paused':'Pending':Hydraulics.eventState(state,!!archived);
+      const when=!ok?'Awaiting assessment':state==='indicated'?(archived?'At last assessment':'Current pattern'):'Next '+e.hours+' operating h';
+      return `<div class="${state}"><span>${label}</span><b>${risk}</b><small>${when}</small></div>`;
     });
-    box.innerHTML=title+'<div class="event-bands">'+cards.join('')+'</div>'+
-      '<p class="mut sm">Failure means reaching the simulator’s end-of-life threshold. Oil quality uses estimated contamination. These forecasts have not been validated on field failures.</p>';
+    const note=archived?'These estimates apply to the saved reading. Current readings are unavailable.':
+      paused?m.sensor?'Check the sensor connection before relying on forecasts.':m.activity?.phase==='Parked'||m.bundle?.live?.pump_on===false?'Forecasts resume when the machine is operating.':'Waiting for current operating data.':
+      !events?'Allow about 90 seconds of valid readings with warm hydraulics under load.':
+      'Field accuracy has not been established. Confirm warnings with an inspection.';
+    box.innerHTML=title+'<div class="event-bands">'+cards.join('')+'</div><p class="mut sm">'+note+'</p>';
   };
   sim.params = (kind, id) => {
     const q = new URLSearchParams({kind,source:'demo'});
@@ -47,6 +48,7 @@
         !HC.demoChannels.every(([, , , , field]) => row.activity.traceFields.includes(field) && Number.isFinite(row.readings[field])) ||
         row.activity.trace.length !== 37 || !row.activity.trace.every(v=>v.length===1+HC.demoChannels.length && v.every(Number.isFinite))) throw Error('Bad demo response');
     if (!HC.SITE[s.id]) {
+      s.amb=s.amb.replace(/ · simulated$/i,'');
       HC.SITES.push(s);
       HC.SITE[s.id] = s;
       const covers = HC.MECH[s.mechanic].covers;
@@ -54,7 +56,7 @@
     }
     const m = HC.api.toMachine({id:a.id, site:s.id, type:a.type, unit:a.unit}, {ok:true,data:row});
     return Object.assign(m, {src:'demo', demo:a, activity:row.activity, outlook:row.hydraulic_outlook,
-      today:a.task + ' · ' + row.activity.phase, tag:'Simulated', cu:a.id.slice(0,3)});
+      today:a.task + ' · ' + row.activity.phase, tag:'Fleet', cu:a.id.slice(0,3)});
   }
   sim.reset = () => {
     version++; sim.rows=[]; loading=false; sim.state='loading'; sim.requested=''; sim.service='';
@@ -81,20 +83,20 @@
       sim.state='paused';
       for (const m of sim.rows) {
         m.last=Math.max(0,Math.round((HC.api.now()-Date.parse(m.assessedAt))/60000));
-        if (m.last>=2) Object.assign(m,{st:'nd',h:null,svc:null,f:null,reason:'Simulation paused. The values below are the last sample.'});
+        if (m.last>=2) Object.assign(m,{st:'nd',h:null,svc:null,f:null,reason:'Updates paused. Showing the last readings.'});
       }
     } finally {
       if (revision===version) { loading=false; changed(); }
     }
   };
-  sim.search = m => [HC.machineName(m.id),m.id,m.type,m.unit,m.site,m.s==='lab'?'test rig':'',m.demo?.name,m.demo?.model,m.demo?.serial,
+  sim.search = m => [HC.machineName(m.id),m.id,m.type,m.unit,m.site,m.s==='lab'?'excavator chennai':'',m.demo?.name,m.demo?.model,m.demo?.serial,
     m.demo?.site.address,m.demo?.zone,m.demo?.task].filter(Boolean).join(' ').toLowerCase();
   sim.coords = s => s.lat.toFixed(4)+'° N, '+s.lon.toFixed(4)+'° E';
   sim.details = (m,esc) => {
     if (!m.demo) return '';
     const a=m.demo,s=a.site;
     const fmt = h => String(h%24).padStart(2,'0')+':00';
-    return [['Fleet name',a.name],['Model',a.model],['Machine serial',a.serial],['Bucket',a.capacity+' m³'],
+    return [['Fleet name',a.name],['Model',a.model],['Machine serial',a.serial.replace(/^DEMO-/,'')],['Bucket',a.capacity+' m³'],
       ['Assignment',a.task],['Work zone',a.zone],['Address',s.address],['Site coordinates',sim.coords(s)],
       ['Operating window',fmt(s.start)+'–'+fmt(s.start+s.hpd)+' IST'],['Site lead',s.lead.name]]
       .map(([label,value])=>'<dt>'+label+'</dt><dd>'+esc(value)+'</dd>').join('');
@@ -131,7 +133,7 @@
     if(!a){ current=null; return; }
     const x=m.activity,r=m.readings,s=a.site;
     $('ex-work').textContent=a.task+' · '+x.phase;
-    $('ex-time').textContent='Simulated · '+stamp.format(Date.parse(m.assessedAt))+' IST · '+(sim.state==='paused'?'Updates paused':'5-second readings');
+    $('ex-time').textContent=stamp.format(Date.parse(m.assessedAt))+' IST · '+(sim.state==='paused'?'Updates paused':'5-second readings');
     for(const id of ['ex-locate','ex-records']) $(id).hidden=mechanic;
     $('ex-locate').dataset.locate=m.id;
     $('ex-records').dataset.records=m.id;

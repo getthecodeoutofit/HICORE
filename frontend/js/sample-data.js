@@ -10,13 +10,13 @@
   HC.F = {
     pump: { partLeadDays: 5, pat: 'Pump wear', short: 'Pump wearing out', sent: 'The hydraulic pump is wearing out.', job: 'Inspect and overhaul the main pump',
       what: 'The pump is leaking internally, so it works harder for the same output. A worn pump sheds metal into the oil, which spreads the damage to valves and cylinders.',
-      todo: ['Book a pump inspection and overhaul.', 'Until then, keep it on lighter work and avoid long heavy digging.', 'Ask for an oil sample during the service to check for metal particles.'] },
+      todo: ['Book a pump inspection and overhaul.', 'Until then, keep it on lighter work and avoid long heavy digging.', 'Ask for a metal particle check during service.'] },
     filter: { partLeadDays: 2, pat: 'Return filter clogging', short: 'Return filter clogging', sent: 'The return filter is clogging.', job: 'Replace the return filter',
       what: 'The return filter is filling with dirt. Once it blocks, its bypass opens and unfiltered oil goes round the system.',
       todo: ['Replace the return filter at the next stop.', 'Check the filter element for metal or rubber pieces and photograph it.', 'No change to work is needed before then.'] },
-    contam: { partLeadDays: 3, pat: 'Oil contamination', short: 'Dirty hydraulic oil', sent: 'The hydraulic oil is getting dirty.', job: 'Take an oil sample, change the filter, flush if confirmed',
+    contam: { partLeadDays: 3, pat: 'Oil contamination', short: 'Dirty hydraulic oil', sent: 'The hydraulic oil is getting dirty.', job: 'Check the oil, change the filter, flush if confirmed',
       what: 'Particles are building up in the oil. Dirty oil wears the pump and valves faster and blocks the filter.',
-      todo: ['Take an oil sample and send it for a particle count.', 'Change the return filter.', 'If the sample confirms contamination, change the oil and flush the system.'] },
+      todo: ['Request an oil particle count.', 'Change the return filter.', 'If analysis confirms contamination, change the oil and flush the system.'] },
     heat: { partLeadDays: 1, pat: 'Overheating', short: 'Oil running hot', sent: 'The hydraulic oil is running hot, even for this site.', job: 'Clean the oil cooler, check the fan belt',
       what: 'Hot oil thins out and ages faster, which raises leakage and wears seals.',
       todo: ['Clean the oil cooler fins; dust packs them quickly here.', 'Check the cooling fan and its belt.', 'Check the oil level.'] },
@@ -25,10 +25,10 @@
       todo: ['Top up the hydraulic oil.', 'Check the suction hose and its clamps for leaks.', 'Watch the trend for a day after the fix.'] },
     water: { partLeadDays: 3, pat: 'Water ingress', short: 'Water in the oil', sent: 'Water is getting into the hydraulic oil.', job: 'Drain water from the tank, check the breather and seals, test the oil',
       what: 'Rainwater is entering through the tank breather or a worn seal. Water in oil causes rust and breaks down lubrication, which wears the pump.',
-      todo: ['Drain water from the bottom of the tank.', 'Check the tank breather and the cylinder rod seals.', 'Send an oil sample to confirm the water content.'] },
-    oil: { partLeadDays: 4, pat: 'Oil degradation', short: 'Oil condition degrading', sent: 'The hydraulic oil is degrading.', job: 'Arrange a lab oil analysis; check water, oil grade and cooling',
-      what: 'A change in oil contamination can indicate degradation. Confirm oil condition with a sample.',
-      todo: ['Send an oil sample for lab analysis.', 'Check for water getting in and confirm the oil grade.', 'Check the cooling system.'] }
+      todo: ['Drain water from the bottom of the tank.', 'Check the tank breather and the cylinder rod seals.', 'Request a water content analysis.'] },
+    oil: { partLeadDays: 4, pat: 'Oil degradation', short: 'Oil condition degrading', sent: 'The hydraulic oil is degrading.', job: 'Arrange oil analysis and check water, oil grade and cooling',
+      what: 'A change in oil contamination can indicate degradation. Confirm the change with oil analysis.',
+      todo: ['Request an oil analysis.', 'Check for water getting in and confirm the oil grade.', 'Check the cooling system.'] }
   };
 
   /* The parts HICORE scores. Several problem types belong to one part. */
@@ -52,8 +52,8 @@
 
   /* Customers. Every machine ID starts with its customer's code. HCL is HICORE's own lab (the test rig). */
   HC.CUSTOMERS = [
-    { code: 'SEM', name: 'Sample Earthmovers' }, { code: 'SMN', name: 'Sample Mining' }, { code: 'SIP', name: 'Sample Infra' },
-    { code: 'HCL', name: 'HICORE test rig' }
+    { code: 'SEM', name: 'SEM Earthmovers' }, { code: 'SMN', name: 'SMN Mining' }, { code: 'SIP', name: 'SIP Infra' },
+    { code: 'HCL', name: 'HICORE Operations' }
   ];
   HC.CUST = Object.fromEntries(HC.CUSTOMERS.map(c => [c.code, c]));
 
@@ -140,7 +140,7 @@
     { id: 'kjr', lead: { name: 'Sagar Das', phone: '+1 202 555 0115' }, lat: 21.63, lon: 85.58, region: 'East', name: 'Iron-ore mine, Keonjhar', short: 'Keonjhar', amb: '29 °C, dusty', alt: 480, env: 'Five machines on one face, heavy duty', sig: 'Good', hpd: 11, n: { part: 260 } },
     { id: 'ghy', lead: { name: 'Bina Deka', phone: '+1 202 555 0116' }, lat: 26.14, lon: 91.74, region: 'North-East', name: 'Flood-control works, Guwahati', short: 'Guwahati', amb: '27 °C, monsoon rain', alt: 55, env: 'Rain and standing water', sig: 'Fair', hpd: 7, n: { water: 35 } },
     { id: 'pdp', lead: { name: 'Neha Sahu', phone: '+1 202 555 0117' }, lat: 20.32, lon: 86.61, region: 'East', name: 'Port yard, Paradip', short: 'Paradip', amb: '30 °C, salt air', alt: 5, env: 'Light, irregular use', sig: 'Fair', hpd: 3, n: {} },
-    { id: 'lab', lead: { name: 'Deepak Kumar', phone: '+1 202 555 0118' }, lat: 12.97, lon: 80.22, region: 'South', name: 'Test rig facility, Chennai', short: 'Chennai', amb: 'Indoors', alt: null, env: 'Hydraulic testing with simulated pressures', sig: 'Wi-Fi', hpd: 8, n: {} }
+    { id: 'lab', lead: { name: 'Deepak Kumar', phone: '+1 202 555 0118' }, lat: 12.97, lon: 80.22, region: 'South', name: 'Chennai operations centre', short: 'Chennai', amb: 'Indoors', alt: null, env: 'Hydraulic monitoring', sig: 'Wi-Fi', hpd: 8, n: {} }
   ];
   HC.SITE = Object.fromEntries(HC.SITES.map(s => [s.id, s]));
 

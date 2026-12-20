@@ -24,7 +24,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
   <a class="logo" href="#home" aria-label="HICORE, home"><img src="brand/mark.svg" alt="" width="36" height="36">HICORE</a>
   <nav class="tabs" id="nav" aria-label="Main">
    <a href="#customers" data-r="a" hidden><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="9" cy="7" r="4"/><path d="M2 21v-3a7 7 0 0114 0v3M16 4a4 4 0 010 7m2 3q4 1 4 7"/></svg><span>Customers</span></a>
-   <a href="#lab" data-r="a" hidden><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10M9 3v7L3 21h18l-6-11V3M7 15h10"/></svg><span>Test rig</span></a>
+   <a href="#lab" data-r="a" hidden><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10M9 3v7L3 21h18l-6-11V3M7 15h10"/></svg><span>Excavator 1</span></a>
    <a href="#home" data-r="ca"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.6 3.6 5.5 3.6 8.5s-1 5.9-3.6 8.5c-2.6-2.6-3.6-5.5-3.6-8.5s1-5.9 3.6-8.5Z"/></svg><span>Globe</span></a>
    <a href="#today" data-r="ca"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg><span>Today</span></a>
    <a href="#sites" data-r="ca"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z"/><circle cx="12" cy="10" r="2.4"/></svg><span>Sites</span></a>
@@ -68,8 +68,8 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
   </form>
  </div>
  <div class="lgd">
-  <h2>Demo accounts</h2>
-  <p class="mut sm">Demo sign-in only: every account uses the password <b id="lpw"></b>. Tap an account to fill it in.</p>
+  <h2>Choose an account</h2>
+  <p class="mut sm">These accounts share the temporary password <b id="lpw"></b>. Tap an account to fill it in.</p>
   <div id="lus"></div>
  </div>
 </div></section>
@@ -81,14 +81,14 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 </div></section>
 <section class="view" data-v="lab"><div class="wrap pg">
  <a href="#customers">← Customers</a>
- <p class="mut sm">Test rig · Chennai</p>
+ <p class="mut sm">Hydraulic monitoring · Chennai</p>
  <div class="mhd"><h1>Excavator 1</h1><span class="tag" id="lab-state"></span></div>
  <div class="verdict nd"><div><p class="big" id="lab-head"></p><p id="lab-note"></p>
- <div class="acts"><a class="btn pri" href="#m-hicore-node-1">Open Excavator 1</a><button type="button" class="btn" id="lab-play">Play a simulated run</button><a href="https://github.com/getthecodeoutofit/HICORE/blob/main/README.md#what-is-running" target="_blank" rel="noopener">Cloud data flow →</a></div></div>
+ <div class="acts"><a class="btn pri" href="#m-hicore-node-1">Open Excavator 1</a><button type="button" class="btn" id="lab-play">Play a local sequence</button><a href="https://github.com/getthecodeoutofit/HICORE/blob/main/README.md#what-is-running" target="_blank" rel="noopener">Cloud data flow →</a></div></div>
  <dl class="figs"><div><dt>Time to service</dt><dd id="lab-health">—</dd></div></dl></div>
- <div class="sf" id="lab-readings"></div><p class="mut sm">Test rig readings use excavator-equivalent units. The pressure inputs are simulated. Oil contamination is an estimated ISO code.</p>
  <h2>Service outlook</h2><p id="lab-model" class="mut"></p>
- <details class="fold"><summary>How to interpret these readings</summary><div>The test rig uses a water circuit. Flow, temperature, vibration and level are scaled to the excavator profile. Pressure differentials are simulated and the optical contamination estimate cannot establish actual oil chemistry.</div></details>
+ <div class="sf" id="lab-readings"></div><p class="mut sm">Readings use excavator-equivalent units. Pressure values are calculated. Oil contamination is an estimated ISO code.</p>
+ <details class="fold"><summary>How to interpret these readings</summary><div>This unit uses a water circuit. Flow, temperature, vibration and level are scaled to the excavator profile. Pressure differentials are calculated and the optical contamination estimate cannot establish actual oil chemistry.</div></details>
 </div></section>
 <section class="view" data-v="home"><div class="home" id="home">
  <canvas class="gl" id="gl" tabindex="0" aria-label="Globe of your sites. Drag to turn it, scroll or pinch to zoom, arrow keys to move. The site list beside it does the same."></canvas>
@@ -107,7 +107,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  <aside class="hud" id="hud" aria-label="Fleet at a glance">
   <section class="hfleet"><div class="donut" id="hdonut"></div><div class="hleg" id="hleg" role="group" aria-label="Show one condition on the globe"></div></section>
   <section class="hact"><h2>Act first</h2><ol id="hact"></ol></section>
-  <section class="hcost"><h2>Value &amp; blockers <span class="tag">Estimates</span></h2><div id="hcost"></div><p class="ex-note" id="ex-globe" hidden>Includes simulated excavators</p></section>
+  <section class="hcost"><h2>Value &amp; blockers <span class="tag">Estimates</span></h2><div id="hcost"></div><p class="ex-note" id="ex-globe" hidden>Includes the excavator fleet</p></section>
   <section class="hsites"><h2>Sites</h2><div class="hsl" id="hsl" role="group" aria-label="Select a site"></div></section>
  </aside>
  <div class="gsite" id="gsite" hidden></div>
@@ -127,7 +127,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  </div>
  <section id="today-health" class="product" hidden></section>
  <section id="owner-cloud" aria-labelledby="owner-title" hidden>
-  <div class="cloud-heading"><h2 id="owner-title">Test rigs</h2><span id="cloud-state" class="mut sm" role="status"></span><button id="cloud-only" type="button" class="btn">Live machines only</button><a href="#alerts" data-high id="cloud-high">High alerts</a></div>
+  <div class="cloud-heading"><h2 id="owner-title">Monitored excavators</h2><span id="cloud-state" class="mut sm" role="status"></span><button id="cloud-only" type="button" class="btn">Live machines only</button><a href="#alerts" data-high id="cloud-high">High alerts</a></div>
   <div id="cloud-machines"></div>
  </section>
  <div class="today-board">
@@ -144,7 +144,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
    <div class="cards" id="tc"></div>
   </div>
  </div>
- <section id="ex-fleet" class="cbx" hidden aria-label="Demo excavators">
+ <section id="ex-fleet" class="cbx" hidden aria-label="Excavators">
   <div class="th"><h2 id="ex-count"></h2><a href="#home" id="ex-map">Open globe</a></div>
   <div id="ex-list"></div>
  </section>
@@ -166,8 +166,14 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 
 <section class="view" data-v="machine"><div class="wrap pg">
  <a href="#today" class="back">&larr; All machines</a>
- <div id="mh"></div>
- <section id="ex-panel" hidden aria-label="Simulated excavator telemetry">
+ <div id="mh">
+ <div id="machine-heading"></div>
+ <section class="cbx" id="event-outlook" hidden aria-label="Hydraulic forecasts"></section>
+ <div id="machine-summary"></div>
+ </div>
+ <section class="comp" id="standard-components" aria-labelledby="comp-h"><h2 id="comp-h">Pump, filter and hydraulic oil</h2><div class="cg" id="mcomp"></div></section>
+ <section class="comp" id="rig-outlook" hidden aria-labelledby="rig-parts-title"><div class="ex-head"><h2 id="rig-parts-title">Pump, filter and hydraulic oil</h2><a class="btn" id="hydraulic-link" href="/hydraulics.html">Open forecast view</a></div><div class="pf-context" id="pf-context"></div><p id="rig-alert" role="status"></p><div class="cg" id="rig-cards"></div></section>
+ <section id="ex-panel" hidden aria-label="Excavator readings">
   <div class="ex-head"><div><h2 id="ex-work"></h2><div class="sm mut" id="ex-time"></div></div>
    <div class="acts"><a class="btn" id="ex-locate" href="#home">Show on globe</a><a class="btn" id="ex-records" href="#history">Reading history</a></div>
   </div>
@@ -180,8 +186,6 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
   <div class="mut sm">Oil contamination uses an estimated ISO code for particles ≥4 µm.</div>
   <div id="ex-place"></div>
  </section>
- <section class="cbx" id="event-outlook" hidden aria-label="Hydraulic forecasts"></section>
- <section class="comp" id="standard-components" aria-labelledby="comp-h"><h2 id="comp-h">Pump, filter and hydraulic oil</h2><div class="cg" id="mcomp"></div></section>
  <div class="cbx" id="mwhen">
   <div id="rig-controls" hidden>
    <div class="ex-head"><h2>Hydraulic readings</h2><a class="btn" href="#history" id="rig-history">View history</a></div>
@@ -196,7 +200,6 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
   <p id="chs" class="mut sm"></p>
   <div class="cb" id="cb"><svg id="hc" role="img"></svg><div class="tip" id="tip" hidden></div></div>
   <div id="mrisk"></div>
-  <div id="rig-outlook" hidden><div class="ex-head"><h2>Component forecasts</h2><a class="btn" id="hydraulic-link" href="/hydraulics.html">Open forecast view</a></div><div class="pf-context" id="pf-context"></div><p id="rig-alert" role="status"></p><div class="cg" id="rig-cards"></div></div>
  </div>
  <div class="cbx" id="mdo"></div>
  <div class="cbx" id="msvc">
@@ -251,10 +254,10 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 </div></section>
 
 <section class="view" data-v="costs"><div class="wrap pg">
- <div class="th"><div><h1>Spares and repair prices <span class="tag">Sample prices</span></h1><p class="mut" id="cs-s"></p></div>
+ <div class="th"><div><h1>Spares and repair prices <span class="tag">Estimated prices</span></h1><p class="mut" id="cs-s"></p></div>
  <div class="seg" id="cs-r" role="group" aria-label="Time range"><button type="button" data-cr="30" aria-pressed="false">30 days</button><button type="button" data-cr="90" aria-pressed="true">90 days</button><button type="button" data-cr="180" aria-pressed="false">6 months</button></div></div>
  <div class="pcards" id="pcards"></div>
- <p class="ex-location" id="ex-costs" hidden>Estimates include simulated excavators. Turn them off in Settings to exclude them.</p>
+ <p class="ex-location" id="ex-costs" hidden>Estimates include the excavator fleet selected in Settings.</p>
  <div class="pbig" id="pbig"></div>
  <h2>Repair now or wait?</h2>
  <div class="waits" id="waits"></div>
@@ -288,7 +291,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 
 <section class="view" data-v="savings"><div class="wrap pg">
  <h1 id="svh"></h1>
- <p class="ex-location" id="ex-savings" hidden>Estimates include simulated excavators. Turn them off in Settings to exclude them.</p>
+ <p class="ex-location" id="ex-savings" hidden>Estimates include the excavator fleet selected in Settings.</p>
  <div class="sf" id="sf"></div>
  <h2>Fixed early against a breakdown</h2>
  <div class="cmp" id="cmp"></div>
@@ -315,14 +318,14 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  <h2>Your costs</h2>
  <p class="mut sm">Every cost estimate in the dashboard uses these.</p>
  <div class="rates" id="rt"></div>
- <h2>Demo</h2>
+ <h2>Pump wear walkthrough</h2>
  <p class="mut sm" id="dm-d"></p>
- <div class="acts"><button class="btn pri" id="dm-start" type="button">Start the demo</button></div>
+ <div class="acts"><button class="btn pri" id="dm-start" type="button">Start walkthrough</button></div>
  <h2>Display</h2>
- <label class="check" for="o-excavators"><input type="checkbox" id="o-excavators"> Show simulated excavators on the dashboard and globe</label>
- <label class="check" for="o-sample"><input type="checkbox" id="o-sample"> Show the sample fleet (demo data)</label>
+ <label class="check" for="o-excavators"><input type="checkbox" id="o-excavators"> Show assigned excavators on the dashboard and globe</label>
+ <label class="check" for="o-sample"><input type="checkbox" id="o-sample"> Show additional fleet records</label>
  <label class="row" for="o-poll">Refresh every <select id="o-poll"><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select></label>
- <button class="btn" id="rs" type="button">Reset demo alerts, jobs and costs</button>
+ <button class="btn" id="rs" type="button">Reset local alerts, jobs and costs</button>
  <details class="fold"><summary>About machine IDs</summary><div>
   <p>Each machine has one ID (identifier) that never changes: your customer code and a number, for example <b>SEM-0007</b>. Numbers follow the order HICORE units were fitted, and are never reused.</p>
   <p>Moving a machine to another site, or replacing its HICORE unit, doesn’t change its ID.</p>
@@ -342,7 +345,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 
 <footer class="ft"><div class="wrap">HICORE predictions support your inspection schedule; they don’t replace it.</div></footer>
 <div class="toast" id="toast" role="status" hidden></div>
-<div class="demo" id="demo" role="region" aria-label="Demo controls" hidden><span class="dl"><i></i><b id="dm-t">Demo</b><span id="dm-s"></span></span><span class="dbar"><i id="dm-p"></i></span><button class="btn" id="dm-pp" type="button">Pause</button><button class="btn" id="dm-r" type="button">Restart</button><button class="btn ghost-x" id="dm-x" type="button" aria-label="End the demo">End</button></div>
+<div class="demo" id="demo" role="region" aria-label="Walkthrough controls" hidden><span class="dl"><i></i><b id="dm-t">Pump wear</b><span id="dm-s"></span></span><span class="dbar"><i id="dm-p"></i></span><button class="btn" id="dm-pp" type="button">Pause</button><button class="btn" id="dm-r" type="button">Restart</button><button class="btn ghost-x" id="dm-x" type="button" aria-label="End walkthrough">End</button></div>
 
 <script src="config.js"></script>
 <script src="js/sample-data.js"></script>
