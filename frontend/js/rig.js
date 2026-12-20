@@ -110,8 +110,8 @@ window.Rig = (() => {
   const reading=(v,unit)=>unit==='ratio'?fmt(v*100)+'%':fmt(v)+' '+unit
   const pct=n=>n>0&&n<.01?'<1%':n<1&&n>.99?'>99%':Math.round(n*100)+'%'
   const clock=t=>new Date(t).toLocaleTimeString('en-GB',{hour12:false})
-  function validReading(r,k){
-    const inputs=[[0],[1],[2],[3],[4],[5],[6],[0,1,5],[1,6],[3]][channel]
+  function validReading(r,k,index=channel){
+    const inputs=[[0],[1],[2],[3],[4],[5],[6],[0,1,5],[1,6],[3]][index]
     return Number.isFinite(r[k])&&!r.can_fault&&inputs.every(i=>
       (!Number.isInteger(r.sensor_ok)||(r.sensor_ok&(1<<i)))&&
       !(r.issues||[]).some(s=>/^(flat|invalid|spike):/.test(s)&&[spec.fields[i],spec.raw[i]].includes(s.split(':')[1])))
@@ -353,6 +353,40 @@ window.Rig = (() => {
     })
     return flagged??available[0]??channels[x.key][0]
   }
+  function cardSignal(m){
+    const b=m.bundle, last=b?.live||b?.history.at(-1)
+    if(!last||b.mismatch||last.can_fault||m.sensor||last.issues?.length)return null
+    const keys=[...spec.fields,'filter_dp_norm','pump_vol_eff_index']
+    const p=b.online?b.currentForecast:b.prediction
+    const compatible=p?.profile_hash===config.profile_hash&&(!p.asset_id||p.asset_id===m.id)&&
+      p.observed_ms<=last.ts_epoch_ms&&last.ts_epoch_ms-p.observed_ms<=120000
+    const parts=compatible?Object.keys(channels).filter(k=>states.indexOf(p.components?.[k]?.status)>0)
+      .sort((a,c)=>states.indexOf(p.components[c].status)-states.indexOf(p.components[a].status)):[]
+    const focusKey=focus(m)?.key||parts[0]
+    const valid=i=>validReading(last,keys[i],i)&&(i!==8||last.pump_dp_bar>=80)
+    const flagged=i=>{
+      const rule=config.thresholds[keys[i]]
+      return rule&&valid(i)&&(last[keys[i]]-rule[0])*rule[2]>=0
+    }
+    const candidates=focusKey?channels[focusKey].filter(i=>i!==9):[0,2,3,5,8,4]
+    const flag=candidates.find(flagged)
+    const index=flag??candidates.find(valid)
+    if(index==null)return null
+    const k=keys[index],unit=index===8?'ratio':index===2?'ISO (estimated)':spec.units[index]
+    const name=index===2?'Oil particle code':names[index]
+    const points=[]
+    let next=last.ts_epoch_ms
+    for(let i=b.history.length-1;i>=0&&points.length<30;i--){
+      const r=b.history[i]
+      if(next-r.ts_epoch_ms>120000||!validReading(r,k,index))break
+      points.unshift(r[k]);next=r.ts_epoch_ms
+    }
+    const issue=flag!=null&&['warning','critical'].includes(last.status)
+      ? ({0:'Oil running hot',2:'More particles in the oil',3:'Oil level low',4:'Pump vibration high',5:'Filter pressure drop high',8:'Pump efficiency low'})[index]
+      : parts.length?parts.map(key=>partName[key]).join(' / ')+' alert':''
+    const value=index===8?fmt(Number((last[k]*100).toFixed(2)))+'%':reading(Number(last[k].toFixed(2)),unit)
+    return {issue,name,value,points}
+  }
   function render(m,chip,rates){
     const box=$('rig-controls'),b=m.bundle
     box.hidden=!b
@@ -453,5 +487,5 @@ window.Rig = (() => {
     }
     connect()
   }
-  return {ready,map,render,init,summary,bench,outlook,source,focus,parts}
+  return {ready,map,render,init,summary,bench,outlook,source,focus,parts,cardSignal}
 })()

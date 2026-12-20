@@ -29,6 +29,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
    <a href="#sites" data-r="ca"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z"/><circle cx="12" cy="10" r="2.4"/></svg><span>Sites</span></a>
    <a href="#alerts" data-r="ca"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15Z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg><span>Alerts</span> <span class="ct" id="nav-al" hidden></span></a>
    <a href="#service" data-r="ca"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5L3.8 16.8a1.8 1.8 0 0 0 2.5 2.5l5.5-5.5a4 4 0 0 0 5-5.4l-2.4 2.4-2.3-.5-.5-2.3Z"/></svg><span>Service</span></a>
+   <a href="#shift" data-r="d" hidden><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M4 12h4l2-4 4 8 2-4h4"/></svg><span>My machine</span></a>
    <a href="#jobs" data-r="m"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5L3.8 16.8a1.8 1.8 0 0 0 2.5 2.5l5.5-5.5a4 4 0 0 0 5-5.4l-2.4 2.4-2.3-.5-.5-2.3Z"/></svg><span>My jobs</span></a>
    <a href="#cal" data-r="m"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><span>Calendar</span></a>
    <a href="#mechs" data-r="a"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19.5a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14.2a4.6 4.6 0 0 1 5 4.6"/></svg><span>Mechanics</span></a>
@@ -57,7 +58,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  <div class="lgb">
   <img src="brand/mark.svg" alt="" width="56" height="56">
   <h1>Sign in to HICORE</h1>
-  <p class="mut">Customers see their own fleet. HICORE-certified mechanics see their bookings and calendar.</p>
+  <p class="mut">Fleet owners see their machines. Drivers see their assigned machine. Maintenance engineers see their jobs and calendar.</p>
   <form id="lf" class="fm" novalidate>
    <label for="le">Email<input id="le" type="email" autocomplete="username" required></label>
    <label for="lp">Password<input id="lp" type="password" autocomplete="current-password" required></label>
@@ -128,9 +129,21 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
   <div class="cloud-heading"><h2 id="owner-title">Cloud machines</h2><span id="cloud-state" class="mut sm" role="status"></span><button id="cloud-only" type="button" class="btn">Live machines only</button><a href="#alerts" data-high id="cloud-high">High alerts</a></div>
   <div id="cloud-machines"></div>
  </section>
- <div class="kp" id="tk" role="group" aria-label="Filter machines by condition"></div>
- <h2 id="attention" tabindex="-1">Needs your attention</h2>
- <div class="cards" id="tc"></div>
+ <div class="today-board">
+  <div class="fleet-overview">
+   <h2 id="overview-title" hidden>Fleet overview</h2>
+   <div class="fleet-split">
+    <div class="donut" id="overview-count" hidden></div>
+    <div class="kp" id="tk" role="group" aria-label="Filter machines by condition"></div>
+   </div>
+   <div id="overview-foot" hidden></div>
+  </div>
+  <div class="today-priority">
+   <div class="focus-title"><h2 id="attention" tabindex="-1">Needs your attention</h2><button id="reset-cards" class="btn" type="button" hidden>Clear filter</button></div>
+   <div class="cards" id="tc"></div>
+  </div>
+ </div>
+ <section id="offline-list" hidden aria-label="Machines without current readings"></section>
  <details class="fold" id="fall"><summary id="fall-s">All machines</summary><div>
  <div class="tools">
   <label for="q">Search<input id="q" type="search" placeholder="Machine ID" autocomplete="off"></label>
@@ -160,6 +173,11 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  <div class="cbx" id="msvc"></div>
  <details class="fold"><summary>Machine and site details</summary><div id="mcx"></div></details>
  <details class="fold" id="mtech"><summary>Technical readings</summary><div><div class="acts rig-tools" id="rig-tools" hidden><label>Asset <select id="rig-asset"><option>hicore-node-1</option><option>hicore-node-2</option><option>hicore-node-3</option><option>hicore-node-4</option><option>hicore-node-5</option></select></label> <label>Sensor <select id="rig-sensor"><option value="0">Oil temperature</option><option value="1">Flow</option><option value="2">Oil cleanliness</option><option value="3">Level</option><option value="4">Vibration</option><option value="5">Filter pressure drop</option><option value="6">Pump pressure</option><option value="7">Filter blockage</option><option value="8">Pump efficiency</option><option value="9">Level in cm</option></select></label> <label><input type="checkbox" id="rig-raw"> Raw bench</label></div><div id="mtd"></div></div></details>
+</div></section>
+
+<section class="view" data-v="shift"><div class="wrap pg">
+ <div class="th"><div><h1>My machine</h1><p class="mut" id="shift-name"></p></div><button class="btn" id="shift-refresh" type="button">Refresh</button></div>
+ <div id="shift-board"></div>
 </div></section>
 
 <section class="view" data-v="jobs"><div class="wrap pg">

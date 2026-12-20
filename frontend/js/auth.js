@@ -1,6 +1,7 @@
 /* HICORE sign-in: DEMO ONLY.
    Who can sign in, and what each kind of user may see:
      customer  their own company's machines (customer code = the first 3 letters of each machine ID)
+     driver    their assigned machine, read only
      mechanic  their bookings and calendar, and the machines they are booked on
      admin     every customer, every machine and every mechanic
 
@@ -22,6 +23,8 @@
     { email: 'jason@sem.example', name: 'Jason', role: 'customer', customer: 'SEM', title: 'Fleet owner' },
     { email: 'aravind@smn.example', name: 'Aravind', role: 'customer', customer: 'SMN', title: 'Fleet owner' },
     { email: 'srihari@sip.example', name: 'Srihari', role: 'customer', customer: 'SIP', title: 'Fleet owner' },
+    { email: 'driver@sem.example', name: 'Driver', role: 'driver', customer: 'SEM', machine: 'SEM-0005', title: 'Driver' },
+    { email: 'driver.lab@sem.example', name: 'Lab driver', role: 'driver', customer: 'SEM', machine: 'hicore-node-1', title: 'Driver' },
     ...HC.MECHS.map(x => ({ email: x.name.split(' ')[0].toLowerCase() + '@mech.hicore.example', name: x.name, role: 'mechanic', mechanic: x.id, title: 'HICORE-certified mechanic' })),
     { email: 'admin@hicore.example', name: 'HICORE admin', role: 'admin', title: 'HICORE' }
   ];
@@ -46,6 +49,7 @@
     sees(u, m) {
       if (!u || !m) return false;
       if (u.role === 'admin') return true;
+      if (u.role === 'driver') return m.id === u.machine;
       if (u.role === 'customer') return m.id.slice(0, 3) === u.customer;
       return false;   /* mechanics: decided by their bookings, in app.js */
     }

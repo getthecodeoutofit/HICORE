@@ -699,3 +699,83 @@ i.act{background:var(--act)}i.plan{background:var(--plan)}i.ok{background:var(--
 #lab-readings div{border:1px solid var(--cb);background:var(--sf)}
 #lab-readings p{margin:8px 0}
 @media(max-width:420px){.owner-card{padding:14px}.owner-card .btn{padding:7px 9px}.owner-card .hact a{grid-template-columns:18px 1fr auto}.owner-card .hact a span{grid-column:2/-1;grid-row:2}.owner-card .hact a time{grid-column:3;grid-row:1}}
+
+.today-board:not(.owner-board),.today-board:not(.owner-board) :is(.fleet-overview,.fleet-split,.today-priority,.focus-title){display:contents}
+@media(min-width:1000px){.today-board:not(.owner-board) #tk:has(.sc){grid-template-columns:repeat(5,minmax(0,1fr))}}
+.owner-board{display:grid;grid-template-columns:minmax(0,1fr) clamp(320px,27%,440px);grid-template-areas:"priority overview";gap:20px;align-items:start;margin-top:22px}
+.owner-board .today-priority{grid-area:priority}
+.owner-board .fleet-overview{grid-area:overview}
+.owner-board .focus-title,.machine-title,.machine-trend>div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.owner-board .focus-title{margin-bottom:12px}
+.owner-board #attention,.owner-board #overview-title{margin:0}
+.owner-board #overview-title{margin-bottom:12px}
+.owner-board .fleet-split,#overview-foot{display:flex;align-items:center;gap:14px;padding:18px;background:var(--sf);border:1px solid var(--cb);border-radius:16px 16px 0 0}
+.owner-board #tk{display:grid;grid-template-columns:1fr;flex:1;gap:2px;margin:0}
+.owner-board #tk button{display:flex;align-items:center;justify-content:space-between;flex-direction:row-reverse;background:transparent;border:0;border-radius:9px;padding:4px 8px;min-height:40px;gap:3px}
+.owner-board #tk .chip{padding:3px 0;font-size:14px;background:transparent}
+.owner-board #tk b{font-size:22px}
+.owner-board #tk button:hover,.owner-board #tk button[aria-pressed=true]{background:var(--p);outline:none;transform:none;box-shadow:none}
+.owner-board #tk button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--ink)}
+.owner-board #tk button:focus-visible{outline:2px solid var(--lk);outline-offset:1px}
+#overview-foot{align-items:stretch;flex-direction:column;border-radius:0 0 16px 16px;border-top:0;gap:12px;padding-top:14px}
+#overview-foot .acts{margin:0}
+#overview-foot .btn,#reset-cards,.quiet-unit .btn{font-size:14px;min-height:40px;padding:7px 11px}
+#overview-foot .owner-spark{margin-top:6px}
+.owner-board #tc,.quiet-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px}
+.machine-card{gap:12px;overflow-wrap:anywhere}
+.machine-card[data-go],.quiet-unit{cursor:pointer}
+.machine-card[data-go]:hover,.quiet-unit:hover{border-color:var(--lk)}
+.machine-title h3{font:700 23px/1.2 var(--fd);text-transform:none;color:var(--ink);margin:0}
+.machine-title h3 a{color:var(--ink);text-decoration:none}
+.machine-title h3 a:hover{text-decoration:underline;color:var(--lk)}
+.machine-title .chip{flex:none}
+.machine-meta,.machine-trend,.machine-next span,.machine-score span,.quiet-unit p,.mjob .parts{color:var(--mut);font-size:14px}
+.machine-meta{margin-top:-9px}
+.machine-state{display:flex;align-items:center;gap:16px;padding:4px 0}
+.machine-state strong{display:block;font:700 21px/1.2 var(--fd)}
+.machine-state p{margin:5px 0 0;font-size:14px}
+.machine-score{flex:0 0 auto;display:grid;justify-items:center;text-align:center;gap:3px}
+.machine-score.donut .dn{font-size:21px}
+.machine-score.donut svg{width:78px;height:78px}
+.machine-score>strong{font:700 32px/1 var(--fd)}
+.machine-score span{font-size:12px}
+.machine-trend>div{flex-wrap:wrap}
+.machine-trend b{color:var(--ink);font-weight:600;font-size:13px}
+.machine-trend svg{display:block;margin-top:6px}
+.machine-next{border-top:1px solid var(--line);padding-top:12px;margin-top:auto;display:grid;gap:3px;font-size:15px}
+.machine-next b{font-weight:600}
+#tc .machine-card .acts{display:flex;flex-wrap:wrap;overflow:visible;margin:0}
+.machine-card .btn{white-space:normal;overflow-wrap:anywhere;text-align:center}
+.quiet-unit{background:var(--sf);border:1px solid var(--cb);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:6px}
+.quiet-unit h3{font-size:19px}
+.quiet-unit p{margin:0}
+.quiet-unit .acts{margin-top:auto;padding-top:8px}
+#shift-board{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;max-width:1050px;margin-top:22px}
+.driver-next{align-self:start}
+.driver-next h2,.driver-next p{margin:0}
+.job-late,.job-issue{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.job-late{color:var(--actt);font-weight:600}
+.job-late svg{width:17px;height:17px}
+.mjob .mjr small{font:700 24px var(--fd)}
+@media(min-width:1500px){.owner-board #tc,.quiet-grid{grid-template-columns:repeat(auto-fit,minmax(360px,1fr))}}
+@media(max-width:1160px){
+ .owner-board{grid-template-columns:1fr;grid-template-areas:"overview" "priority";gap:18px}
+ .owner-board #overview-title,.owner-board #overview-count,.owner-board #overview-foot{display:none}
+ .owner-board .fleet-split{background:transparent;border:none;padding:0}
+ .owner-board #tk{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+ .owner-board #tk button{background:var(--sf);border:1px solid var(--cb);padding:8px 12px}
+}
+@media(max-width:720px){
+ #shift-board{grid-template-columns:1fr}
+ .owner-board{margin-top:12px}
+ .owner-board #tk{grid-template-columns:1fr 1fr}
+ .owner-board #tk button{padding:6px 9px}
+ .owner-board #tk .chip{font-size:13px}
+ .machine-card{gap:10px}
+ .machine-meta{margin-top:-5px}
+ .machine-state{gap:12px}
+ .machine-title h3{font-size:21px}
+ .machine-title .chip{font-size:13px}
+ .machine-next{font-size:14px}
+ .machine-card .btn{padding:7px 10px}
+}
