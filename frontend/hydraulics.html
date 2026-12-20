@@ -35,6 +35,7 @@ select{color:var(--ink);background:var(--p);border:1px solid #44546a;padding:9px
 <header><strong>HICORE</strong><span id="mode">Hydraulic monitoring</span><a href="https://hicore.vercel.app/#today">Open fleet dashboard</a></header>
 <div class="row"><div><h1>Hydraulic outlook</h1><p class="small" id="subtitle"></p></div>
 <label>Machine<select id="asset"></select></label>
+<label id="viewLabel">View<select id="view"><option value="live">Live</option><option value="last">Last saved forecast</option></select></label>
 <label id="selectTime" hidden>Replay time<select id="when"></select></label></div>
 <p class="caption" id="status">Loading observations…</p>
 <div id="alerts" hidden></div><div id="cards"></div>
@@ -59,6 +60,8 @@ $('selectTime').style.display=recorded?'grid':'none'
 options.forEach(n=>$('asset').add(new Option('Excavator '+n,n)))
 const requested=new URLSearchParams(location.search).get('asset')
 if(options.includes(requested))$('asset').value=requested
+$('viewLabel').style.display=recorded?'none':'grid'
+if(!recorded&&new URLSearchParams(location.search).get('view')==='last')$('view').value='last'
 if(recorded){
  const first=recorded[options[0]]
  first.forEach((x,i)=>$('when').add(new Option(x.time,i)))
@@ -86,7 +89,7 @@ function graph(){
    html+='<path stroke="var(--line)" d="M'+left+' '+y(z)+'H'+right+'"/>'+text(left-6,y(z)+4,fmt(z),'end')
  }
  const pts=hist.map((v,i)=>xy(split-(split-left)*(hist.length-1-i)/Math.max(1,hist.length-1),y(v)))
- html+='<polyline points="'+pts.join(' ')+'" fill="none" stroke="var(--blue)" stroke-width="2"/>'+text(left,bottom+20,'Past','start')+text(split,bottom+20,'Now')
+ html+='<polyline points="'+pts.join(' ')+'" fill="none" stroke="var(--blue)" stroke-width="2"/>'+text(left,bottom+20,'Past','start')+text(split,bottom+20,current.past?'At test':'Now')
  if(f.length){
    let edge=j=>f.map((p,i)=>xy(x(i),y(p[k][j])))
    html+='<polygon points="'+[pts.at(-1),...edge(0),...edge(2).reverse()].join(' ')+'" fill="var(--ok)" opacity=".12"/><polyline points="'+[pts.at(-1),...edge(1)].join(' ')+'" fill="none" stroke="var(--ok)" stroke-width="2" stroke-dasharray="5 4"/>'
@@ -97,16 +100,21 @@ function graph(){
  $('readout').textContent=labels[index]+' ('+u+') · '+(f.length?'Blue shows prior readings. Green shows the estimate and interval at each horizon. Spacing is categorical.':'Awaiting a current prediction.')
  ;[...$('signals').children].forEach((e,i)=>e.setAttribute('aria-pressed',String(index===i)))
 }
-function show(d,fresh){
+function show(d,fresh,past=false){
  const p=d.prediction,l=d.live
  const valid=fresh&&p?.trained&&/^hicore-7-xgb-lstm-/.test(p.model_version)&&l?.pump_on&&l?.sensor_ok===127&&!l?.issues?.length&&!l?.can_fault&&
    p.asset_id===l.asset_id&&p.profile_hash===l.profile_hash&&p.thresholds_hash===l.thresholds_hash&&p.stream===l.source+'/'+l.fw_version&&
    p.observed_ms<=l.ts_epoch_ms&&l.ts_epoch_ms-p.observed_ms<=15000
- current={history:fresh?d.history.filter(r=>(recorded||(r.asset_id===l.asset_id&&r.source===l.source&&r.fw_version===l.fw_version&&r.profile_hash===l.profile_hash))&&r.sensor_ok===127&&!r.issues?.length&&!r.can_fault&&r.ts_epoch_ms>=l.ts_epoch_ms-90000):[],prediction:valid?p:null}
+ current={past:past||!!recorded,history:fresh?d.history.filter(r=>(recorded||(r.asset_id===l.asset_id&&r.source===l.source&&r.fw_version===l.fw_version&&r.profile_hash===l.profile_hash))&&r.sensor_ok===127&&!r.issues?.length&&!r.can_fault&&r.ts_epoch_ms>=l.ts_epoch_ms-90000):[],prediction:valid?p:null}
  $('status').textContent=recorded?'Recorded simulator output · '+d.time+' elapsed · No live equipment connection':fresh?'Latest reading · '+new Date(l.ts_epoch_ms).toLocaleString():'Offline · No recent readings'
  $('subtitle').textContent=recorded?['Early pump wear','Progressive filter restriction','Advanced pump wear','Rising contamination'][Number($('asset').value)-2]:'Excavator '+$('asset').value+' · '+($('asset').value==='1'?'Bench feed':'PC simulator')
- $('alerts').hidden=!!valid
+ $('mode').textContent=recorded?'Offline · PC simulation':past?'AWS · Historical only':'AWS · Test rig'
+ $('alerts').hidden=!!valid&&!past
  $('alerts').textContent=!fresh?'Predictions paused. Check the source and connection.':p?.reason||'Waiting for a compatible model and a valid 90-second window.'
+ if(past){
+  $('status').textContent=valid?'Saved forecast · '+new Date(p.observed_ms).toLocaleString():'No matched forecast available in recent history.'
+  $('alerts').textContent='Historical snapshot. All hours, risks and precautions refer to that reading. Switch to Live for current status.'
+ }
  const h=Hydraulics
  $('cards').innerHTML=h.keys.map(k=>{
    const c=valid?p.components[k]:null
@@ -132,14 +140,31 @@ async function update(){
   const r=await fetch('/api/data?kind=status&machine=hicore-node-'+n,{cache:'no-store',signal:AbortSignal.timeout(9000)})
   const d=await r.json()
   if(rev!==revision)return
-  if(!r.ok||d.asset_id!=='hicore-node-'+n||d.live?.asset_id!==d.asset_id)throw Error()
+  if(!r.ok||d.asset_id!=='hicore-node-'+n||!Array.isArray(d.history))throw Error()
+  if($('view').value==='last'){
+   const match=p=>p?.trained&&/^hicore-7-xgb-lstm-/.test(p.model_version)&&p.asset_id===d.asset_id&&d.history.some(s=>s.ts_epoch_ms===p.observed_ms&&s.asset_id===p.asset_id)
+   let p=d.prediction
+   if(!match(p)){
+    const r2=await fetch('/api/data?kind=predictions&machine='+d.asset_id,{cache:'no-store',signal:AbortSignal.timeout(9000)})
+    if(!r2.ok)throw Error()
+    const rows=await r2.json()
+    if(rev!==revision)return
+    p=rows.reverse().find(match)
+   }
+   if(!p){show({},false,true);return}
+   const history=d.history.filter(s=>s.asset_id===d.asset_id&&s.ts_epoch_ms<=p.observed_ms)
+   show({history,prediction:p,live:history.at(-1)},true,true)
+   return
+  }
+  if(d.live?.asset_id!==d.asset_id)throw Error()
   const age=(Number(r.headers.get('X-HICORE-Server-Time'))||Date.now())-d.live.ts_epoch_ms
   show(d,age>=-5000&&age<=120000)
- }catch{if(rev===revision)show({},false)}
+ }catch{if(rev===revision)show({},false,$('view').value==='last')}
 }
-$('asset').onchange=()=>{index=({3:2,5:6})[$('asset').value]??5;if(!recorded)show({},false);update()}
+$('asset').onchange=()=>{index=({3:2,5:6})[$('asset').value]??5;if(!recorded)show({},false,$('view').value==='last');update()}
 $('when').onchange=update
+$('view').onchange=()=>{show({},false,$('view').value==='last');update()}
 window.addEventListener('resize',graph)
 $('asset').onchange()
-if(!recorded){let active=false;setInterval(async()=>{if(document.hidden||active)return;active=true;try{await update()}finally{active=false}},10000)}
+if(!recorded){let active=false;setInterval(async()=>{if(document.hidden||active||$('view').value==='last')return;active=true;try{await update()}finally{active=false}},10000)}
 </script></body></html>

@@ -371,7 +371,9 @@ window.Rig = (() => {
       return
     }
     $('rig-asset').value=b.asset_id
-    $('hydraulic-link').href='/hydraulics.html?asset='+b.asset_id.slice(-1)
+    const historical=!b.online&&b.prediction?.trained&&/^hicore-7-xgb-lstm-/.test(b.prediction.model_version)
+    $('hydraulic-link').href='/hydraulics.html?asset='+b.asset_id.slice(-1)+(historical?'&view=last':'')
+    $('hydraulic-link').textContent=historical?'View last forecast':'Open forecast view'
     const last=b.live||b.history.at(-1)
     const p=m.sensor?null:b.currentForecast
     $('rig-summary').textContent=[source(m),last?'Last reading '+stamp(last.ts_epoch_ms):'Waiting for the first reading'].join(' · ')

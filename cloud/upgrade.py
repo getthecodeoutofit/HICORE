@@ -13,7 +13,9 @@ def upgrade(t,revision=None):
  agg=r['Aggregate']=copy.deepcopy(r['Ingest'])
  f=agg['Properties']
  f.update(Timeout=60,MemorySize=512,Handler='cloud.lambdas.app.aggregate',Environment={'Variables':{k:ref(k) for k in ['Features','History']}},Policies=[{'Statement':[allow('dynamodb:Query','History'),allow('dynamodb:PutItem','Features'),allow('sqs:SendMessage','Dead')]}],Events=copy.deepcopy(pred['Events']))
- pred['Events']['Window']['Properties']['Stream']=att('Features','StreamArn')
+ # Both stages must fit the UI's 15-second alignment budget.
+ f['Events']['Window']['Properties']['MaximumBatchingWindowInSeconds']=4
+ pred['Events']['Window']['Properties'].update(Stream=att('Features','StreamArn'),MaximumBatchingWindowInSeconds=2)
  pred['Environment']['Variables'].pop('History',None)
  pred['Environment']['Variables']['Features']=ref('Features')
  pred['Policies'][0]['Statement'][0]=allow('dynamodb:Query','Features')
