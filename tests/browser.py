@@ -25,19 +25,33 @@ with sync_playwright() as p:
  assert not errors and page.locator('#hc polygon').count()==0 and page.locator('#rig-cards div').count()==3
  assert 'Forecast not ready yet' in page.inner_text('#rig-cards')
  assert 'If it breaks' not in page.inner_text('#rig-cards')
- assert not page.is_visible('#rig-sensor')
+ labels=['Oil flow','Oil temperature','Filter pressure differential','Pump pressure differential','Hydraulic oil level','Pump vibration','Oil contamination']
+ assert page.is_visible('#rig-sensor')
+ assert page.locator('#rig-sensor option').all_text_contents()==labels
+ assert page.locator('#rig-values span').all_text_contents()==labels
+ assert page.locator('#rig-asset option').all_text_contents()==['Excavator '+str(i) for i in range(1,6)]
+ assert 'Excavator 2' in page.inner_text('#mh') and 'hicore-node-' not in page.inner_text('.view.on')
+ assert not page.locator('#rig-raw').count()
+ for label in labels:
+  page.select_option('#rig-sensor',label=label)
+  assert label.lower() in page.inner_text('#cht').lower()
+ fixture['hydraulic_outlook']={'synthetic_training':True,'observed_ms':fixture['live']['ts_epoch_ms'],
+    'events':{k:{'state':'elevated' if k=='pump_failure' else 'low','hours':50 if k.startswith('filter') else 250}
+     for k in ['pump_wear','pump_failure','filter_clogging','filter_failure','oil_degradation']}}
  prediction=fixture['prediction']
  prediction.update(trained=True,model_version='test',status='warning')
  prediction['components']['pump'].update(status='warning',probabilities={'8':.42,'50':1},rul_h=9,rul={'q10':5,'q90':14})
  page.reload()
  page.wait_for_selector('#hc polygon',timeout=5000)
  assert 'Pump needs service in about 9 hours (between 5 and 14).' in page.inner_text('#mh')
- assert 'Pump efficiency' in page.inner_text('#cht')
+ assert 'Pump vibration' in page.inner_text('#cht')
+ assert page.locator('#event-outlook .event-bands>div').count()==5
+ assert 'Pump failure' in page.inner_text('#event-outlook .elevated')
  assert '42%' not in page.inner_text('#rig-cards')
  page.click('#rig-cards summary')
  assert '42%' in page.inner_text('#rig-cards')
  assert page.inner_text('#rig-cards').count('If it breaks')==1
- page.click('#mtech summary')
+ assert not page.is_visible('#mtech')
  page.select_option('#rig-sensor','5')
  assert 'Filter' in page.locator('#cht').inner_text()
  page.set_viewport_size({'width':390,'height':844})
@@ -74,6 +88,13 @@ with sync_playwright() as p:
  assert '9 h' in page.inner_text('#tc [data-go="m-hicore-node-2"]')
  assert page.locator('#tc .machine-trend svg').count()>=2
  assert not page.locator('#offline-list .machine-score').count()
+ assert 'hicore-node-' not in page.inner_text('.view.on')
+ page.select_option('#si','lab')
+ page.click('#tk [data-f="nd"]')
+ assert page.locator('#tc .machine-card').count()==4
+ assert page.locator('#tc .machine-card').first.bounding_box()['height'] < 240
+ page.click('#reset-cards')
+ page.select_option('#si','')
  page.click('#tk [data-f="act"]')
  assert 'SEM-0003' in page.inner_text('#tc') and 'SEM-0005' not in page.inner_text('#tc')
  page.click('#reset-cards')

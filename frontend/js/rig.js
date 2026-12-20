@@ -1,22 +1,21 @@
 window.Rig = (() => {
-  let channel=0, spec, config, raw=false
+  let channel=0, spec, config, names, units
   const cache=new Map()
   const $=id=>document.getElementById(id)
-  const names=['Oil temperature','Flow','Oil cleanliness','Level','Vibration','Filter pressure drop','Pump pressure','Filter blockage','Pump efficiency','Level']
-  const benchNames=['Bench temperature','Flow pulses','Light sensor','Echo time','Vibration','Filter pressure','Pump pressure']
-  const ready=fetch('/spec.json').then(r=>r.json()).then(d=>{config=d;spec=d.spec})
+  const ready=fetch('/spec.json').then(r=>r.json()).then(d=>{
+    config=d
+    spec=d.spec
+    const byField=new Map(HC.rigChannels.map(c=>[c[4],c]))
+    names=spec.fields.map(k=>byField.get(k)?.[1])
+    units=spec.fields.map(k=>byField.get(k)?.[2])
+  })
   const states=['healthy','warning','critical']
   const stamp=ms=>new Date(ms).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'medium'})
-  function bench(l){
-    const read=(i,k,scale=1)=>l && !l.can_fault && (l.sensor_ok & (1<<i)) && Number.isFinite(l[k]) ? l[k]*scale : null
-    const temp=read(0,'bench_temp_c'),echo=read(3,'echo_us')
-    const level=temp==null || echo==null ? null : Math.max(0,Math.min(100,(spec.height+spec.full_gap-echo*(331.3+.606*temp)/20000)*100/spec.height))
-    return [temp,read(1,'flow_pulses_per_s',1/spec.hz),level,read(4,'vibration_raw_rms',spec.mm_s),read(2,'turbidity_pct'),read(5,'filter_dp_bar'),read(6,'pump_dp_bar')]
-  }
   const validRisk=v=>Number.isFinite(v)&&v>=0&&v<=1
   const risk=c=>c.probabilities?.[8]??c.probability
   const partName={pump:'Pump',filter:'Filter',oil:'Oil'}
-  const source=m=>[(m.bundle?.live?.source==='sim'||m.bundle?.live?.fw_version==='hardcoded-test-1'||m.id!=='hicore-node-1')&&'Test machine',m.bundle?.online?'Live':'Not connected'].filter(Boolean).join(' · ')
+  const rigType=m=>m.bundle?.live?.source==='sim'||m.bundle?.live?.fw_version==='hardcoded-test-1'||m.id!=='hicore-node-1'?'Simulated':'Bench'
+  const source=m=>'Test rig · '+rigType(m)+' · '+(m.bundle?.online?'Reporting':'Offline')
   const hours=n=>n+' '+(n===1?'hour':'hours')
   function serviceTime(p,c){
     if(!p?.trained)return null
@@ -69,19 +68,23 @@ window.Rig = (() => {
       if(belongs(r)&&r.profile_hash===config.profile_hash&&(!r.thresholds_hash||r.thresholds_hash===config.thresholds_hash))rows.set(r.ts_epoch_ms,r)
     }
     const history=[...rows.values()].sort((a,b)=>a.ts_epoch_ms-b.ts_epoch_ms).slice(-90)
-    cache.set(id,{history,live:l,prediction:p})
+    const candidate=Object.hasOwn(b,'hydraulic_outlook')?b.hydraulic_outlook:saved?.outlook
+    const outlook=candidate && l && l.pump_on && l.sensor_ok===127 && !l.can_fault && !l.issues?.length &&
+      candidate.observed_ms<=l.ts_epoch_ms &&
+      l.ts_epoch_ms-candidate.observed_ms<=15000 ? candidate : null
+    cache.set(id,{history,live:l,prediction:p,outlook})
     const now=HC.api.now()
     const recent=ts=>Number.isFinite(ts)&&ts<=now+5000&&now-ts<=120000
     const online=!mismatch && recent(l?.ts_epoch_ms)
     const currentForecast=online && recent(p?.observed_ms) && p.profile_hash===config.profile_hash &&
       (!p.asset_id||p.asset_id===id) && (!p.trained||!/^persistence/i.test(p.model_version||'')) ? p : null
-    const bundle={...b,live:l,prediction:p,history,mismatch,currentForecast,online}
+    const bundle={...b,live:l,prediction:p,history,mismatch,currentForecast,online,outlook:online?outlook:null}
     const result={machine_id:id,condition:'nodata',bundle,last_reading_at:l?.timestamp||history.at(-1)?.timestamp}
     if(!online)return result
     const comps=currentForecast?.components||{}
     const scores=Object.fromEntries(Object.entries(comps).filter(([k,c])=>currentForecast?.trained&&partName[k]&&c&&validRisk(risk(c))).map(([k,c])=>[k,risk(c)]))
     const part=Object.keys(scores).sort((a,b)=>scores[b]-scores[a])[0]
-    const readings={oil_temperature_c:l.oil_temp_c,oil_flow_lpm:l.flow_lpm,oil_level_pct:l.oil_level_pct,pump_vibration_rms_mm_s:l.vibration_rms_mms,filter_delta_p_bar:l.filter_dp_bar,pump_pressure_rise_bar:l.pump_dp_bar,turbidity_ldr:l.oil_cleanliness_iso4um,vibration:l.vibration_rms_mms,oil_level_cm:l.oil_level_cm}
+    const readings=readingsFor(l)
     const issues=(l.issues||[]).filter(x=>/^(flat|invalid|spike):/.test(x))
     const invalid=spec.fields.filter((k,i)=>Number.isInteger(l.sensor_ok)&&!(l.sensor_ok & (1<<i)) || issues.some(x=>x.endsWith(':'+k)))
     const sensorIssue=invalid.length||l.can_fault
@@ -96,7 +99,7 @@ window.Rig = (() => {
     return Object.assign(result,{readings,part_scores:scores,condition,
       health:currentForecast?.trained&&part&&!result.sensor_fault?healthBand(rank,comps):null,
       assessed_at:l.timestamp,inspect_now:rank===2,problem:affected?.key||null,
-      note:l.source==='sim'?'Test machine':'Live'})
+      note:l.source==='sim'?'Simulated':'Test rig'})
   }
   function summary(m){
     if(m.bundle.mismatch)return 'Readings paused. Contact HICORE support.'
@@ -105,80 +108,43 @@ window.Rig = (() => {
     const label=m.st==='act'?'Act now':m.st==='plan'?'Plan service':m.st==='ok'?'All normal':'Waiting for readings'
     return [label,...parts(m).filter(x=>x.rank>0).map(x=>x.name)].join(' · ')
   }
-  let chart=null, lastPlot=null, replay=null
+  let chart=null, lastPlot=null
   const fmt=n=>Number(n.toFixed(3)).toString()
-  const reading=(v,unit)=>unit==='ratio'?fmt(v*100)+'%':fmt(v)+' '+unit
+  const reading=(v,unit)=>fmt(v)+' '+unit
   const pct=n=>n>0&&n<.01?'<1%':n<1&&n>.99?'>99%':Math.round(n*100)+'%'
   const clock=t=>new Date(t).toLocaleTimeString('en-GB',{hour12:false})
   function validReading(r,k,index=channel){
-    const inputs=[[0],[1],[2],[3],[4],[5],[6],[0,1,5],[1,6],[3]][index]
-    return Number.isFinite(r[k])&&!r.can_fault&&inputs.every(i=>
-      (!Number.isInteger(r.sensor_ok)||(r.sensor_ok&(1<<i)))&&
-      !(r.issues||[]).some(s=>/^(flat|invalid|spike):/.test(s)&&[spec.fields[i],spec.raw[i]].includes(s.split(':')[1])))
+    return !!r && !!names[index] && Number.isFinite(r[k]) && !r.can_fault &&
+      (!Number.isInteger(r.sensor_ok)||!!(r.sensor_ok&(1<<index))) &&
+      !(r.issues||[]).some(s=>/^(flat|invalid|spike):/.test(s)&&[spec.fields[index],spec.raw[index]].includes(s.split(':')[1]))
+  }
+  function readingsFor(row){
+    return Object.fromEntries(HC.rigChannels.map(([,,,,k])=>[k,validReading(row,k,spec.fields.indexOf(k))?row[k]:null]))
   }
   function sensorPlot(m,p,k,unit){
     const b=m.bundle
     const history=b.mismatch?[]:b.history.map(r=>({t:r.ts_epoch_ms,v:validReading(r,k)?r[k]:null}))
     const latest=history.at(-1), value=latest?.v
-    const future=(raw||!b.online||!p?.trained||value==null||!Array.isArray(p?.curve)?[]:p.curve)
+    const future=(!b.online||!p?.trained||value==null||!Array.isArray(p?.curve)?[]:p.curve)
       .filter(v=>config.profile.horizons.includes(v?.hours)&&Array.isArray(v[k])&&v[k].length===3&&
         v[k].every(Number.isFinite)&&v[k][0]<=v[k][1]&&v[k][1]<=v[k][2])
       .map(v=>({h:v.hours,v:v[k][1],range:v[k]})).sort((a,b)=>a.h-b.h)
-    const desc=b.online?source(m):'Earlier readings'
+    const desc=b.online?'Recorded':'Earlier readings'
     const count=history.filter(d=>d.v!=null).length
-    const label=(raw?benchNames:names)[channel]
+    const label=names[channel]
     const title=value==null?label+' · '+(count?'Latest reading unavailable':'No readings yet'):
       (b.online?label+' now: ':'Last '+label.toLowerCase()+': ')+reading(value,unit)
-    const mode=future.length?'Dashed line shows the forecast. Shading shows the estimated range.':raw?'Raw readings only':''
+    const mode=future.length?'Dashed line shows the forecast. Shading shows the estimated range.':''
     const breaks=history.some((r,i)=>i>0&&(r.t-history[i-1].t>120000||r.v==null))
-    const x=!raw&&focus(m)
+    const x=focus(m)
     const related=x&&channels[x.key].includes(channel)
     const service=related&&future.length&&(p.service_hours||b.service_hours||x.time?.range)
     const note=[related&&x.time&&x.name+' service '+x.time.when,desc+' · '+count+(count===1?' reading':' readings'),mode,breaks&&'Gaps in history',
       b.online&&latest&&'Updated '+clock(latest.t)].filter(Boolean).join(' · ')
-    const limits=!raw&&config.thresholds[k]
-    const qualified=channel===8?b.history.at(-1)?.pump_dp_bar>=80:
-      channel!==5||b.history.at(-1)?.pump_on!==false&&!(b.history.at(-1)?.oil_temp_c<40&&value<config.profile.bypass)
+    const limits=config.thresholds[k]
+    const qualified=channel!==5||b.history.at(-1)?.pump_on!==false&&!(b.history.at(-1)?.oil_temp_c<40&&value<config.profile.bypass)
     showPlot({id:m.id+'-'+k,history,future,unit,title,note,limits:qualified&&limits,
       service,marker:b.online?'Latest':'Last',kind:'Forecast'})
-  }
-  function stopReplay(){
-    if(!replay)return
-    clearInterval(replay.timer)
-    replay=null
-    $('rig-sensor').value=String(channel)
-  }
-  function replayFrame(){
-    if(!replay)return
-    if(!$('rig-controls').closest('.view.on')||!HC.auth.user())return stopReplay()
-    const end=30+replay.step, rows=HC.pumpReplay.slice(end-30,end+1)
-    const [hour,v,p8,p50,...ranges]=rows.at(-1)
-    const history=rows.map(([t,v])=>({t,v}))
-    const future=ranges.map((range,i)=>({h:config.profile.horizons[i],v:range[1],range}))
-    const state=replay.step===60?'Finished':replay.paused?'Paused':'Playing'
-    showPlot({id:'demo',history,future,unit:'ratio',limits:config.thresholds.pump_vol_eff_index,
-      title:'Simulation · Pump efficiency: '+reading(v,'ratio'),
-      note:`Recorded pump demo · Hour ${hour} · Failure risk in 8 h ${pct(p8)} · In 50 h ${pct(p50)} · Dashed forecast · ${state} · Tap chart or press Space to ${state==='Finished'?'restart':replay.paused?'resume':'pause'}`,
-      marker:'Demo',kind:'Simulated forecast'})
-  }
-  function startReplay(){
-    stopReplay()
-    $('rig-sensor').value='replay'
-    replay={asset:$('rig-asset').value,step:0,paused:false}
-    replay.timer=setInterval(()=>{
-      if(replay&&!replay.paused&&replay.step<60){
-        replay.step++
-        replayFrame()
-        if(replay?.step===60)clearInterval(replay.timer)
-      }
-    },1000)
-    replayFrame()
-  }
-  function toggleReplay(){
-    if(!replay)return
-    if(replay.step===60)return startReplay()
-    replay.paused=!replay.paused
-    replayFrame()
   }
   function showPlot(next){
     chart=next
@@ -197,7 +163,7 @@ window.Rig = (() => {
     const svg=$('hc'), box=$('cb'), tip=$('tip'), W=box.clientWidth
     if(!chart||!W||box.hidden||$('rig-controls').hidden)return
     const {history,future,limits,unit,marker,id,kind,service}=chart
-    const demo=id==='demo', narrow=W<540, H=narrow?230:290, top=10,bottom=H-31
+    const narrow=W<540, H=narrow?230:290, top=10,bottom=H-31
     const values=history.filter(d=>d.v!=null).map(d=>d.v).concat(future.flatMap(d=>d.range))
     if(!values.length)return
     const min=Math.min(...values), max=Math.max(...values)
@@ -209,7 +175,7 @@ window.Rig = (() => {
       hi=Math.max(hi,max+delta*.52,Math.max(w,c)+delta*.8)
     }
     const precision=hi-lo<1?3:hi-lo<5?2:hi-lo<20?1:0
-    const axis=v=>unit==='ratio'?Number((v*100).toFixed(1))+'%':Number(v.toFixed(precision)).toString()
+    const axis=v=>Number(v.toFixed(precision)).toString()
     const left=Math.max(34,Math.max(axis(hi).length,axis(lo).length)*7.8+9),right=W-28
     const split=future.length?left+(right-left)*(narrow ? .53 : .65):right
     const y=v=>top+(hi-v)/(hi-lo)*(bottom-top)
@@ -221,7 +187,7 @@ window.Rig = (() => {
     const signature=JSON.stringify([id,W,marker,kind,limits,service,history,future])
     if(signature===lastPlot?.signature&&svg.querySelector('.node-history'))return
     const prior=lastPlot?.id===id&&lastPlot.width===W?lastPlot:null
-    const moved=prior&&prior.last<last&&(demo||marker==='Latest')&&!matchMedia('(prefers-reduced-motion: reduce)').matches
+    const moved=prior&&prior.last<last&&marker==='Latest'&&!matchMedia('(prefers-reduced-motion: reduce)').matches
     lastPlot={id,width:W,signature,last}
     tip.hidden=true
     svg.setAttribute('viewBox',`0 0 ${W} ${H}`)
@@ -253,7 +219,7 @@ window.Rig = (() => {
       html+=tick(left-6,y(v)+4,axis(v),'end')
       previous=y(v)
     }
-    const time=t=>demo?t+' h':last-first>=86400000?new Date(t).toLocaleDateString('en-IN',{day:'numeric',month:'short'})+' '+clock(t).slice(0,5):clock(t)
+    const time=t=>last-first>=86400000?new Date(t).toLocaleDateString('en-IN',{day:'numeric',month:'short'})+' '+clock(t).slice(0,5):clock(t)
     const n=Math.min(history.length-1,Math.floor((split-left)/(last-first>=86400000?145:98)))
     for(let j=0;j<n;j++){
       const pt=observed[Math.round((history.length-1)*j/n)]
@@ -292,7 +258,7 @@ window.Rig = (() => {
     const segments=[]
     let segment=[]
     for(const d of observed){
-      if(d.v==null||(!demo&&segment.length&&d.t-segment.at(-1).t>120000)){
+      if(d.v==null||(segment.length&&d.t-segment.at(-1).t>120000)){
         if(segment.length)segments.push(segment)
         segment=[]
       }
@@ -318,7 +284,7 @@ window.Rig = (() => {
       cursor.setAttribute('visibility','visible')
       cursor.setAttribute('transform',`translate(${d.x} 0)`)
       cursor.lastChild.setAttribute('cy',y(d.v))
-      const at=d.h?kind+' +'+d.h+' h':demo?'Demo hour '+d.t:stamp(d.t)
+      const at=d.h?kind+' +'+d.h+' h':stamp(d.t)
       tip.textContent=at+' · '+reading(d.v,unit)+(d.range?' ('+reading(d.range[0],unit)+'–'+reading(d.range[2],unit)+')':'')
       tip.hidden=false
       const half=tip.offsetWidth/2
@@ -331,49 +297,45 @@ window.Rig = (() => {
       inspect(points.reduce((best,d,i)=>Math.abs(px-d.x)<Math.abs(px-points[best].x)?i:best,0))
     }
     svg.onpointerleave=svg.onblur=hide
-    svg.onclick=demo?toggleReplay:null
     svg.onkeydown=e=>{
       if(e.key==='Escape')return hide()
-      if(demo&&[' ','Enter'].includes(e.key)){e.preventDefault();toggleReplay();return}
       const i={ArrowLeft:selected-1,ArrowRight:selected+1,Home:0,End:points.length-1}[e.key]
       if(Number.isInteger(i)){e.preventDefault();inspect(i)}
     }
   }
 
-  const channels={pump:[8,4,6],filter:[5,7],oil:[0,2,3,9]}
+  const channels={pump:[4,6,1],filter:[5],oil:[0,2,3]}
   let selectedAsset,manual=false
   function defaultChannel(m,keys){
     const x=focus(m),l=m.bundle.live
     if(!x)return 0
-    const available=channels[x.key].filter(i=>i!==9&&Number.isFinite(l[keys[i]]))
-    if(x.key==='filter'&&available.includes(7)&&m.bundle.currentForecast.trained&&m.bundle.currentForecast.curve?.some(point=>Array.isArray(point?.filter_dp_norm)))return 7
+    const available=channels[x.key].filter(i=>validReading(l,keys[i],i))
     const flagged=available.find(i=>{
       const k=keys[i],limit=config.thresholds[k]
-      return limit&&(i!==8||l.pump_dp_bar>=80)&&(l[k]-limit[0])*limit[2]>=0
+      return limit&&(l[k]-limit[0])*limit[2]>=0
     })
     return flagged??available[0]??channels[x.key][0]
   }
   function cardSignal(m){
     const b=m.bundle, last=b?.live||b?.history.at(-1)
     if(!last||b.mismatch||last.can_fault||m.sensor||last.issues?.length)return null
-    const keys=[...spec.fields,'filter_dp_norm','pump_vol_eff_index']
+    const keys=spec.fields
     const p=b.online?b.currentForecast:b.prediction
     const compatible=p?.profile_hash===config.profile_hash&&(!p.asset_id||p.asset_id===m.id)&&
       p.observed_ms<=last.ts_epoch_ms&&last.ts_epoch_ms-p.observed_ms<=120000
     const parts=compatible?Object.keys(channels).filter(k=>states.indexOf(p.components?.[k]?.status)>0)
       .sort((a,c)=>states.indexOf(p.components[c].status)-states.indexOf(p.components[a].status)):[]
     const focusKey=focus(m)?.key||parts[0]
-    const valid=i=>validReading(last,keys[i],i)&&(i!==8||last.pump_dp_bar>=80)
+    const valid=i=>validReading(last,keys[i],i)
     const flagged=i=>{
       const rule=config.thresholds[keys[i]]
       return rule&&valid(i)&&(last[keys[i]]-rule[0])*rule[2]>=0
     }
-    const candidates=focusKey?channels[focusKey].filter(i=>i!==9):[0,2,3,5,8,4]
+    const candidates=focusKey?channels[focusKey]:[0,2,3,5,4,6,1]
     const flag=candidates.find(flagged)
     const index=flag??candidates.find(valid)
     if(index==null)return null
-    const k=keys[index],unit=index===8?'ratio':index===2?'ISO (estimated)':spec.units[index]
-    const name=index===2?'Oil particle code':names[index]
+    const k=keys[index],unit=units[index],name=names[index]
     const points=[]
     let next=last.ts_epoch_ms
     for(let i=b.history.length-1;i>=0&&points.length<30;i--){
@@ -382,16 +344,15 @@ window.Rig = (() => {
       points.unshift(r[k]);next=r.ts_epoch_ms
     }
     const issue=flag!=null&&['warning','critical'].includes(last.status)
-      ? ({0:'Oil running hot',2:'More particles in the oil',3:'Oil level low',4:'Pump vibration high',5:'Filter pressure drop high',8:'Pump efficiency low'})[index]
+      ? ({0:'Oil running hot',2:'High oil contamination',3:'Oil level low',4:'Pump vibration high',5:'High filter differential'})[index]
       : parts.length?parts.map(key=>partName[key]).join(' / ')+' alert':''
-    const value=index===8?fmt(Number((last[k]*100).toFixed(2)))+'%':reading(Number(last[k].toFixed(2)),unit)
+    const value=reading(Number(last[k].toFixed(2)),unit)
     return {issue,name,value,points}
   }
   function render(m,chip,rates){
     const box=$('rig-controls'),b=m.bundle
     box.hidden=!b
-    $('rig-tools').hidden=!b
-    if(replay&&(!b||replay.asset!==m.id))stopReplay()
+    $('rig-outlook').hidden=!b
     if(!b){
       if(chart){
         chart=lastPlot=null
@@ -408,20 +369,11 @@ window.Rig = (() => {
     $('rig-summary').textContent=[source(m),last?'Last reading '+stamp(last.ts_epoch_ms):'Waiting for the first reading'].join(' · ')
     if(selectedAsset!==m.id){
       selectedAsset=m.id
-      manual=raw=$('rig-raw').checked=false
+      manual=false
     }
-    const keys=raw?['bench_temp_c',...spec.raw.slice(1)]:[...spec.fields,'filter_dp_norm','pump_vol_eff_index','oil_level_cm']
-    if(!manual&&!replay)$('rig-sensor').value=channel=defaultChannel(m,keys)
-    const units=raw?['°C','pulses/s','ADC','µs','RMS counts','ADC','ADC']:[...spec.units,'bar','ratio','cm']
-    if(!raw)units[2]='ISO (estimated)'
-    for(const opt of $('rig-sensor').options){
-      opt.disabled=raw&&(opt.value==='replay'||Number(opt.value)>6)
-      if(Number(opt.value)<7)opt.textContent=(raw?benchNames:names)[opt.value]
-    }
-    if(raw&&channel>6){channel=0;$('rig-sensor').value=0}
-    const k=keys[channel]
-    if(replay)replayFrame()
-    else sensorPlot(m,p,k,units[channel])
+    if(!manual)$('rig-sensor').value=channel=defaultChannel(m,spec.fields)
+    HC.renderReadings($('rig-values'),HC.rigChannels,b.mismatch?{}:readingsFor(last))
+    sensorPlot(m,p,spec.fields[channel],units[channel])
     const cards=$('rig-cards')
     const open=new Set([...cards.querySelectorAll('details[open]')].map(d=>d.dataset.part))
     const focused=cards.contains(document.activeElement)&&document.activeElement.closest('details')?.dataset.part
@@ -445,7 +397,7 @@ window.Rig = (() => {
         const details=document.createElement('details'),caption=document.createElement('summary'),values=document.createElement('small')
         details.dataset.part=m.id+'-'+key
         details.open=open.has(details.dataset.part)
-        caption.textContent='Failure risk by operating hour'
+        caption.textContent='Cloud model risk by operating hour'
         values.textContent=probs.map(([h,v])=>'Within '+hours(Number(h))+': '+pct(v)).join(' · ')
         details.append(caption,values)
         el.append(details)
@@ -459,21 +411,21 @@ window.Rig = (() => {
   }
   function init(refresh){
     const menu=$('rig-sensor')
-    menu.add(new Option('Pump replay · 60 s','replay'))
-    $('rig-raw').onchange=e=>{stopReplay();raw=e.target.checked;manual=true;refresh()}
-    $('rig-asset').onchange=e=>{stopReplay();location.hash='m-'+e.target.value}
+    ready.then(()=>{
+      for(const [,,,,field] of HC.rigChannels){
+        const index=spec.fields.indexOf(field)
+        menu.add(new Option(names[index],String(index)))
+      }
+    })
+    for(const id of Object.keys(HICORE_CONFIG.liveMachines)){
+      if(/^hicore-node-[1-5]$/.test(id))$('rig-asset').add(new Option(HC.machineName(id),id))
+    }
+    $('rig-asset').onchange=e=>{location.hash='m-'+e.target.value}
     menu.onchange=e=>{
-      if(e.target.value==='replay')return startReplay()
       manual=true
       channel=Number(e.target.value)
-      stopReplay()
       refresh()
     }
-    window.addEventListener('hashchange',()=>{if(replay&&location.hash!=='#m-'+replay.asset)stopReplay()})
-    document.addEventListener('visibilitychange',()=>{
-      if(replay&&document.hidden)replay.paused=true
-      if(!document.hidden&&replay)replayFrame()
-    })
     if(window.ResizeObserver)new ResizeObserver(paint).observe($('cb'))
     else window.addEventListener('resize',paint)
     async function connect(){
@@ -487,5 +439,5 @@ window.Rig = (() => {
     }
     connect()
   }
-  return {ready,map,render,init,summary,bench,outlook,source,focus,parts,cardSignal}
+  return {ready,map,render,init,summary,readingsFor,rigType,outlook,source,focus,parts,cardSignal}
 })()

@@ -24,7 +24,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
   <a class="logo" href="#home" aria-label="HICORE, home"><img src="brand/mark.svg" alt="" width="36" height="36">HICORE</a>
   <nav class="tabs" id="nav" aria-label="Main">
    <a href="#customers" data-r="a" hidden><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="9" cy="7" r="4"/><path d="M2 21v-3a7 7 0 0114 0v3M16 4a4 4 0 010 7m2 3q4 1 4 7"/></svg><span>Customers</span></a>
-   <a href="#lab" data-r="a" hidden><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10M9 3v7L3 21h18l-6-11V3M7 15h10"/></svg><span>Lab rig</span></a>
+   <a href="#lab" data-r="a" hidden><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10M9 3v7L3 21h18l-6-11V3M7 15h10"/></svg><span>Test rig</span></a>
    <a href="#home" data-r="ca"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.6 3.6 5.5 3.6 8.5s-1 5.9-3.6 8.5c-2.6-2.6-3.6-5.5-3.6-8.5s1-5.9 3.6-8.5Z"/></svg><span>Globe</span></a>
    <a href="#today" data-r="ca"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg><span>Today</span></a>
    <a href="#sites" data-r="ca"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z"/><circle cx="12" cy="10" r="2.4"/></svg><span>Sites</span></a>
@@ -81,14 +81,14 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 </div></section>
 <section class="view" data-v="lab"><div class="wrap pg">
  <a href="#customers">← Customers</a>
- <p class="mut sm">HICORE lab · Water loop on the lab bench</p>
- <div class="mhd"><h1>hicore-node-1</h1><span class="tag" id="lab-state"></span></div>
+ <p class="mut sm">Test rig · Chennai</p>
+ <div class="mhd"><h1>Excavator 1</h1><span class="tag" id="lab-state"></span></div>
  <div class="verdict nd"><div><p class="big" id="lab-head"></p><p id="lab-note"></p>
- <div class="acts"><a class="btn pri" href="#m-hicore-node-1">Open Node 1</a><button type="button" class="btn" id="lab-play">Play a simulated run</button><a href="https://github.com/getthecodeoutofit/HICORE/blob/main/README.md#what-is-running" target="_blank" rel="noopener">Cloud data flow →</a></div></div>
- <dl class="figs"><div><dt>Time to service</dt><dd id="lab-health">—</dd></div><div><dt>Pump</dt><dd id="lab-duty">—</dd></div><div><dt>Episodes</dt><dd id="lab-episodes">—</dd><p>in the last 24 pump-hours</p></div></dl></div>
- <div class="sf" id="lab-readings"></div><p class="mut sm">Water-loop readings. The two pressure knobs simulate hydraulic loads. Pressure is shown in excavator-equivalent bar.</p>
- <h2>The rig’s model</h2><p id="lab-model" class="mut"></p>
- <details class="fold"><summary>What the rig measures, and what it can’t</summary><div>The probe measures temperature, the flow meter counts pulses and the ultrasonic sensor measures the gap. The rig estimates cleanliness from how much light passes through the water. The rig cannot measure actual oil chemistry, hydraulic pressure or case drain.</div></details>
+ <div class="acts"><a class="btn pri" href="#m-hicore-node-1">Open Excavator 1</a><button type="button" class="btn" id="lab-play">Play a simulated run</button><a href="https://github.com/getthecodeoutofit/HICORE/blob/main/README.md#what-is-running" target="_blank" rel="noopener">Cloud data flow →</a></div></div>
+ <dl class="figs"><div><dt>Time to service</dt><dd id="lab-health">—</dd></div></dl></div>
+ <div class="sf" id="lab-readings"></div><p class="mut sm">Test rig readings use excavator-equivalent units. The pressure inputs are simulated. Oil contamination is an estimated ISO code.</p>
+ <h2>Service outlook</h2><p id="lab-model" class="mut"></p>
+ <details class="fold"><summary>How to interpret these readings</summary><div>The test rig uses a water circuit. Flow, temperature, vibration and level are scaled to the excavator profile. Pressure differentials are simulated and the optical contamination estimate cannot establish actual oil chemistry.</div></details>
 </div></section>
 <section class="view" data-v="home"><div class="home" id="home">
  <canvas class="gl" id="gl" tabindex="0" aria-label="Globe of your sites. Drag to turn it, scroll or pinch to zoom, arrow keys to move. The site list beside it does the same."></canvas>
@@ -127,7 +127,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  </div>
  <section id="today-health" class="product" hidden></section>
  <section id="owner-cloud" aria-labelledby="owner-title" hidden>
-  <div class="cloud-heading"><h2 id="owner-title">Cloud machines</h2><span id="cloud-state" class="mut sm" role="status"></span><button id="cloud-only" type="button" class="btn">Live machines only</button><a href="#alerts" data-high id="cloud-high">High alerts</a></div>
+  <div class="cloud-heading"><h2 id="owner-title">Test rigs</h2><span id="cloud-state" class="mut sm" role="status"></span><button id="cloud-only" type="button" class="btn">Live machines only</button><a href="#alerts" data-high id="cloud-high">High alerts</a></div>
   <div id="cloud-machines"></div>
  </section>
  <div class="today-board">
@@ -171,20 +171,32 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
   <div class="ex-head"><div><h2 id="ex-work"></h2><div class="sm mut" id="ex-time"></div></div>
    <div class="acts"><a class="btn" id="ex-locate" href="#home">Show on globe</a><a class="btn" id="ex-records" href="#history">Reading history</a></div>
   </div>
-  <div id="ex-values"></div>
+  <div class="hydraulic-values" id="ex-values"></div>
   <div class="ex-graph">
    <div class="ex-head"><label for="ex-channel">Last 3 minutes</label>
-    <select id="ex-channel"><option value="1">Pump pressure · bar</option><option value="2">Oil flow · L/min</option><option value="3">Engine speed · rpm</option><option value="4">Oil temperature · °C</option></select></div>
+    <select id="ex-channel"></select></div>
    <div id="ex-plot"></div>
   </div>
+  <div class="mut sm">Oil contamination uses an estimated ISO code for particles ≥4 µm.</div>
   <div id="ex-place"></div>
  </section>
+ <section class="cbx" id="event-outlook" hidden aria-label="Hydraulic forecasts"></section>
  <section class="comp" id="standard-components" aria-labelledby="comp-h"><h2 id="comp-h">Pump, filter and oil</h2><div class="cg" id="mcomp"></div></section>
  <div class="cbx" id="mwhen">
-  <div id="rig-controls" hidden><h2>Machine health &amp; outlook</h2><div id="rig-summary" class="mut sm"></div><div class="acts rig-tools"><a class="btn" href="#history" id="rig-history">View history</a></div><p id="rig-alert" role="status"></p><div class="cg" id="rig-cards"></div></div><h2 id="cht">Health over the last 30 days</h2>
+  <div id="rig-controls" hidden>
+   <div class="ex-head"><h2>Hydraulic readings</h2><a class="btn" href="#history" id="rig-history">View history</a></div>
+   <div id="rig-summary" class="mut sm"></div>
+   <div class="hydraulic-values" id="rig-values"></div>
+   <div class="acts rig-tools" id="rig-tools">
+    <label>Machine <select id="rig-asset"></select></label>
+    <label>Parameter <select id="rig-sensor"></select></label>
+   </div>
+  </div>
+  <h2 id="cht">Health over the last 30 days</h2>
   <p id="chs" class="mut sm"></p>
   <div class="cb" id="cb"><svg id="hc" role="img"></svg><div class="tip" id="tip" hidden></div></div>
   <div id="mrisk"></div>
+  <div id="rig-outlook" hidden><p id="rig-alert" role="status"></p><div class="cg" id="rig-cards"></div></div>
  </div>
  <div class="cbx" id="mdo"></div>
  <div class="cbx" id="msvc">
@@ -199,7 +211,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
   <div id="svc-history"></div>
  </div>
  <details class="fold"><summary>Machine and site details</summary><div id="mcx"></div></details>
- <details class="fold" id="mtech"><summary>Technical readings</summary><div><div class="acts rig-tools" id="rig-tools" hidden><label>Asset <select id="rig-asset"><option>hicore-node-1</option><option>hicore-node-2</option><option>hicore-node-3</option><option>hicore-node-4</option><option>hicore-node-5</option></select></label> <label>Sensor <select id="rig-sensor"><option value="0">Oil temperature</option><option value="1">Flow</option><option value="2">Oil cleanliness</option><option value="3">Level</option><option value="4">Vibration</option><option value="5">Filter pressure drop</option><option value="6">Pump pressure</option><option value="7">Filter blockage</option><option value="8">Pump efficiency</option><option value="9">Level in cm</option></select></label> <label><input type="checkbox" id="rig-raw"> Raw bench</label></div><div id="mtd"></div></div></details>
+ <details class="fold" id="mtech"><summary>Technical readings</summary><div><div id="mtd"></div></div></details>
 </div></section>
 
 <section class="view" data-v="shift"><div class="wrap pg">

@@ -5,7 +5,7 @@
 #archive .tbar input,#archive select{max-width:100%;font:inherit;display:block}
 #archive .scroll{max-height:465px;overflow:auto}
 #archive table{width:100%;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
-#archive th{position:sticky;top:0;background:var(--p);color:var(--ink)}
+#archive th{position:sticky;top:0;background:var(--p);color:var(--ink);white-space:normal;line-height:1.3;vertical-align:bottom}
 #archive td,#archive th{padding:10px;text-align:right}
 #archive td:first-child,#archive th:first-child{text-align:left}
 #ar-more{margin-top:15px}
@@ -14,7 +14,7 @@
  body.print-h #archive,body.print-archive .view:not([data-v=history]),body.print-archive .no-print,body.print-archive [data-v=history] .wrap>:not(#archive):not(h1),body.print-archive .demo{display:none!important}
  body.print-archive,body.print-archive #archive,body.print-archive #archive *{background:white!important;color:black!important;box-shadow:none!important}
  body.print-archive #archive,body.print-archive #archive .scroll,body.print-archive .wrap{overflow:visible;max-height:none;break-inside:auto;padding:0;width:100%;margin:0}
- body.print-archive #archive table{font-size:8pt;white-space:normal;min-width:0}
+ body.print-archive #archive table{font-size:7.5pt;white-space:normal;overflow-wrap:anywhere;min-width:0}
  body.print-archive #archive th,body.print-archive #archive td{position:static;padding:4px 2px;white-space:normal}
  body.print-archive #archive tr{break-inside:avoid}
  body.print-archive #archive thead{display:table-header-group}

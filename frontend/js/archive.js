@@ -4,9 +4,12 @@
   const view=box.closest('.view')
   const fmt=new Intl.NumberFormat('en-IN',{maximumFractionDigits:3,useGrouping:false})
   const timestamp=t=>new Date(t).toLocaleString('en-GB',{hour12:false})+'.'+String(t%1000).padStart(3,'0')
-  const signal=['oil_temp_c','flow_lpm','pump_dp_bar','filter_dp_bar','vibration_rms_mms','oil_level_pct','oil_cleanliness_iso4um']
-  const headers=['Local time','Source','Status','Oil °C','L/min','Pump pressure (bar)','Filter pressure drop (bar)','mm/s','Level %','Oil cleanliness']
-  const labels=['Local time','Forecast','Status','Hours','Oil °C','Filter blockage (bar)','Pump efficiency','mm/s','Oil cleanliness']
+  const fields=channels=>channels.map(c=>c[4])
+  const titles=channels=>channels.map(([,name,unit])=>name+' ('+unit+')')
+  // The forecast model provides only a subset of the seven measured variables.
+  const projected=HC.rigChannels.filter(([k])=>['temp','vib','part'].includes(k))
+  const headers=['Local time','Source','Status',...titles(HC.rigChannels)]
+  const labels=['Local time','Forecast','Status','Hours',...titles(projected)]
   const metric=x=>Number.isFinite(x)?fmt.format(x):'—'
   let data=[],cursor,controller,selected,signature='',waiting=false
   const EX=HC.excavators
@@ -15,9 +18,9 @@
   let roster=''
   document.getElementById('rig-history').onclick=()=>EX.requested=document.getElementById('rig-asset').value
   document.getElementById('ex-records').onclick=e=>EX.requested=e.currentTarget.dataset.records
-  const demoSignals=['engine_speed_rpm','pump_pressure_rise_bar','oil_flow_lpm','oil_temperature_c','filter_delta_p_bar','pump_vibration_rms_mm_s','fuel_lph','load_pct']
-  const demoHeaders=['Local time','Source','Phase','Health','rpm','Pump Δp (bar)','L/min','Oil °C','Filter Δp (bar)','mm/s','L/h','Load %']
-  const demoForecasts=['Local time','Source','Condition','Health','Fault','Service estimate','Pump score','Filter score','Heat score']
+  const demoHeaders=['Local time','Source','Phase',...titles(HC.demoChannels)]
+  const eventKeys=Object.keys(EX.events)
+  const demoForecasts=['Local time','Source','Condition','Service estimate',...Object.values(EX.events)]
   const key=()=>['asset','kind','from','to'].map(x=>el(x).value).join('|')
   const controls=()=>{
     for(const id of ['csv','print'])el(id).disabled=waiting||!data.length
@@ -34,15 +37,19 @@
     controls()
   }
   const columns=()=>selected.demo ? (selected.kind==='history'?demoHeaders:demoForecasts) : (selected.kind==='history'?headers:labels)
+  const sourceName=d=>selected.demo?'Simulated':'Test rig · '+Rig.rigType({id:d.asset_id,bundle:{live:d}})
   function values(d){
     const time=timestamp(d.ts_epoch_ms)
     if(selected.demo){
-      if(selected.kind==='history')return [[time,'Simulated',d.phase,d.health,...demoSignals.map(k=>metric(d[k]))]]
+      if(selected.kind==='history')return [[time,'Simulated',d.phase,...fields(HC.demoChannels).map(k=>metric(d[k]))]]
       const estimate=d.inspect_now?'Inspect now':d.service_min_h==null?'Routine':d.service_min_h+'–'+d.service_max_h+' h'
-      return [[time,'Simulated',d.status,d.health,HC.F[d.problem]?.short||'—',estimate,d.pump_score,d.filter_score,d.heat_score]]
+      return [[time,'Simulated',d.status,estimate,...eventKeys.map(k=>EX.eventLabel(d.hydraulic_outlook?.events[k]))]]
     }
-    if(selected.kind==='history')return [[time,d.source==='sim'?'Test machine':d.source,d.status,...signal.map(k=>metric(d[k]))]]
-    return (d.curve||[]).map(v=>[time,d.trained&&!/^persistence/i.test(d.model_version||'')?'Available':'Last reading only',d.status,v.hours,...['oil_temp_c','filter_dp_norm','pump_vol_eff_index','vibration_rms_mms','oil_cleanliness_iso4um'].map(k=>metric(v[k]?.[1]))])
+    if(selected.kind==='history'){
+      const readings=Rig.readingsFor(d)
+      return [[time,sourceName(d),d.status,...fields(HC.rigChannels).map(k=>metric(readings[k]))]]
+    }
+    return (d.curve||[]).map(v=>[time,d.trained&&!/^persistence/i.test(d.model_version||'')?'Available':'Last reading only',d.status,v.hours,...fields(projected).map(k=>metric(v[k]?.[1]))])
   }
   function render(batch){
     const table=el('table').querySelector('table')
@@ -59,7 +66,7 @@
     }
     table.tBodies[0].append(rows)
     el('table').hidden=!data.length
-    el('summary').textContent=selected.asset+' · '+(selected.kind==='history'?'Sensor readings':'Forecast snapshots')+' · '+data.length+' loaded'+(cursor?' · Older records may be available':'')
+    el('summary').textContent=HC.machineName(selected.asset)+' · '+(selected.kind==='history'?'Sensor readings':'Forecast snapshots')+' · '+data.length+' loaded'+(cursor?' · Older records may be available':'')
     el('range').textContent=data.length?timestamp(data.at(-1).ts_epoch_ms)+' – '+timestamp(data[0].ts_epoch_ms)+' · '+Intl.DateTimeFormat().resolvedOptions().timeZone+' · '+(selected.demo?'Simulated · 30-day replay':selected.kind==='history'?'Newest first':'Rows marked “Last reading only” repeat a reading because no forecast was available.'):'No stored records for this selection.'
   }
   async function fetchRows(older=false){
@@ -83,6 +90,7 @@
       const response=await fetch('/api/data?'+q,{cache:'no-store',signal:request.signal})
       if(!response.ok)throw Error('http')
       const page=await response.json()
+      if(!selected.demo)await Rig.ready
       if(request!==controller||!enabled())return
       if(!Array.isArray(page)||page.some(d=>d.asset_id!==selected.asset||(selected.demo && d.source!=='demo')||!Number.isSafeInteger(d.ts_epoch_ms)||d.ts_epoch_ms>cursor))throw Error('response')
       const batch=page.filter(d=>d.ts_epoch_ms>=selected.start).sort((a,b)=>b.ts_epoch_ms-a.ts_epoch_ms)
@@ -95,7 +103,7 @@
   function sync(){
     if(!enabled()){box.hidden=true;reset();return}
     const u=HC.auth.user(), demos=EX.visible()
-    const choices=(u.role==='admin'||u.customer==='SEM'?assets:[]).map(id=>[id,id])
+    const choices=(u.role==='admin'||u.customer==='SEM'?assets:[]).map(id=>[id,HC.machineName(id)])
     for(const m of demos)choices.push([m.id,m.id+' · '+m.demo.name+' (demo)'])
     const ids=choices.map(([id])=>id), next=ids.join('|')
     const previous=el('asset').value, requested=EX.requested
@@ -127,15 +135,27 @@
   }
   el('csv').onclick=()=>{
     if(!enabled()||signature!==key()||!data.length)return
-    const fields=[...new Set(data.flatMap(d=>Object.keys(d)))]
+    const history=selected.kind==='history'
+    const keys=fields(selected.demo?HC.demoChannels:HC.rigChannels)
+    const header=['machine','ts_epoch_ms','source','status',...(history?keys:selected.demo?
+      ['service_min_h','service_max_h','inspect_now',...eventKeys]:['forecast_hours',...fields(projected)])]
+    const rows=data.flatMap(d=>{
+      const base=[HC.machineName(d.asset_id),d.ts_epoch_ms,sourceName(d),d.status]
+      if(history){
+        const r=selected.demo?d:Rig.readingsFor(d)
+        return [[...base,...keys.map(k=>r[k])]]
+      }
+      return selected.demo?[[...base,d.service_min_h,d.service_max_h,d.inspect_now,...eventKeys.map(k=>EX.eventLabel(d.hydraulic_outlook?.events[k]))]]:
+        (d.curve||[]).map(point=>[...base,point.hours,...fields(projected).map(k=>point[k]?.[1])])
+    })
     const quote=x=>{
       const raw=x==null?'':typeof x==='object'?JSON.stringify(x):String(x)
       return '"'+(typeof x==='string'&&/^[\s]*[=+@-]/.test(raw)?"'":'')+raw.replaceAll('"','""')+'"'
     }
-    const csv=[fields.map(quote).join(','),...data.map(d=>fields.map(k=>quote(d[k])).join(','))].join('\r\n')
+    const csv=[header,...rows].map(row=>row.map(quote).join(',')).join('\r\n')
     const a=document.createElement('a')
     a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}))
-    a.download=selected.asset+'-'+selected.kind+'-'+data[0].ts_epoch_ms+'.csv'
+    a.download=HC.machineName(selected.asset).replaceAll(' ','-')+'-'+selected.kind+'-'+data[0].ts_epoch_ms+'.csv'
     a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)
   }
   new MutationObserver(sync).observe(view,{attributes:true,attributeFilter:['class']})

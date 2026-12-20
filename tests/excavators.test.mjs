@@ -8,6 +8,8 @@ const now = Date.parse('2026-12-20T10:30:03Z');
 const read = (query, time=now) => excavators(new URLSearchParams('source=demo&kind='+query),
   (data,status=200)=>({status,data}),time);
 const fleet = read('fleet').data;
+const signals = ['oil_flow_lpm','oil_temperature_c','filter_delta_p_bar','pump_pressure_rise_bar',
+  'oil_level_pct','pump_vibration_rms_mm_s','oil_cleanliness_iso4um'];
 
 test('unique demo assets, named worksites and matching fleet/detail samples',()=>{
   assert.equal(fleet.length,8);
@@ -26,9 +28,11 @@ test('unique demo assets, named worksites and matching fleet/detail samples',()=
     assert.equal(Math.round(100*(1-Math.max(...Object.values(row.part_scores)))),row.health);
     assert.equal(a.trace.length,37);
     assert.equal(a.trace.at(-1)[0]-a.trace[0][0],180000);
-    assert.equal(a.trace.at(-1)[1],r.pump_pressure_rise_bar);
-    assert.ok(Math.abs(r.filter_inlet_pressure_bar_g-r.filter_outlet_pressure_bar_g-r.filter_delta_p_bar)<1e-7);
-    assert.ok(Math.abs(r.pump_outlet_pressure_bar_g-r.pump_inlet_pressure_bar_g-r.pump_pressure_rise_bar)<1e-7);
+    assert.deepEqual(Object.keys(r),signals);
+    assert.deepEqual(Object.keys(row.normal),signals);
+    assert.deepEqual(a.traceFields,signals);
+    assert.deepEqual(a.trace.at(-1).slice(1),signals.map(k=>r[k]));
+    assert.deepEqual(Object.keys(a),['phase','traceFields','trace']);
     assert.ok(a.trace.every((x,i)=>x.every(Number.isFinite) && (!i||x[0]-a.trace[i-1][0]===5000)));
   }
 });
@@ -41,8 +45,9 @@ test('archive reproduces the current sample, operational phases, shifts and excl
   for (const [k,v] of Object.entries(fleet[0].readings)) assert.equal(rows[0][k],v);
   assert.equal(new Set(rows.map(x=>x.phase)).size,6);
   for (const d of rows) {
-    assert.ok(d.load_pct>=0 && d.load_pct<=100 && d.fuel_lph>=0);
-    assert.ok(d.engine_speed_rpm>=780 && d.engine_speed_rpm<2100);
+    assert.deepEqual(Object.keys(d),['asset_id','ts_epoch_ms','source','simulation_only','status','health','phase',...signals]);
+    assert.ok(d.pump_pressure_rise_bar>0 && d.pump_pressure_rise_bar<=400);
+    assert.ok(d.filter_delta_p_bar>=0 && d.filter_delta_p_bar<=6);
   }
   const previous=read(q+'&before='+(rows.at(-1).ts_epoch_ms-1)).data;
   assert.equal(previous[0].ts_epoch_ms,rows.at(-1).ts_epoch_ms-5000);
@@ -50,15 +55,21 @@ test('archive reproduces the current sample, operational phases, shifts and excl
   assert.deepEqual(read(q+'&before='+(now-30*86400000)).data,[]);
   const parked=read('status&machine=SEM-0012',Date.parse('2026-12-20T16:00:00Z')).data;
   assert.equal(parked.activity.phase,'Parked');
-  assert.equal(parked.readings.engine_speed_rpm,0);
-  assert.equal(parked.activity.fuel,0);
+  assert.equal(parked.readings.oil_flow_lpm,0);
+  assert.equal(parked.readings.filter_delta_p_bar,0);
+  assert.equal(parked.readings.pump_pressure_rise_bar,0);
+  assert.equal(parked.hydraulic_outlook,null);
   const estimates=read('predictions&machine=SEM-0012').data;
+  assert.deepEqual(estimates[0].hydraulic_outlook.events,fleet[2].hydraulic_outlook.events);
   assert.ok(estimates[0].service_max_h>estimates[0].service_min_h);
   assert.equal(estimates[0].ts_epoch_ms-estimates[1].ts_epoch_ms,900000);
 });
 test('service affects this demo scenario from completion forward without mutating the common fleet',()=>{
   const q='&machine=SEM-0010&service=SEM-0010.'+(now-60000);
   assert.equal(read('status'+q).data.condition,'ok');
+  assert.equal(read('status'+q).data.hydraulic_outlook,null);
+  const repaired=read('status'+q,now+60000).data;
+  assert.ok(Object.values(repaired.hydraulic_outlook.events).every(e=>e.state==='low'));
   const history=read('history'+q).data;
   assert.equal(history[0].status,'ok');
   assert.equal(history[14].status,'act');

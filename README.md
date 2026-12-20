@@ -2,7 +2,9 @@
 
 ## What is running
 
-Open [Node 2](https://hicore.vercel.app/#m-hicore-node-2) and use the HICORE admin demo account shown on the page. If the site opens Home, use Today and select a rig. The five assets are hicore-node-1 through hicore-node-5. Node 1 is reserved for the real gateway. Nodes 2–5 use separate simulated streams. Readings become stale after two minutes without a publisher. Restart the demo below to see movement.
+Open [Excavator 2](https://hicore.vercel.app/#m-hicore-node-2) or select a machine in Today. The dashboard displays Excavator 1–5 and keeps the connection IDs `hicore-node-1` through `hicore-node-5`. Excavator 1 is reserved for the test gateway. Excavators 2–5 use separate simulated streams. Readings become stale after two minutes without a publisher.
+
+The hydraulic dashboard uses oil flow, oil temperature, filter differential pressure, pump differential pressure, hydraulic oil level, pump vibration and oil contamination. See [Excavator simulation and event forecasts](EXCAVATORS.md) for the synthetic model, validation results and limitations. The existing cloud service estimator remains independent.
 
 The water loop cannot physically reach the displayed excavator pressures or temperatures. The values are excavator equivalents for a synthetic demonstration. LDR cleanliness is an estimated ISO 4406 4 μm proxy only. Analog RMS depends on transducer calibration. Pressure comes from potentiometers. None of these proxies establishes a maintenance deadline or a safe operating limit. Do not use this MVP to protect machinery.
 

@@ -74,6 +74,15 @@ def exercise(page, url):
     page.click('#ex-list a[href="#m-sem-0010"]')
     expect(find('#ex-work')).to_contain_text('Foundation')
     expect(find('#mcx')).to_contain_text('HCU-2612-0301')
+    labels=['Oil flow','Oil temperature','Filter pressure differential','Pump pressure differential','Hydraulic oil level','Pump vibration','Oil contamination']
+    assert find('#ex-values span').all_text_contents()==labels
+    assert find('#mtd tbody tr').count()==7
+    assert [x.split(' · ')[0] for x in find('#ex-channel option').all_text_contents()]==labels
+    for term in ['engine speed','fuel','hydraulic load','pump efficiency','case drain flow']:
+        assert term not in find('.view.on').inner_text().lower()
+    for channel in range(1,8):
+        page.select_option('#ex-channel',str(channel))
+        assert labels[channel-1] in find('#ex-plot svg').get_attribute('aria-label')
     page.select_option('#ex-channel','3')
     first = find('#ex-time').inner_text()
     expect(find('#ex-time')).not_to_have_text(first,timeout=11000)
@@ -91,8 +100,12 @@ def exercise(page, url):
         page.click('#ar-csv')
     csv=Path(dl.value.path()).read_text()
     assert 'SEM-0010' in csv and 'pump_pressure_rise_bar' in csv
+    assert 'oil_cleanliness_iso4um' in csv and 'fuel' not in csv and 'engine' not in csv
+    assert len(csv.splitlines()[0].split(','))==11
     page.select_option('#ar-kind','predictions')
     expect(find('#ar-table thead')).to_contain_text('Service estimate')
+    for name in ['Pump wear','Pump failure','Filter clogging','Filter failure','Oil quality decline']:
+        expect(find('#ar-table thead')).to_contain_text(name)
     go('alerts')
     expect(find('#al')).to_contain_text('Sahyadri')
     go('today')

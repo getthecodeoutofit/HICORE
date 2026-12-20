@@ -35,7 +35,12 @@ with sync_playwright() as p:
  page.locator('#ar-table tbody tr').first.wait_for()
  assert page.locator('#ar-table tbody tr').count()==len(b['history'])
  with page.expect_download() as dl:page.click('#ar-csv')
- assert len(Path(dl.value.path()).read_text().splitlines())==len(b['history'])+1
+ csv=Path(dl.value.path()).read_text()
+ assert len(csv.splitlines())==len(b['history'])+1
+ assert 'Excavator 2' in csv and 'hicore-node-' not in csv
+ assert 'pump_vol_eff_index' not in csv and 'filter_dp_norm' not in csv
+ assert len(csv.splitlines()[0].split(','))==11
+ assert page.locator('#ar-table thead th').count()==10
  page.evaluate("window.print=()=>document.body.dataset.printed=String(document.body.classList.contains('print-archive'))")
  page.click('#ar-print')
  assert page.locator('body').get_attribute('data-printed')=='true'

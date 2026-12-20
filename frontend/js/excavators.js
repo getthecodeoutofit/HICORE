@@ -4,6 +4,33 @@
   const stamp = new Intl.DateTimeFormat('en-GB', {timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',second:'2-digit'});
   const sim = HC.excavators = { rows: [], state:'loading', requested:'', service:'' };
   let loading = false, version = 0, current = null;
+  sim.events = {
+    pump_wear:'Pump wear',pump_failure:'Pump failure',filter_clogging:'Filter clogging',
+    filter_failure:'Filter failure',oil_degradation:'Oil quality decline'
+  };
+  const bands={low:'Low risk',watch:'Watch',elevated:'Elevated risk',indicated:'Indicated now'};
+  sim.eventLabel = e => e && bands[e.state] ? bands[e.state]+(e.state==='indicated'?'':' · '+e.hours+' h') : '—';
+  sim.eventPanel = m => {
+    const box=$('event-outlook');
+    box.hidden=!m.demo && !m.bundle;
+    if (box.hidden) return;
+    const forecast=m.demo?m.outlook:m.bundle.outlook;
+    const paused=m.st==='nd' || m.sensor || m.activity?.phase==='Parked' || (m.demo && sim.state==='paused');
+    const data=!paused && forecast?.synthetic_training && forecast.events;
+    const title='<div class="ex-head"><h2>Hydraulic forecasts</h2><span class="tag">ML preview · synthetic training</span></div>';
+    if (!data) {
+      const reason=paused?'Forecast paused. Current, valid operating data is required.':'Waiting for 90 seconds of valid readings with the hydraulics warm and under load.';
+      box.innerHTML=title+'<p class="mut sm">'+reason+'</p>';
+      return;
+    }
+    const cards=Object.entries(sim.events).map(([key,label])=>{
+      const e=data[key];
+      if (!e || !Object.hasOwn(bands,e.state) || !Number.isFinite(e.hours)) return '';
+      return `<div class="${e.state}"><span>${label}</span><b>${bands[e.state]}</b><small>${e.state==='indicated'?'Current pattern':'Next '+e.hours+' operating h'}</small></div>`;
+    });
+    box.innerHTML=title+'<div class="event-bands">'+cards.join('')+'</div>'+
+      '<p class="mut sm">Failure means reaching the simulator’s end-of-life threshold. Oil quality uses estimated contamination. These forecasts have not been validated on field failures.</p>';
+  };
   sim.params = (kind, id) => {
     const q = new URLSearchParams({kind,source:'demo'});
     if (id) q.set('machine',id);
@@ -15,7 +42,9 @@
     if (row.source !== 'demo' || !row.simulation_only || a?.id !== row.machine_id ||
         !/^(SEM|SMN|SIP)-\d{4}$/.test(a.id) || !/^[a-z]{3}$/.test(s.id) ||
         !Number.isFinite(s.lat) || !Number.isFinite(s.lon) || !HC.MECH[s.mechanic] ||
-        row.activity.trace.length !== 37 || !row.activity.trace.every(v=>v.length===5 && v.every(Number.isFinite))) throw Error('Bad demo response');
+        row.activity.traceFields.length !== HC.demoChannels.length ||
+        !HC.demoChannels.every(([, , , , field]) => row.activity.traceFields.includes(field) && Number.isFinite(row.readings[field])) ||
+        row.activity.trace.length !== 37 || !row.activity.trace.every(v=>v.length===1+HC.demoChannels.length && v.every(Number.isFinite))) throw Error('Bad demo response');
     if (!HC.SITE[s.id]) {
       HC.SITES.push(s);
       HC.SITE[s.id] = s;
@@ -23,7 +52,7 @@
       if (!covers.includes(s.id)) covers.push(s.id);
     }
     const m = HC.api.toMachine({id:a.id, site:s.id, type:a.type, unit:a.unit}, {ok:true,data:row});
-    return Object.assign(m, {src:'demo', demo:a, activity:row.activity, hrs:row.engine_hours,
+    return Object.assign(m, {src:'demo', demo:a, activity:row.activity, outlook:row.hydraulic_outlook,
       today:a.task + ' · ' + row.activity.phase, tag:'Simulated', cu:a.id.slice(0,3)});
   }
   sim.reset = () => {
@@ -57,7 +86,7 @@
       if (revision===version) { loading=false; changed(); }
     }
   };
-  sim.search = m => [m.id,m.type,m.unit,m.site,m.demo?.name,m.demo?.model,m.demo?.serial,
+  sim.search = m => [HC.machineName(m.id),m.id,m.type,m.unit,m.site,m.s==='lab'?'test rig':'',m.demo?.name,m.demo?.model,m.demo?.serial,
     m.demo?.site.address,m.demo?.zone,m.demo?.task].filter(Boolean).join(' ').toLowerCase();
   sim.coords = s => s.lat.toFixed(4)+'° N, '+s.lon.toFixed(4)+'° E';
   sim.details = (m,esc) => {
@@ -69,14 +98,26 @@
       ['Operating window',fmt(s.start)+'–'+fmt(s.start+s.hpd)+' IST'],['Site lead',s.lead.name]]
       .map(([label,value])=>'<dt>'+label+'</dt><dd>'+esc(value)+'</dd>').join('');
   };
+  // Both feeds use the same seven labels, with source-specific units and fields.
+  HC.renderReadings = (box,channels,values) => {
+    box.innerHTML=channels.map(([,name,unit,dp,field])=>{
+      const v=values[field];
+      return `<div><span>${name}</span><strong>${Number.isFinite(v)?Number(v.toFixed(dp)):'—'} <small>${unit}</small></strong></div>`;
+    }).join('');
+  };
+  HC.demoChannels.forEach(([,label,unit],i)=>$('ex-channel').add(new Option(label+' · '+unit,String(i+1))));
   function plot() {
     if (!current) return;
-    const channel=Number($('ex-channel').value), trace=current.activity.trace;
+    const field=HC.demoChannels[Number($('ex-channel').value)-1][4];
+    const {traceFields,trace}=current.activity;
+    const channel=traceFields.indexOf(field)+1;
     const values=trace.map(p=>p[channel]);
-    const top = Math.max([0,320,250,2000,90][channel], Math.ceil(Math.max(...values)/50)*50);
+    const max=Math.max(0.1,...values);
+    const step=10**Math.floor(Math.log10(max)-1);
+    const top=Number((Math.ceil(max/step)*step).toPrecision(3));
     const points=values.map((v,i)=> (i*900/(values.length-1)).toFixed(1)+','+(112-v*110/top).toFixed(2)).join(' ');
     const label=$('ex-channel').selectedOptions[0].textContent;
-    $('ex-plot').innerHTML = `<div class="ex-scale"><span>${top}</span><span>${top/2}</span><span>0</span></div><svg viewBox="0 0 900 116" preserveAspectRatio="none" role="img" aria-label="${label} · minimum ${Math.min(...values)}, maximum ${Math.max(...values)}">
+    $('ex-plot').innerHTML = `<div class="ex-scale"><span>${top}</span><span>${Number((top/2).toPrecision(3))}</span><span>0</span></div><svg viewBox="0 0 900 116" preserveAspectRatio="none" role="img" aria-label="${label} · minimum ${Math.min(...values)}, maximum ${Math.max(...values)}">
       <defs><linearGradient id="ex-fill" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".23"/><stop offset="1" stop-color="currentColor" stop-opacity=".02"/></linearGradient></defs>
       <path d="M0 2H900 M0 57H900 M0 112H900" stroke="var(--line)" fill="none"/>
       <polygon points="0,112 ${points} 900,112" fill="url(#ex-fill)"/><polyline points="${points}" stroke="currentColor" stroke-width="2.4" vector-effect="non-scaling-stroke" stroke-linejoin="round" fill="none"/></svg>
@@ -93,10 +134,7 @@
     for(const id of ['ex-locate','ex-records']) $(id).hidden=mechanic;
     $('ex-locate').dataset.locate=m.id;
     $('ex-records').dataset.records=m.id;
-    const readings=[['Engine speed',r.engine_speed_rpm,'rpm'],['Hydraulic load',x.load,'%'],
-      ['Pump pressure',Math.round(r.pump_pressure_rise_bar),'bar'],['Oil flow',r.oil_flow_lpm,'L/min'],
-      ['Oil temperature',r.oil_temperature_c,'°C'],['Fuel rate',x.fuel,'L/h']];
-    $('ex-values').innerHTML=readings.map(([title,n,unit])=>`<div><span>${title}</span><strong>${esc(n)} <small>${unit}</small></strong></div>`).join('');
+    HC.renderReadings($('ex-values'),HC.demoChannels,r);
     $('ex-place').innerHTML=`<b>${esc(s.name)} · ${esc(a.zone)}</b><span>${esc(s.address)} · ${sim.coords(s)}</span>`;
     if(current?.id!==m.id) $('ex-channel').value='1';
     current=m;

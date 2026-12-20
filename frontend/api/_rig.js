@@ -1,3 +1,4 @@
+import {rigOutlook} from './_hydraulic.js'
 import {cloudToken} from './_cloud.js'
 import { createHmac } from 'node:crypto'
 export async function rig(request, json) {
@@ -32,6 +33,7 @@ export async function rig(request, json) {
   const r=await fetch(root.href+'/'+path+(query.toString()?'?'+query.toString():''),{headers:{'x-api-key':key},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(9000)})
   if(!r.ok)return json({},502)
   const data=await r.json()
+  if(kind==='status' && data?.asset_id===asset) data.hydraulic_outlook=rigOutlook(data,Date.now())
   if(kind==='forecast')return json(data.prediction ?? null)
   if(kind==='machines')return json(data.map(machine_id=>({machine_id})))
   return json(data)

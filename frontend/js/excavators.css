@@ -2,10 +2,12 @@
 #ex-fleet h2,#ex-panel h2{margin:0}
 #ex-fleet .th,.ex-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .ex-head .acts{margin:0}
-#ex-values{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px;margin:20px 0}
-#ex-values span,#ex-place span,#ex-list small{display:block;color:var(--mut);font-size:.875rem}
-#ex-values strong{display:block;font:700 1.9rem/1.15 var(--fd);font-variant-numeric:tabular-nums}
-#ex-values small{font:500 .9rem Inter,sans-serif}
+.hydraulic-values{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;margin:16px 0}
+.hydraulic-values span,#ex-place span,#ex-list small{display:block;color:var(--mut);font-size:.875rem}
+.hydraulic-values>div{display:flex;flex-direction:column;justify-content:space-between;gap:6px;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bg);line-height:1.3;min-width:0}
+.hydraulic-values span{font-size:13px;overflow-wrap:anywhere}
+.hydraulic-values strong{display:block;font:700 1.45rem/1.15 var(--fd);font-variant-numeric:tabular-nums}
+.hydraulic-values small{font:500 .8rem Inter,sans-serif;color:var(--mut)}
 .ex-graph{padding:14px 16px;border-radius:12px;background:var(--bg);border:1px solid var(--line)}
 .ex-graph label{font-weight:600}
 #ex-channel{max-width:100%;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--sf);font:inherit}
@@ -16,7 +18,7 @@
 .ex-scale{flex-direction:column;text-align:right;height:136px}
 #ex-place{margin-top:15px;line-height:1.6}
 #ex-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
-#ex-list a{display:grid;gap:6px;padding:16px;border-radius:14px;background:var(--sf);border:1px solid var(--line);color:inherit;text-decoration:none}
+#ex-list a{display:grid;gap:4px;padding:12px;border-radius:14px;background:var(--sf);border:1px solid var(--line);color:inherit;text-decoration:none}
 #ex-list a:hover,#ex-list a:focus-visible{border-color:var(--lk)}
 #ex-list b{font:700 1.28rem var(--fd);color:var(--lk)}
 #ex-list .ex-name{display:flex;align-items:center;gap:6px;justify-content:space-between;flex-wrap:wrap}
@@ -32,10 +34,12 @@
 #ex-panel .btn{font-size:1rem}
 #ex-place,#mcx dd,#ex-work{overflow-wrap:anywhere}
 #ex-panel small{white-space:nowrap}
-@media(max-width:990px){#ex-values{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:1190px){.hydraulic-values{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:720px){.hydraulic-values{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:560px){
- #ex-values{grid-template-columns:repeat(2,1fr)}
- #ex-values strong{font-size:1.6rem}
+ .hydraulic-values{grid-template-columns:repeat(2,1fr)}
+ .hydraulic-values strong{font-size:1.3rem}
+ .hydraulic-values>div:last-child{grid-column:1/-1;align-items:center;flex-direction:row;flex-wrap:wrap}
  .ex-graph{padding:12px}
  .ex-axis span:nth-child(3){display:none}
  .ex-head .btn{flex:1 1 auto}
@@ -46,3 +50,16 @@
 .ex-note{font-size:.875rem;color:var(--mut);margin:8px 0 0}
 .ml .ex-site-machine .ty{white-space:normal;overflow-wrap:anywhere}
 @media(max-width:540px){.ml .ex-site-machine{flex-wrap:wrap}.ml .ex-site-machine .ty{display:block;flex:0 0 100%;order:3}}
+
+#event-outlook h2{margin:0}
+#event-outlook p{margin:10px 0 0}
+.event-bands{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:14px 0}
+.event-bands>div{display:grid;gap:4px;align-content:start;border-left:3px solid var(--nd);padding:3px 10px}
+.event-bands b{font:700 1.2rem/1.15 var(--fd)}
+.event-bands span,.event-bands small{font-size:13px;line-height:1.35}
+.event-bands small{color:var(--mut)}
+.event-bands .indicated,.event-bands .elevated{border-color:var(--plan)}
+.event-bands .indicated b,.event-bands .elevated b{color:var(--plant)}
+.event-bands .low{border-color:var(--ok)}
+@media(max-width:980px){.event-bands{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:580px){.event-bands{grid-template-columns:repeat(2,minmax(0,1fr))}.event-bands>div{padding-right:0}}

@@ -90,12 +90,12 @@
     if (!d) {
       m.tag = 'Not connected'; m.linkOff = true;
       m.reason = !res || res.status === 0 ? 'The HICORE cloud could not be reached from this page.'
-        : res.disconnected ? 'The HICORE cloud is disconnected. Check the five-node connection.'
+        : res.disconnected ? 'The HICORE cloud is disconnected. Check the test rig connection.'
         : res.status === 503 ? 'The HICORE cloud is not connected to this website yet.' : 'No assessment is available yet.';
       return m;
     }
     m.bundle=d.bundle; m.st = COND[d.condition] || 'nd';
-    if (m.bundle) m.tag = (m.id === 'hicore-node-1' ? 'ESP32' : 'PC simulator') + (m.st === 'nd' ? ' · Offline' : ' · Live');
+    if (m.bundle) m.tag = Rig.source(m);
     m.h = fin(d.health) ? Math.round(d.health) : null;
     if (Array.isArray(d.health_daily) && d.health_daily.length >= 2 && d.health_daily.every(fin)) m.hi = d.health_daily.slice(-30).map(Math.round);
     if (m.hi && m.h == null) m.h = m.hi[m.hi.length - 1];
