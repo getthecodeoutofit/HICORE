@@ -48,6 +48,14 @@ window.Rig = (() => {
     return x.rank?x.name+' needs service '+when+(range?' (between '+range.join(' and ')+')':'')+'.':
       'Next service expected '+when+'.'
   }
+  // Internal sort bands. A short-term risk estimate alone cannot represent condition.
+  function healthBand(rank,comps){
+    if(rank===2)return 0
+    const likely=h=>Object.values(comps).some(c=>validRisk(c?.probabilities?.[h])&&c.probabilities[h]>=.5)
+    if(likely(8))return 25
+    if(rank===1||likely(50))return 50
+    return likely(250)?75:100
+  }
   function map(b){
     const id=b.asset_id
     const saved=cache.get(id)
@@ -86,7 +94,7 @@ window.Rig = (() => {
     const condition=['ok','plan','act'][rank]||'nodata'
     const affected=rank>0&&!sensorIssue?focus({bundle,st:condition}):null
     return Object.assign(result,{readings,part_scores:scores,condition,
-      health:currentForecast?.trained&&part&&!result.sensor_fault?Math.round(100*(1-scores[part])):null,
+      health:currentForecast?.trained&&part&&!result.sensor_fault?healthBand(rank,comps):null,
       assessed_at:l.timestamp,inspect_now:rank===2,problem:affected?.key||null,
       note:l.source==='sim'?'Test machine':'Live'})
   }

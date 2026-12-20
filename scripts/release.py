@@ -23,7 +23,7 @@ def deploy(cf,stack,region,account):
      check.update(f.name.encode());check.update(f.read_bytes())
     if check.hexdigest()!='5507dfab610ebcecad132d3a256e156a488d9c43595efcd077ffeffb4d224a0f':raise ValueError('Pilot model files differ from the reviewed export')
   elif m.get('version') and 'features' in m:raise ValueError('Unusable model. Archive obsolete metadata before deploying baseline')
- files=[Path('cloud/Dockerfile'),Path('cloud/__init__.py'),Path('ml/__init__.py'),Path('ml/features.py'),Path('ml/infer.py'),*selected]
+ files=[Path('cloud/Dockerfile'),Path('cloud/__init__.py'),Path('ml/__init__.py'),Path('ml/features.py'),Path('ml/trend.py'),Path('ml/infer.py'),*selected]
  for folder in ['config','cloud/lambdas']:
   files.extend(p for p in Path(folder).glob('*') if p.suffix in ('.json','.py'))
  h=hashlib.sha256()

@@ -1,5 +1,6 @@
 from config.core import *
 from functools import lru_cache
+from ml.trend import approaching
 import numpy as np
 root=Path(__file__).parent/'models'
 if (root/'active').exists() or (Path(__file__).parent/'train.py').exists():root=root/'active'
@@ -28,6 +29,7 @@ def scores(batch):
 def pilot_window(batch):
  window=[]
  for row in reversed(batch):
+  if row.get('ramp_session') or row.get('asset_id')!=batch[-1].get('asset_id'):break
   if not (row.get('test_input') and row.get('valid_input') and row.get('pump_on')):break
   if window and window[-1]['ts_epoch_ms']-row['ts_epoch_ms']!=300000:break
   window.append(row)
@@ -37,7 +39,8 @@ def infer(batch,live=False):
  row=batch[-1];trained=(root/'metadata.json').exists()
  pilot=live and trained and load()[0].get('field_validated') is False
  if pilot:
-  window=pilot_window(batch)
+  from cloud.lambdas.accelerated import expand
+  window=pilot_window(expand(batch))
   trained=bool(window)
   batch=window or [row]
  meta,y=scores(batch) if trained else ({'version':'persistence-v3'}, {})
@@ -51,8 +54,10 @@ def infer(batch,live=False):
   rul=sorted(max(0,y[k+'_q'+str(q)]) for q in [10,50,90]) if trained else [None]*3
   if pilot and trained:
    if probs['50']>=.5:index=max(index,1)
+   trend=approaching(batch,signals)
+   if trend:index=max(index,1)
    conflict=any((probs[str(h)]>=.5)!=(rul[1]<=h) for h in (8,50))
-   if len(batch)<12 or index==2 or conflict:rul=[None]*3
+   if len(batch)<12 or index==2 or conflict or (index==1 and rul[1]>50):rul=[None]*3
   components[k]=dict(status=levels[index],probabilities=probs,probability=probs['8'],rul_h=rul[1],rul=dict(zip(['q10','q50','q90'],rul)),cost=costs(k)[2])
  for h in H:
   pt={'hours':h,'minutes':h*60}

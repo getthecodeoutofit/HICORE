@@ -86,7 +86,7 @@ else:
  if stage.exists():shutil.rmtree(stage)
  for name in ['config','cloud','ml']:
   for p in Path(name).rglob('*'):
-   if p.is_file() and p.suffix in ('.onnx','.json','.py') and (name!='ml' or p.name in ('__init__.py','infer.py','features.py') or p.parent==Path('ml/models/active') and (p.name=='metadata.json' or p.suffix=='.onnx')):
+   if p.is_file() and p.suffix in ('.onnx','.json','.py') and (name!='ml' or p.name in ('__init__.py','infer.py','features.py','trend.py') or p.parent==Path('ml/models/active') and (p.name=='metadata.json' or p.suffix=='.onnx')):
     (stage/p).parent.mkdir(exist_ok=True,parents=True);shutil.copy(p,stage/p)
  shutil.copy('cloud/Dockerfile',stage)
  run('sam','build','-t','template.json','--build-dir','.aws-sam/build')
