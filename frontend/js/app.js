@@ -536,14 +536,15 @@
     $('mcomp').innerHTML = m.bundle ? '' : compData(m).map(x => compCard(m, x, compWhy(m))).join('');
 
     /* Health trend: 30 days for sample machines; whatever daily history the cloud has sent for cloud machines. */
-    $('cht').textContent = 'Health over the last 30 days';
-    if (m.hi) {
+    if (!m.bundle && m.hi) {
+      $('cht').textContent = 'Health over the last 30 days';
       const n = m.hi.length;
       if (n < 30) $('cht').textContent = `Health over the last ${n} days`;
       $('chs').textContent = m.pr ? 'Dashed line: where health is heading.' + (m.lo != null ? ' Thick mark: the service window.' : '') : m.st === 'nd' && m.last != null ? `Data stops on ${since(m.last)}.` : '';
       $('cb').hidden = false; $('mrisk').innerHTML = '';
       draw();
-    } else {
+    } else if (!m.bundle) {
+      $('cht').textContent = 'Health over the last 30 days';
       $('cb').hidden = true; $('chs').textContent = '';
       $('mrisk').innerHTML = `<p class="dq">${IC.nd}<span>${m.linkOff ? 'This machine is not connected to the HICORE cloud yet, so there is no health history.' : 'The health history starts once the cloud has two days of readings for this machine.'}</span></p>`;
     }
@@ -1246,7 +1247,7 @@
       a.hidden = !(a.dataset.r || '').includes(RL[u.role]);
       if (a.getAttribute('href') === '#' + (mm ? home : v)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
-    if (mm) { cur = mm; if (mm.src === 'live' && !mm.linkOff) refreshOne(mm.id); }
+    if (mm) { cur = mm; if (mm.src === 'live' && !mm.linkOff) refreshOne(mm.id).then(() => { if (cur?.id === mm.id) render(); }); }
     render();
     const key = mm ? h : v;
     if (key !== lastKey) {
