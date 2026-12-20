@@ -4,7 +4,6 @@ window.HICORE_CONFIG = {
   showSampleFleet: false,
 
   liveData: true,
-  freshness: { delayed: 30000, expired: 120000 },
 
   /* How often to ask the cloud for new data, in seconds (only when liveData is true). */
   fleetRefreshSec: 4,
