@@ -12,10 +12,16 @@ def deploy(cf,stack,region,account):
  selected=[]
  if meta.is_file():
   m=json.loads(meta.read_text())
-  if m.get('profile_hash')==HASH and m.get('thresholds_hash')==TH and not m.get('smoke',True):
-   from ml.train import tasks
+  pilot=m.get('version')=='hicore-synthetic-v2-725e0e0b7708'
+  if m.get('profile_hash')==HASH and m.get('thresholds_hash')==TH and (pilot or m.get('smoke') is False):
+   tasks=[f'{c}_{s}' for c in C for s in ['state','q10','q50','q90']+['within_'+str(h) for h in H]]+[f'{s}_at_{h}' for s in K for h in H]
    assert set(tasks)==set(m['models'])
    selected=[meta]+[model/(k+'.onnx') for k in tasks]
+   if pilot:
+    check=hashlib.sha256()
+    for f in sorted(selected):
+     check.update(f.name.encode());check.update(f.read_bytes())
+    if check.hexdigest()!='5507dfab610ebcecad132d3a256e156a488d9c43595efcd077ffeffb4d224a0f':raise ValueError('Pilot model files differ from the reviewed export')
   elif m.get('version') and 'features' in m:raise ValueError('Unusable model. Archive obsolete metadata before deploying baseline')
  files=[Path('cloud/Dockerfile'),Path('cloud/__init__.py'),Path('ml/__init__.py'),Path('ml/features.py'),Path('ml/infer.py'),*selected]
  for folder in ['config','cloud/lambdas']:

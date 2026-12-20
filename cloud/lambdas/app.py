@@ -10,7 +10,14 @@ def table(k):return db.Table(env[k])
 def native(obj):return json.loads(json.dumps(obj,default=lambda v:int(v) if v%1==0 else float(v)))
 def item(obj):return json.loads(json.dumps(obj,allow_nan=False),parse_float=Decimal)
 def rows(k,a,n=31,before=2**53):
- return native(table(k).query(KeyConditionExpression=Key('asset_id').eq(a)&Key('ts_epoch_ms').between(1,before),ScanIndexForward=False,Limit=n,ConsistentRead=True)['Items'][::-1])
+ opts=dict(KeyConditionExpression=Key('asset_id').eq(a)&Key('ts_epoch_ms').between(1,before),ScanIndexForward=False,Limit=n,ConsistentRead=True)
+ page=table(k).query(**opts)
+ values=page['Items']
+ while k=='Features' and len(values)<n and 'LastEvaluatedKey' in page:
+  opts.update(ExclusiveStartKey=page['LastEvaluatedKey'],Limit=n-len(values))
+  page=table(k).query(**opts)
+  values.extend(page['Items'])
+ return native(values[::-1])
 def reject(event,reason):
  logging.error('Rejected %s',reason)
  boto3.client('sqs').send_message(QueueUrl=env['Dead'],MessageBody=json.dumps(dict(reason=reason,event=event))[:120000])
@@ -55,7 +62,7 @@ def predict(e,ctx):
  for a in changed(e):
   batch=rows('Features',a,720)
   if not batch:continue
-  result=infer(batch);ts=result['ts_epoch_ms']
+  result=infer(batch,live=True);ts=result['ts_epoch_ms']
   try:table('Pred').put_item(Item=item(result),ConditionExpression='attribute_not_exists(asset_id)')
   except ClientError as err:
    if err.response['Error']['Code']!='ConditionalCheckFailedException':raise

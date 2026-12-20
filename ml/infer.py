@@ -25,9 +25,21 @@ def scores(batch):
   if cfg.get('log'):pred=math.expm1(pred)
   y[k]=pred
  return meta,y
-def infer(batch):
+def pilot_window(batch):
+ window=[]
+ for row in reversed(batch):
+  if not (row.get('test_input') and row.get('valid_input') and row.get('pump_on')):break
+  if window and window[-1]['ts_epoch_ms']-row['ts_epoch_ms']!=300000:break
+  window.append(row)
+ return window[::-1]
+def infer(batch,live=False):
  if not batch or any(d['profile_hash']!=HASH for d in batch):raise ValueError('window profile mismatch')
  row=batch[-1];trained=(root/'metadata.json').exists()
+ pilot=live and trained and load()[0].get('field_validated') is False
+ if pilot:
+  window=pilot_window(batch)
+  trained=bool(window)
+  batch=window or [row]
  meta,y=scores(batch) if trained else ({'version':'persistence-v3'}, {})
  components={};curve=[]
  for k in C:
@@ -37,6 +49,10 @@ def infer(batch):
   if trained:
    index=max(index,int(clip(round(y[k+'_state']),0,2)),int(probs['8']>=.5))
   rul=sorted(max(0,y[k+'_q'+str(q)]) for q in [10,50,90]) if trained else [None]*3
+  if pilot and trained:
+   if probs['50']>=.5:index=max(index,1)
+   conflict=any((probs[str(h)]>=.5)!=(rul[1]<=h) for h in (8,50))
+   if len(batch)<12 or index==2 or conflict:rul=[None]*3
   components[k]=dict(status=levels[index],probabilities=probs,probability=probs['8'],rul_h=rul[1],rul=dict(zip(['q10','q50','q90'],rul)),cost=costs(k)[2])
  for h in H:
   pt={'hours':h,'minutes':h*60}

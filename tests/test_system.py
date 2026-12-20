@@ -7,6 +7,34 @@ class Tests(unittest.TestCase):
   x=Rig('hicore-node-2',cases[0]).row(1200,100000,1)
   self.assertAlmostEqual(x['flow_lpm'],x[R[1]]*2,4)
   self.assertEqual(x['profile_hash'],HASH)
+ def test_pilot(self):
+  from ml import infer
+  from cloud.lambdas.aggregate import summarize
+  from tempfile import TemporaryDirectory
+  a='hicore-node-2'
+  sample=Rig(a,'normal').row(1100,300000,1)
+  row=summarize([sample])
+  batch=[dict(row,ts_epoch_ms=i*300000,observed_ms=i*300000+1) for i in range(1,13)]
+  meta=dict(version='test',field_validated=False,models={f'{k}_at_{h}':dict(width=.01) for k in K for h in H})
+  scores={f'{k}_within_{h}':float(k=='pump' and h>=50)*.8 for k in C for h in H}
+  scores.update({f'{k}_state':0 for k in C})
+  scores.update({f'{k}_q{q}':(25 if k=='pump' else 500) for k in C for q in [10,50,90]})
+  with TemporaryDirectory() as d,patch.object(infer,'root',Path(d)),patch.object(infer,'load',return_value=(meta,{})),patch.object(infer,'scores',return_value=(meta,scores)):
+   (Path(d)/'metadata.json').touch()
+   def live(b):return infer.infer(b,live=True)
+   self.assertEqual(live(batch)['components']['pump']['status'],'warning')
+   self.assertEqual(live(batch)['components']['pump']['rul_h'],25)
+   self.assertIsNone(live(batch[:-2]+batch[-1:])['components']['pump']['rul_h'])
+   scores['pump_q10']=scores['pump_q50']=scores['pump_q90']=987
+   self.assertIsNone(live(batch)['components']['pump']['rul_h'])
+   critical=live(batch[:-1]+[dict(batch[-1],vibration_rms_mms=9)])['components']['pump']
+   self.assertEqual(critical['status'],'critical')
+   self.assertIsNone(critical['rul_h'])
+   hardware=dict(sample,asset_id='hicore-node-1',source='real')
+   self.assertFalse(live([summarize([hardware])])['trained'])
+   self.assertTrue(live([summarize([dict(hardware,fw_version='hardcoded-test-1')])])['trained'])
+   for flags in [dict(sensor_ok=119),dict(can_fault=True),dict(issues=['flat:flow_lpm']),dict(pump_on=False)]:
+    self.assertFalse(live([summarize([dict(sample,**flags)])])['trained'])
  def test_frame(self):
   import struct
   for ticks in range(-880,2001):

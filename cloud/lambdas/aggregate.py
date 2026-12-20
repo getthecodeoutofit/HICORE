@@ -5,6 +5,8 @@ def summarize(batch):
  if not rows:return
  last=rows[-1]
  out=dict(asset_id=last['asset_id'],ts_epoch_ms=last['ts_epoch_ms']//300000*300000,observed_ms=last['ts_epoch_ms'],profile_hash=HASH,count=len(rows),pump_on=last['pump_on'])
+ out['test_input']=all(r.get('source')=='sim' or (r['asset_id']=='hicore-node-1' and r.get('fw_version')=='hardcoded-test-1') for r in rows)
+ out['valid_input']=last.get('sensor_ok')==127 and not last.get('can_fault') and not last.get('issues')
  modes=[]
  for r in rows:
   modes.append('off' if not r['pump_on'] else 'idle' if r['pump_dp_bar']<80 else 'heavy' if r['pump_dp_bar']>240 else 'work')
