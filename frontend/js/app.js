@@ -949,12 +949,16 @@
         <div class="dcs" role="group" aria-label="Free days for ${esc(x.name)}">${fr.map(d => { const dt = addD(d), y = ymd(dt), on = bk.mech === x.id && bk.date === y;
           return `<button type="button" class="dc" data-pick="${x.id}|${y}" aria-pressed="${on}"><span>${WD[dt.getDay()]}</span><b>${dt.getDate()}</b><span>${MO[dt.getMonth()]}</span></button>`; }).join('') || '<p class="mut sm">No free days in the next 30.</p>'}</div></div>`;
     }).join('');
-    const pick = bk.mech && HC.MECH[bk.mech];
-    return `<div class="bk"><h3>Book a HICORE-certified mechanic</h3>
-      <p class="mut sm">${ms.length ? `Mechanics who cover ${esc(site(m).short)}, with the days they are free. Days off and days already booked aren’t shown.` : `No certified mechanic covers ${esc(site(m).short)} yet. You can record a job done by an outside mechanic instead.`}</p>${rows}
-      ${pick ? `<form class="fm" data-bkf="${esc(m.key)}"><label for="bk-note">What’s the problem?<textarea id="bk-note" rows="3">${esc(problemNote(m))}</textarea></label>
-        <div class="acts"><button class="btn pri" type="submit">Book ${esc(pick.name)} for ${fd(pd(bk.date))}</button><button class="btn" type="button" data-bkx="1">Cancel</button></div></form>`
-        : `<div class="acts"><button class="btn" type="button" data-bkx="1">Close</button></div>`}</div>`;
+    const request = $('svc-request'), pick = bk.mech && bk.date && HC.MECH[bk.mech];
+    const close = pick ? '' : '<div class="acts"><button class="btn" type="button" data-bkx="1">Close</button></div>';
+    updateList('svc-days', `<p class="mut sm">${ms.length ? `Mechanics who cover ${esc(site(m).short)}, with the days they are free. Days off and days already booked aren’t shown.` : `No certified mechanic covers ${esc(site(m).short)} yet. You can record a job done by an outside mechanic instead.`}</p>${rows}${close}`);
+    if (!pick) { request.replaceChildren(); return; }
+    if (request.firstElementChild?.dataset.bkf !== m.key) {
+      request.innerHTML = `<form class="fm" data-bkf="${esc(m.key)}"><label for="bk-note">What’s the problem?<textarea id="bk-note" rows="3">${esc(problemNote(m))}</textarea></label>
+        <div class="acts"><button class="btn pri" id="bk-submit" type="submit"></button><button class="btn" type="button" data-bkx="1">Cancel</button></div></form>`;
+    }
+    const label = `Book ${pick.name} for ${fd(pd(bk.date))}`;
+    if ($('bk-submit').textContent !== label) $('bk-submit').textContent = label;
   }
   /* One form for both: a certified mechanic's own record (job = their booking), or an outside mechanic's, filled by the customer. */
   function doneForm(m, job) {
@@ -974,17 +978,30 @@
   function svcView(m) {
     const u = U() || {}, j = jobOf(m), mech = u.role === 'mechanic';
     const past = S.jobs.filter(x => x.m === m.id && x.s === 'done').sort((a, b) => b.done.localeCompare(a.done));
-    let h = '<h2 id="svc-h">Service</h2>';
+    let h = '';
     if (j && j.s === 'sched') h += `<div class="bkd"><p><b>${esc(j.id)}: ${fd(pd(j.due))}</b> with ${whoLine(j)}</p><p class="sm">${j.conf ? 'Confirmed by the mechanic.' : 'Waiting for the mechanic to confirm.'}${j.note ? ' Problem: ' + esc(j.note) : ''}</p>
       <div class="acts">${mech ? (j.conf ? '' : `<button class="btn pri" type="button" data-cf="${esc(j.id)}">Confirm the booking</button>`) + (jdOpen === j.id ? '' : `<button class="btn${j.conf ? ' pri' : ''}" type="button" data-jd="${esc(j.id)}">Record the job done</button>`)
         : `<button class="btn" type="button" data-cx="${esc(j.id)}">Cancel the booking</button>`}</div></div>`;
     else if (!mech) h += `<p class="mut sm">${m.st === 'act' || m.st === 'plan' ? 'This machine needs a service. Book a HICORE-certified mechanic, or record a job an outside mechanic has done.' : 'No service booked.'}</p>
       <div class="acts">${bk.key === m.key ? '' : `<button class="btn${m.st === 'act' || m.st === 'plan' ? ' pri' : ''}" type="button" data-bk="${esc(m.key)}">Book a mechanic</button>`}${jdOpen === 'out:' + m.key ? '' : `<button class="btn" type="button" data-jd="out:${esc(m.key)}">Record a job done</button>`}</div>`;
-    if (!mech && bk.key === m.key && !(j && j.s === 'sched')) h += bookPanel(m);
-    if (jdOpen === 'out:' + m.key && !mech) h += doneForm(m, null);
-    if (j && jdOpen === j.id && mech) h += doneForm(m, j);
-    if (past.length) h += `<h3 class="pj3">Jobs done on this machine</h3><ul class="jdl">${past.map(x => `<li><p><b>${fd(pd(x.done))}</b> · ${esc(x.task)} · ${whoLine(x)}</p>${x.rep ? `<p class="sm mut">${esc(repText(x.rep))}</p>` : ''}</li>`).join('')}</ul>`;
-    $('msvc').innerHTML = h;
+    updateList('svc-status', h);
+
+    // Live readings and booking confirmations can change without ending the edit.
+    // Keep the original controls mounted so the browser retains the draft, focus and selection.
+    const booking = !mech && bk.key === m.key && j?.s !== 'sched';
+    $('svc-book').hidden = !booking;
+    if (booking) bookPanel(m);
+    else $('svc-request').replaceChildren();
+
+    const report = $('svc-report'), open = mech ? j && jdOpen === j.id : jdOpen === 'out:' + m.key;
+    if (!open) report.replaceChildren();
+    else if (report.firstElementChild?.dataset.jdf !== jdOpen) report.innerHTML = doneForm(m, mech ? j : null);
+    else {
+      const date = $('jd-date'), today = ymd(nowD());
+      if (date.max !== today) date.max = today;
+    }
+
+    updateList('svc-history', past.length ? `<h3 class="pj3">Jobs done on this machine</h3><ul class="jdl">${past.map(x => `<li><p><b>${fd(pd(x.done))}</b> · ${esc(x.task)} · ${whoLine(x)}</p>${x.rep ? `<p class="sm mut">${esc(repText(x.rep))}</p>` : ''}</li>`).join('')}</ul>` : '');
   }
 
   /* Customer and admin: what needs a mechanic, what is booked, what is done. */
@@ -1694,7 +1711,9 @@
   });
   function signOut() {
     if (DM.on) demoEnd(true);
-    for (const id of ['tc', 'offline-list', 'shift-board', 'jl']) updateList(id, '');
+    for (const id of ['tc', 'offline-list', 'shift-board', 'jl', 'svc-status', 'svc-days', 'svc-history']) updateList(id, '');
+    $('svc-request').replaceChildren();
+    $('svc-report').replaceChildren();
     contacts.clear(); $('contact').close(); $('call-phone').value = ''; $('dial').removeAttribute('href');
     af = 'open'; blockedOnly = false; query = ''; $('q').value = '';
     HC.auth.signOut(); productHealth('mechanic-health'); custF = ''; bk = { key: '', mech: '', date: '' }; jdOpen = '';

@@ -170,7 +170,17 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
   <div id="mrisk"></div>
  </div>
  <div class="cbx" id="mdo"></div>
- <div class="cbx" id="msvc"></div>
+ <div class="cbx" id="msvc">
+  <h2 id="svc-h">Service</h2>
+  <div id="svc-status"></div>
+  <div class="bk" id="svc-book" hidden>
+   <h3>Book a HICORE-certified mechanic</h3>
+   <div id="svc-days"></div>
+   <div id="svc-request"></div>
+  </div>
+  <div id="svc-report"></div>
+  <div id="svc-history"></div>
+ </div>
  <details class="fold"><summary>Machine and site details</summary><div id="mcx"></div></details>
  <details class="fold" id="mtech"><summary>Technical readings</summary><div><div class="acts rig-tools" id="rig-tools" hidden><label>Asset <select id="rig-asset"><option>hicore-node-1</option><option>hicore-node-2</option><option>hicore-node-3</option><option>hicore-node-4</option><option>hicore-node-5</option></select></label> <label>Sensor <select id="rig-sensor"><option value="0">Oil temperature</option><option value="1">Flow</option><option value="2">Oil cleanliness</option><option value="3">Level</option><option value="4">Vibration</option><option value="5">Filter pressure drop</option><option value="6">Pump pressure</option><option value="7">Filter blockage</option><option value="8">Pump efficiency</option><option value="9">Level in cm</option></select></label> <label><input type="checkbox" id="rig-raw"> Raw bench</label></div><div id="mtd"></div></div></details>
 </div></section>
