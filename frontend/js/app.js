@@ -39,10 +39,11 @@
   const ring = (v, st, sz, percent = false) => {
     const r = (sz - 8) / 2, c = 2 * Math.PI * r, off = v == null ? c : c * (1 - Math.max(0, Math.min(100, v)) / 100);
     const value = v == null ? '—' : percent ? v + '%' : v;
-    const fontSize = percent ? 16 : Math.round(sz * (sz > 50 ? .27 : .32));
+    const fontSize = percent ? 24 : Math.round(sz * (sz > 50 ? .27 : .32));
     return `<svg class="ring" width="${sz}" height="${sz}" viewBox="0 0 ${sz} ${sz}" role="img" aria-label="Health ${v == null ? 'unknown' : v + ' out of 100'}"><circle cx="${sz / 2}" cy="${sz / 2}" r="${r}" class="rt"/>` +
       (v == null || (percent && v === 0) ? '' : `<circle cx="${sz / 2}" cy="${sz / 2}" r="${r}" class="rv" stroke="var(--${st})" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" style="--c:${c.toFixed(1)};--o:${off.toFixed(1)}" transform="rotate(-90 ${sz / 2} ${sz / 2})"/>`) +
-      `<text x="50%" y="50%" dy=".35em" text-anchor="middle" style="font-size:${fontSize}px">${value}</text></svg>`;
+      `<text x="50%" y="${percent ? '43%' : '50%'}" dy=".35em" text-anchor="middle" style="font-size:${fontSize}px">${value}</text>` +
+      (percent ? '<text class="ring-caption" x="50%" y="71%" text-anchor="middle">Health</text>' : '') + '</svg>';
   };
   const pct = v => v == null ? '—' : v < 0.01 ? '<1%' : v > 0.99 ? '>99%' : Math.round(v * 100) + '%';
   const { machineName } = HC;
@@ -371,13 +372,15 @@
     if (previousLists.get(id) === html) return;
     const box = $(id), focus = document.activeElement;
     const item = box.contains(focus) && focus.closest('article,li');
-    const index = item && [...item.querySelectorAll('a,button')].indexOf(focus);
+    const index = item && [...item.querySelectorAll('a,button,summary')].indexOf(focus);
     const key = item && item.querySelector('a')?.hash;
+    const open = new Set([...box.querySelectorAll('details[data-readings][open]')].map(el => el.dataset.readings));
     previousLists.set(id, html);
     box.innerHTML = html;
+    if (open.size) for (const el of box.querySelectorAll('details[data-readings]')) el.open = open.has(el.dataset.readings);
     if (key) {
       const next = [...box.querySelectorAll('article,li')].find(x => x.querySelector('a')?.hash === key);
-      (next?.querySelectorAll('a,button')[index] || $(id === 'tc' ? 'attention' : 'gq')).focus({ preventScroll: true });
+      (next?.querySelectorAll('a,button,summary')[index] || $(id === 'tc' ? 'attention' : 'gq')).focus({ preventScroll: true });
     }
   }
 
@@ -499,17 +502,115 @@
     return isFault(m) ? 'Arrange an inspection.' : 'Follow the routine service schedule.';
   }
 
-  // Today cards use the reported condition for the ring colour. Zero is a valid score.
+  // The owner view reads the same assessment and event bands as the machine page.
+  const cardEvents = [
+    ['pump_failure','pump','Pump failure','Failure'],
+    ['filter_failure','filter','Filter failure','Failure'],
+    ['pump_wear','pump','Pump wear','Wear'],
+    ['filter_clogging','filter','Filter clogging','Clogging'],
+    ['oil_degradation','oil','Oil degradation','Degradation']
+  ];
+  const underLoadNeeded = m => m.activity?.phase === 'Parked' || m.bundle?.live?.pump_on === false;
+  function ownerForecast(m) {
+    if (m.st === 'nd' || m.sensor || m.bundle?.mismatch || underLoadNeeded(m) || (m.demo && EX.state !== 'ready')) return [];
+    const events = (m.demo ? m.outlook : m.bundle?.outlook)?.events;
+    return cardEvents.flatMap(([key, part, name, short]) => {
+      const e = events?.[key];
+      if (!e || !Object.hasOwn(Hydraulics.stateNames, e.state) || !Number.isFinite(e.hours) ||
+          e.hours < 0 || (e.hours === 0 && e.state !== 'indicated')) return [];
+      return [{part, name, short, state:e.state, hours:e.hours}];
+    });
+  }
+
   function cardHealth(m) {
-    if (m.st === 'nd' || m.sensor || m.bundle?.mismatch || !Number.isFinite(m.h)) return '';
-    return `<span class="fleet-metric card-health"><span>Health</span>${ring(m.h, m.st, 54, true)}</span>`;
+    if (m.st === 'nd' || m.sensor || m.bundle?.mismatch || (m.demo && EX.state === 'paused') || !Number.isFinite(m.h)) return '';
+    return `<span class="card-health">${ring(m.h, m.st, 86, true)}</span>`;
+  }
+
+  // Keep the forecast horizon separate from the service deadline.
+  function ownerFocus(m, signal, part, booked) {
+    if (m.sensor || m.bundle?.mismatch) return `<div class="machine-state">${esc(machineIssue(m, signal))}</div>`;
+    const events = ownerForecast(m);
+    const event = events.find(e => e.state === 'indicated' || e.state === 'elevated') ||
+      (!isFault(m) && events.find(e => e.state === 'watch'));
+    const target = {pump:'pump', filter:'oil filter', oil:'hydraulic oil'}[m.f];
+    const now = m.st === 'act' || m.svc?.kind === 'now';
+    let title = isFault(m) && target && !signal?.issue ? 'Check the ' + target : machineIssue(m, signal);
+    let outlook = '';
+    if (event) {
+      title = event.state === 'indicated' ? 'Signs of ' + event.name.toLowerCase() : event.name + ' risk';
+      outlook = event.state === 'indicated' ? 'Indicated by current readings' :
+        (event.state === 'watch' ? 'Watch over the next ' : 'Next ') + event.hours + ' operating hours';
+    } else if (m.demo && EX.state === 'paused') {
+      outlook = 'Waiting for fresh readings';
+    } else if (underLoadNeeded(m)) {
+      outlook = m.svc?.kind === 'hours' ? 'Inspection in ' + m.svc.lo + '–' + m.svc.hi + ' operating hours' : 'Forecast resumes under load';
+    } else if (m.bundle && !events.length && !part?.time) {
+      outlook = 'Collecting readings for a forecast';
+    } else if (events.length === cardEvents.length && !isFault(m)) {
+      outlook = 'Low risk across pump, filter and oil';
+    }
+    let service = '';
+    if (now) service = 'Inspect now';
+    else if (part?.time && !underLoadNeeded(m)) service = part.name + (part.time.mid > 0 ? ' · Est. ' + part.time.short + ' remaining' : ' · Service due now');
+    else if (m.svc && !booked) service = 'Service by ' + win(m).split(' – ').pop();
+    return `<div class="hydraulic-focus">${cardHealth(m)}<div class="hydraulic-copy">
+      <div class="machine-state">${esc(title)}</div>
+      ${outlook ? `<span>${esc(outlook)}</span>` : ''}
+      ${service ? `<strong>${esc(service)}</strong>` : ''}
+    </div></div>`;
+  }
+
+  function componentSummary(m) {
+    const events = ownerForecast(m);
+    const labels = {pump:'Pump', filter:'Oil filter', oil:'Oil quality'};
+    const rows = compData(m).map(({c, st, isF}) => {
+      const forecasts = events.filter(e => e.part === c.key);
+      const risk = forecasts.find(e => ['indicated','elevated'].includes(e.state)) || forecasts.find(e => e.state === 'watch');
+      let text = st === 'nd' ? 'Awaiting data' : SN[st], tone = st;
+      if (m.sensor || (m.demo && EX.state === 'paused')) {
+        text = m.sensor ? 'Check sensor' : 'Paused';
+        tone = 'nd';
+      } else if (risk) {
+        text = risk.state === 'indicated' ? 'Signs of ' + risk.short.toLowerCase() : risk.state === 'watch' ? 'Watch for ' + risk.short.toLowerCase() : risk.short + ' risk';
+        tone = st === 'act' ? 'act' : 'plan';
+      } else if (!isF && st === 'ok' && forecasts.length === (c.key === 'oil' ? 1 : 2)) {
+        text = 'Low risk';
+      }
+      return `<span><span>${labels[c.key]}</span><strong class="part-${tone}">${esc(text)}</strong></span>`;
+    });
+    return `<span class="hydraulic-focus">${cardHealth(m)}<span class="hydraulic-parts">${rows.join('')}</span></span>`;
+  }
+
+  function hydraulicReadings(m, signal) {
+    if (m.sensor || m.bundle?.mismatch || m.st === 'nd' || (m.demo && EX.state === 'paused')) return '';
+    const channels = m.bundle ? HC.rigChannels : channelsFor(m);
+    const sample = m.src === 'sample' ? readingsOf(m) : null;
+    const values = channels.map(([key, name, unit, dp, field]) => {
+      const v = sample ? sample[key]?.[0] : m.readings?.[field];
+      const label = {rise:'Pump pressure difference', dp:'Filter pressure drop',
+        part:field === 'oil_cleanliness_iso4um' ? 'Oil quality (turbidity)' : name}[key] || name;
+      const displayUnit = field === 'oil_cleanliness_iso4um' ? 'ISO (est.)' : unit;
+      return [label, Number.isFinite(v) ? num(v, dp) + ' ' + displayUnit : '—'];
+    });
+    const count = values.filter(([,v]) => v !== '—').length;
+    if (!count) return '';
+    const keyReading = !underLoadNeeded(m) && signal && values[channels.findIndex(([, name]) => name === signal.name)];
+    const summary = keyReading && keyReading[1] !== '—'
+      ? `<span>${esc(keyReading[0])}</span><strong>${esc(keyReading[1])}</strong>`
+      : `<span>Hydraulic readings · ${count}</span>`;
+    return `<details class="hydraulic-readings" data-readings="${esc(m.key)}">
+      <summary>${summary}</summary>
+      ${underLoadNeeded(m) ? '<p>Forecasts resume when the hydraulics are under load.</p>' : ''}
+      <dl>${values.map(([label, v]) => `<div><dt>${esc(label)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+    </details>`;
   }
 
   function metric(label, value, unit = '') {
     return `<span class="fleet-metric"><span>${esc(label)}</span><strong>${esc(value ?? '—')}${unit && value != null ? ` <small>${esc(unit)}</small>` : ''}</strong></span>`;
   }
 
-  function cardMetrics(m, signal, showRing = false) {
+  function cardMetrics(m, signal) {
     if (m.sensor || m.bundle?.mismatch) return '';
     const past = m.st === 'nd';
     const score = past ? Rig.savedForecast(m.bundle)?.score : m.h;
@@ -518,7 +619,7 @@
       'Hydraulic oil level':'Oil level'}[reading?.name] || reading?.name;
     const cells = [];
     if (past && Number.isFinite(score)) cells.push(metric('Last health', score, '/ 100'));
-    if (!past) cells.push((showRing && cardHealth(m)) || metric('Health', score, '/ 100'));
+    if (!past) cells.push(metric('Health', score, '/ 100'));
     if (reading) {
       // Use the last measurement only in the clearly dated, offline state.
       const short = {'Pump vibration':'vibration', 'Oil contamination':'oil ISO', 'Oil temperature':'oil temp', 'Oil flow':'oil flow'};
@@ -543,8 +644,9 @@
     const part = !offline && Rig.focus(m);
     const place = [m.demo?.name, site(m).short].filter(Boolean).join(' · ');
     const age = offline ? lastReport(m) : m.src === 'sample' ? 'Fleet record' : ago(m.last);
-    const issue = offline ? (signal?.issue ? 'Last · ' + signal.issue : '') : machineIssue(m, signal);
-    const timing = offline || m.sensor ? '' : part?.time ? part.name + ' · ' + (part.time.mid > 0 ? part.time.short + ' remaining' : 'due now') :
+    const owner = !driver && !offline;
+    const issue = offline ? (signal?.issue ? 'Last · ' + signal.issue : '') : driver ? machineIssue(m, signal) : '';
+    const timing = owner || offline || m.sensor ? '' : part?.time ? part.name + ' · ' + (part.time.mid > 0 ? part.time.short + ' remaining' : 'due now') :
       m.svc && m.svc.kind !== 'now' ? 'Service · ' + win(m) : '';
     const booking = visit ? [j.who, fd(pd(j.due)), j.conf ? 'Confirmed' : 'To confirm'].join(' · ') : '';
     const id = driver ? esc(machineName(m.id)) : `<a href="#m-${esc(m.key)}">${esc(machineName(m.id))}</a>`;
@@ -554,8 +656,8 @@
     return `<article class="owner-card machine-card" style="--stripe:var(--${st === 'sc' ? 'plan' : st})"${driver ? '' : ` data-go="m-${esc(m.key)}"`}>
       <div class="machine-title"><h3>${id}</h3>${chip(st)}</div>
       <div class="machine-meta">${esc(place)} · ${esc(age)}</div>
-      ${issue ? `<div class="machine-state">${esc(issue)}</div>` : ''}
-      ${cardMetrics(m, signal, !driver)}
+      ${owner ? ownerFocus(m, signal, part, visit) + hydraulicReadings(m, m.bundle ? signal : fleetReading(m)) :
+        (issue ? `<div class="machine-state">${esc(issue)}</div>` : '') + cardMetrics(m, signal)}
       ${booking ? `<div class="machine-next">${esc(booking)}${bookingWarning(j, endDay(m))}</div>` :
         timing ? `<div class="machine-next">${esc(timing)}</div>` : ''}
       ${action}</article>`;
@@ -637,11 +739,11 @@
     const rows = all.filter(m => m.demo && (!owner || m.st !== 'nd')).sort((a,b) => a.id.localeCompare(b.id));
     $('ex-fleet').hidden = !rows.length;
     $('ex-count').textContent = 'Assigned excavators · ' + rows.length + (EX.state === 'paused' ? ' · Updates paused' : '');
-    updateList('ex-list', rows.map(m => `<article><a href="#m-${esc(m.key)}">
+    updateList('ex-list', rows.map(m => `<article${owner ? ' class="hydraulic-unit"' : ''}><a href="#m-${esc(m.key)}">
       <span class="ex-name"><b>${esc(m.demo.name)}</b>${chip(m.st)}</span>
-      <small>${esc(machineName(m.id))} · ${esc(site(m).short)} · ${esc(m.activity.phase)}</small>
-      <span class="fleet-metrics">${owner ? cardHealth(m) : ''}${metric('Oil flow', num(m.readings.oil_flow_lpm,1), 'L/min')}${metric('Oil temperature', num(m.readings.oil_temperature_c,1), '°C')}</span>
-      </a></article>`).join(''));
+      <small>${esc(machineName(m.id))} · ${esc(site(m).short)} · ${esc(owner ? ago(m.last) : m.activity.phase)}</small>
+      ${owner ? componentSummary(m) : `<span class="fleet-metrics">${metric('Oil flow', num(m.readings.oil_flow_lpm,1), 'L/min')}${metric('Oil temperature', num(m.readings.oil_temperature_c,1), '°C')}</span>`}
+      </a>${owner ? hydraulicReadings(m) : ''}</article>`).join(''));
   }
 
   function today() {
@@ -1746,7 +1848,7 @@
       cards.querySelector('[data-cv="'+t.dataset.cv+'"]')?.focus({preventScroll:true});
       return;
     }
-    if (t.dataset.go && !e.target.closest('a')) { location.hash = t.dataset.go; return; }
+    if (t.dataset.go && !e.target.closest('a,details.hydraulic-readings')) { location.hash = t.dataset.go; return; }
     if (t.dataset.call) { showContact(t.dataset.call); return; }
     if (t.id === 'blocked') {
       blockedOnly = !blockedOnly; filt = ''; today();
