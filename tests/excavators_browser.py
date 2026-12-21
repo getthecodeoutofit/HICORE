@@ -35,9 +35,6 @@ def exercise(page, url):
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.set_default_timeout(8000)
-    # The separate assigned-machine roster is now opt-in.
-    page.add_init_script('''if(!localStorage.getItem("hicore-dashboard-v2"))
-        localStorage.setItem("hicore-dashboard-v2",JSON.stringify({includeAssigned:true}))''')
     page.goto(url)
     find = page.locator
 
@@ -73,8 +70,7 @@ def exercise(page, url):
     logout()
     login('jason@sem.example')
     expect(find('#ex-list a')).to_have_count(4)
-    expect(find('#ex-list .hydraulic-parts>span')).to_have_count(12)
-    expect(find('#ex-list .hydraulic-readings dl>div')).to_have_count(28)
+    expect(find('#ex-list .fleet-metric')).to_have_count(8)
     expect(find('#ex-list')).not_to_contain_text('Aravalli')
     page.click('#ex-list a[href="#m-sem-0010"]')
     expect(find('#ex-work')).to_contain_text('Foundation')
@@ -114,7 +110,7 @@ def exercise(page, url):
     assert 'SEM-0010' in csv and 'pump_pressure_rise_bar' in csv
     assert 'oil_cleanliness_iso4um' in csv and 'fuel' not in csv and 'engine' not in csv
     assert len(csv.splitlines()[0].split(','))==11
-    page.click('[data-ar=predictions]')
+    page.select_option('#ar-kind','predictions')
     expect(find('#ar-table thead')).to_contain_text('Service estimate')
     for name in ['Pump wear','Pump failure','Filter clogging','Filter failure','Hydraulic oil quality decline']:
         expect(find('#ar-table thead')).to_contain_text(name)
