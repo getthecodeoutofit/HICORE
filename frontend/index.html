@@ -147,7 +147,10 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
   <div class="th"><h2 id="ex-count"></h2><a href="#home" id="ex-map">Open globe</a></div>
   <div id="ex-list"></div>
  </section>
- <section id="offline-list" hidden aria-label="Machines without current readings"></section>
+ <details class="fold" id="offline-list" hidden>
+  <summary id="offline-summary">Without current readings</summary>
+  <div class="quiet-grid" id="offline-cards"></div>
+ </details>
  <details class="fold" id="fall"><summary id="fall-s">All machines</summary><div>
  <div class="tools">
   <label for="q">Search<input id="q" type="search" placeholder="ID, name, model or location" autocomplete="off"></label>

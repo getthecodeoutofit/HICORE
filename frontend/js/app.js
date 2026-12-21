@@ -36,11 +36,13 @@
   /* A small line drawing of an excavator, shown beside machine IDs in lists. */
   const EXC = '<span class="exc" aria-hidden="true"><svg viewBox="0 0 32 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="16.5" width="16" height="4.5" rx="2.25"/><path d="M4 16.5V11.5h12.5v5"/><path d="M5.5 11.5V7.5h4.5l1.8 4"/><path d="M15 11.5 21 4.5l6 3.5"/><path d="m27 8 1.8 5.2h-4.6Z"/></svg></span>';
   /* Health as a ring: the filled arc is the health out of 100, coloured by condition. */
-  const ring = (v, st, sz) => {
+  const ring = (v, st, sz, percent = false) => {
     const r = (sz - 8) / 2, c = 2 * Math.PI * r, off = v == null ? c : c * (1 - Math.max(0, Math.min(100, v)) / 100);
+    const value = v == null ? '—' : percent ? v + '%' : v;
+    const fontSize = percent ? 16 : Math.round(sz * (sz > 50 ? .27 : .32));
     return `<svg class="ring" width="${sz}" height="${sz}" viewBox="0 0 ${sz} ${sz}" role="img" aria-label="Health ${v == null ? 'unknown' : v + ' out of 100'}"><circle cx="${sz / 2}" cy="${sz / 2}" r="${r}" class="rt"/>` +
-      (v == null ? '' : `<circle cx="${sz / 2}" cy="${sz / 2}" r="${r}" class="rv" stroke="var(--${st})" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" style="--c:${c.toFixed(1)};--o:${off.toFixed(1)}" transform="rotate(-90 ${sz / 2} ${sz / 2})"/>`) +
-      `<text x="50%" y="50%" dy=".35em" text-anchor="middle" style="font-size:${Math.round(sz * (sz > 50 ? .27 : .32))}px">${v == null ? '—' : v}</text></svg>`;
+      (v == null || (percent && v === 0) ? '' : `<circle cx="${sz / 2}" cy="${sz / 2}" r="${r}" class="rv" stroke="var(--${st})" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" style="--c:${c.toFixed(1)};--o:${off.toFixed(1)}" transform="rotate(-90 ${sz / 2} ${sz / 2})"/>`) +
+      `<text x="50%" y="50%" dy=".35em" text-anchor="middle" style="font-size:${fontSize}px">${value}</text></svg>`;
   };
   const pct = v => v == null ? '—' : v < 0.01 ? '<1%' : v > 0.99 ? '>99%' : Math.round(v * 100) + '%';
   const { machineName } = HC;
@@ -497,12 +499,17 @@
     return isFault(m) ? 'Arrange an inspection.' : 'Follow the routine service schedule.';
   }
 
-  // The same two reading cells are used across the Today lists. Zero is a valid score.
+  // Today cards use the reported condition for the ring colour. Zero is a valid score.
+  function cardHealth(m) {
+    if (m.st === 'nd' || m.sensor || m.bundle?.mismatch || !Number.isFinite(m.h)) return '';
+    return `<span class="fleet-metric card-health"><span>Health</span>${ring(m.h, m.st, 54, true)}</span>`;
+  }
+
   function metric(label, value, unit = '') {
     return `<span class="fleet-metric"><span>${esc(label)}</span><strong>${esc(value ?? '—')}${unit && value != null ? ` <small>${esc(unit)}</small>` : ''}</strong></span>`;
   }
 
-  function cardMetrics(m, signal) {
+  function cardMetrics(m, signal, showRing = false) {
     if (m.sensor || m.bundle?.mismatch) return '';
     const past = m.st === 'nd';
     const score = past ? Rig.savedForecast(m.bundle)?.score : m.h;
@@ -510,7 +517,8 @@
     const label = {'Filter pressure differential':'Filter ΔP', 'Pump pressure differential':'Pump ΔP',
       'Hydraulic oil level':'Oil level'}[reading?.name] || reading?.name;
     const cells = [];
-    if (Number.isFinite(score) || !past) cells.push(metric(past ? 'Last health' : 'Health', score, '/ 100'));
+    if (past && Number.isFinite(score)) cells.push(metric('Last health', score, '/ 100'));
+    if (!past) cells.push((showRing && cardHealth(m)) || metric('Health', score, '/ 100'));
     if (reading) {
       // Use the last measurement only in the clearly dated, offline state.
       const short = {'Pump vibration':'vibration', 'Oil contamination':'oil ISO', 'Oil temperature':'oil temp', 'Oil flow':'oil flow'};
@@ -547,7 +555,7 @@
       <div class="machine-title"><h3>${id}</h3>${chip(st)}</div>
       <div class="machine-meta">${esc(place)} · ${esc(age)}</div>
       ${issue ? `<div class="machine-state">${esc(issue)}</div>` : ''}
-      ${cardMetrics(m, signal)}
+      ${cardMetrics(m, signal, !driver)}
       ${booking ? `<div class="machine-next">${esc(booking)}${bookingWarning(j, endDay(m))}</div>` :
         timing ? `<div class="machine-next">${esc(timing)}</div>` : ''}
       ${action}</article>`;
@@ -556,24 +564,26 @@
   function ownerToday(all, rows) {
     const offline = all.filter(m => m.st === 'nd');
     const issues = rows.filter(r => r.m.st !== 'nd' && (isFault(r.m) || r.m.sensor || r.severity));
-    const priority = issues.length ? issues.map(r => r.m) : offline.length ? offline : all;
-    const current = (filt ? all.filter(m => cardStatus(m) === filt) : priority.slice()).sort(byRank);
-    const missing = !filt && issues.length ? offline : [];
+    const priority = issues.length ? issues.map(r => r.m) : all.filter(m => m.st !== 'nd');
+    const current = (filt ? all.filter(m => cardStatus(m) === filt) : priority).sort(byRank);
+    const missing = filt ? [] : offline;
+    const waiting = missing.length > 0 && !current.length;
     $('th').textContent = 'Today · ' + HC.CUST[U().customer].name;
-    $('attention').textContent = filt ? SN[filt] : issues.length ? 'Needs your attention' : offline.length ? (offline.length === all.length ? 'Waiting for readings' : 'Without current readings') : 'Machine health';
+    $('attention').textContent = filt ? SN[filt] : issues.length ? 'Needs your attention' : waiting ? 'Waiting for readings' : 'Machine health';
     $('reset-cards').hidden = !filt;
     const foot = $('overview-foot');
     const markup = `<div class="acts"><a class="btn" href="#alerts">Alerts</a><a class="btn" href="#service">Service</a>${offline.length ? '<a class="btn" href="#units">Check units</a>' : ''}</div>`;
     if (foot.innerHTML !== markup && !foot.contains(document.activeElement)) foot.innerHTML = markup;
-    updateList('tc', current.map(m => machineCard(m)).join('') || `<p class="empty">${filt ? 'No machines match this condition.' : 'No machines in this selection. Check the site or <a href="#data">display settings</a>.'}</p>`);
+    updateList('tc', current.map(m => machineCard(m)).join('') || `<p class="empty">${filt ? 'No machines match this condition.' : waiting ? 'Expand “Without current readings” below to check each machine.' : 'No machines in this selection. Check the site or <a href="#data">display settings</a>.'}</p>`);
     $('offline-list').hidden = !missing.length;
-    updateList('offline-list', missing.length ? `<h2>Without current readings · ${missing.length}</h2><div class="quiet-grid">` + missing.map(m => {
+    $('offline-summary').textContent = 'Without current readings · ' + missing.length;
+    updateList('offline-cards', missing.map(m => {
       const signal = Rig.cardSignal(m);
       return `<article class="quiet-unit" data-go="m-${esc(m.key)}"><div class="machine-title"><h3><a href="#m-${esc(m.key)}">${esc(machineName(m.id))}</a></h3>${chip('nd')}</div>
         <div class="machine-meta">${esc(site(m).short)} · ${esc(lastReport(m))}</div>
         ${cardMetrics(m, signal)}
         <div class="acts">${actBtns(m)}${!m.linkOff ? `<a class="btn" href="#m-${esc(m.key)}">${Rig.savedForecast(m.bundle) ? 'View last forecast' : 'View machine'}</a>` : ''}</div></article>`;
-    }).join('') + '</div>' : '');
+    }).join(''));
   }
 
   function shiftView() {
@@ -623,14 +633,14 @@
     updateList('tc', html);
   }
 
-  function excavatorList(all) {
-    const rows = all.filter(m => m.demo).sort((a,b) => a.id.localeCompare(b.id));
+  function excavatorList(all, owner) {
+    const rows = all.filter(m => m.demo && (!owner || m.st !== 'nd')).sort((a,b) => a.id.localeCompare(b.id));
     $('ex-fleet').hidden = !rows.length;
     $('ex-count').textContent = 'Assigned excavators · ' + rows.length + (EX.state === 'paused' ? ' · Updates paused' : '');
     updateList('ex-list', rows.map(m => `<article><a href="#m-${esc(m.key)}">
       <span class="ex-name"><b>${esc(m.demo.name)}</b>${chip(m.st)}</span>
       <small>${esc(machineName(m.id))} · ${esc(site(m).short)} · ${esc(m.activity.phase)}</small>
-      <span class="fleet-metrics">${metric('Oil flow', num(m.readings.oil_flow_lpm,1), 'L/min')}${metric('Oil temperature', num(m.readings.oil_temperature_c,1), '°C')}</span>
+      <span class="fleet-metrics">${owner ? cardHealth(m) : ''}${metric('Oil flow', num(m.readings.oil_flow_lpm,1), 'L/min')}${metric('Oil temperature', num(m.readings.oil_temperature_c,1), '°C')}</span>
       </a></article>`).join(''));
   }
 
@@ -651,7 +661,7 @@
     $('overview-foot').hidden = detailed;
     if (detailed) {
       $('offline-list').hidden = $('reset-cards').hidden = true;
-      updateList('offline-list', '');
+      updateList('offline-cards', '');
     }
     $('cf-l').hidden = !adm;
     if (adm) $('cf').innerHTML = '<option value="">All customers</option>' + HC.CUSTOMERS.map(c => `<option value="${c.code}"${c.code === custF ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
@@ -675,7 +685,7 @@
     }
     $('fc').hidden = !filt;
     cloudMachines(all);
-    excavatorList(all);
+    excavatorList(all, !detailed);
     const d = decisions(all);
     const nodesOnly = all.length && all.every(m => m.id.startsWith('hicore-node-'));
     if (!detailed && all.length) {
@@ -1813,7 +1823,8 @@
   });
   function signOut() {
     if (DM.on) demoEnd(true);
-    for (const id of ['tc', 'offline-list', 'shift-board', 'jl', 'svc-status', 'svc-days', 'svc-history']) updateList(id, '');
+    $('offline-list').open = false;
+    for (const id of ['tc', 'offline-cards', 'shift-board', 'jl', 'svc-status', 'svc-days', 'svc-history']) updateList(id, '');
     $('svc-request').replaceChildren();
     $('svc-report').replaceChildren();
     contacts.clear(); $('contact').close(); $('call-phone').value = ''; $('dial').removeAttribute('href');

@@ -219,7 +219,8 @@ details.fold .g2{margin-top:12px}
 #mwhen+details.fold,#mdo+details.fold{margin-top:28px}
 .site details.fold{margin-top:0;border:0;border-top:1px solid var(--line);border-radius:0;padding:0;background:none}.site details.fold summary{min-height:44px;font-size:14px;color:var(--mut)}
 .site details.fold>div{padding-bottom:4px}
-#fall{margin-top:28px}#fall>summary{font:700 1.35em/1.2 var(--fd)}
+#fall{margin-top:28px}#fall>summary,#offline-summary{font:700 1.35em/1.2 var(--fd)}
+#offline-list:not([hidden])+#fall{margin-top:12px}
 
 /* Alerts */
 .seg{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
@@ -740,6 +741,11 @@ i.act{background:var(--act)}i.plan{background:var(--plan)}i.ok{background:var(--
 .fleet-metric>span,.fleet-metric small{color:var(--mut);font:500 12px/1.3 Inter,system-ui,sans-serif}
 .fleet-metric strong{font:700 23px/1.1 var(--fd);color:var(--ink)}
 .fleet-metric small{white-space:nowrap}
+.fleet-metric.card-health{flex-flow:row wrap;align-items:center;justify-content:center;gap:2px 8px;padding:5px}
+.card-health .ring .rt{stroke:var(--line)}
+#ex-list .fleet-metrics:has(.card-health){grid-template-columns:62px minmax(0,1fr) minmax(0,1.2fr);gap:6px}
+#ex-list .card-health .ring{width:48px;height:48px}
+#ex-list .card-health~.fleet-metric{padding-inline:6px;overflow-wrap:anywhere}
 #tc .machine-card .acts,.quiet-unit .acts{display:flex;flex-wrap:wrap;gap:7px;margin-top:auto;padding-top:2px}
 .machine-card .btn,.quiet-unit .btn{flex:1 0 auto;padding-inline:6px;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:center}
 #shift-board{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;max-width:1050px;margin-top:22px}
