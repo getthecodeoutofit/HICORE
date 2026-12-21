@@ -1,21 +1,159 @@
-#archive{margin:16px 0 30px;min-width:0}
-#archive[hidden],#archive [hidden]{display:none!important}
-#archive .tbar{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
-#archive .tbar>*{max-width:100%;min-width:0}
-#archive .tbar input,#archive select{max-width:100%;font:inherit;display:block}
-#archive .scroll{max-height:465px;overflow:auto}
-#archive table{width:100%;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
-#archive th{position:sticky;top:0;background:var(--p);color:var(--ink);white-space:normal;line-height:1.3;vertical-align:bottom}
-#archive td,#archive th{padding:10px;text-align:right}
-#archive td:first-child,#archive th:first-child{text-align:left}
-#ar-more{margin-top:15px}
-#archive button:disabled{opacity:.5;cursor:default}
+/* History controls */
+[data-v=history] .history-head,#ar-exports,#ar-sections,#ar-sections button,[data-v=history] .history-info{display:flex;align-items:center;gap:8px}
+[data-v=history] .history-head{justify-content:space-between;flex-wrap:wrap;margin-bottom:12px}
+[data-v=history] h1{margin:0}
+[data-v=history] .btn{font-size:14px;min-height:40px;padding:8px 14px}
+[data-v=history] button:disabled{opacity:.5;cursor:default}
+#ar-sections{gap:28px;border-bottom:1px solid var(--line)}
+#ar-sections button{background:none;border:0;border-bottom:3px solid transparent;padding:12px 2px 11px;cursor:pointer;font-weight:600;font-size:15px;color:var(--mut)}
+#ar-sections button:hover,#ar-sections [aria-pressed=true]{color:var(--ink)}
+#ar-sections [aria-pressed=true]{border-color:var(--acc)}
+#archive.ar-inactive,#ar-dates{display:none}
+[data-v=history] .tbar{display:grid;grid-template-columns:minmax(135px,1fr) minmax(168px,1fr) repeat(2,minmax(222px,1.1fr)) auto auto;gap:12px;margin:20px 0 0}
+[data-v=history] .tbar label{gap:5px;min-width:0;font-weight:500}
+[data-v=history] .tbar :is(select,input){width:100%;min-width:0;min-height:42px;padding:8px 10px;font-size:14px;font-weight:400}
+[data-v=history] .tbar .btn{min-height:42px}
+[data-v=history] .history-info{justify-content:space-between;gap:4px 16px;flex-wrap:wrap;font-size:13px;color:var(--mut);margin:22px 0 10px}
+#ar-summary{font-weight:600;color:var(--ink)}
+#ar-summary:empty{display:none}
+#ar-summary:empty+#ar-range,#ar-service .empty{width:100%;text-align:center;padding:46px 12px;background:var(--sf);border:1px dashed var(--line);border-radius:12px}
+#ar-more{display:flex;margin:14px auto 0}
+@media screen{
+ #ar-title,#ar-sections:not([hidden])~#ar-service h2{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap;margin:0}
+}
+
+/* Machine records */
+#ar-table{max-height:clamp(335px,calc(100dvh - 375px),850px);overflow:auto;border-radius:14px;border:1px solid var(--line);background:var(--sf);font-size:14px;font-variant-numeric:tabular-nums}
+#archive table{width:100%;border-collapse:separate;border-spacing:0}
+#archive td,#archive th{text-align:right;padding:11px 14px;vertical-align:middle;line-height:1.4}
+#archive th,#archive .ar-heading{font-size:13px;font-weight:600;color:var(--ink);background:var(--p)}
+#ar-data th,#archive .ar-heading{position:sticky;top:0;z-index:1}
+#archive small{font-size:12px;color:var(--mut);font-weight:400}
+#archive th small,#archive .ar-risks small,#archive .ar-duration{display:block}
+#archive td>.ar-unit,#ar-table.ar-one-day #ar-data tr>:first-child,#ar-table.ar-one-day .ar-day{display:none}
+#ar-data tr>:nth-child(-n+3),#archive .ar-detail tr>:first-child{text-align:left;white-space:nowrap}
+@media screen and (min-width:941px){
+ #ar-data tr>:nth-child(-n+3),#archive .ar-detail tr>:first-child{width:1%}
+}
+#ar-data tr>:first-child,#archive .ar-day{font-size:13px;color:var(--mut)}
+#archive time{font-weight:500;white-space:nowrap}
+#archive tbody tr:last-child td{border-bottom:none}
+#archive .ar-status{display:inline-flex;gap:7px;align-items:center;font-size:13px;font-weight:500;text-transform:capitalize;color:var(--ndt)}
+#archive .ar-status:before{content:"";width:7px;height:7px;background:currentColor;border-radius:50%}
+#archive .ar-status:is([data-state=critical],[data-state=act]){color:var(--actt)}
+#archive .ar-status:is([data-state=warning],[data-state=plan]){color:var(--plant)}
+#archive .ar-status:is([data-state=healthy],[data-state=normal],[data-state=ok]){color:var(--okt)}
+@media (hover:hover){
+ #ar-data tbody tr:hover,#archive summary:hover{background:var(--bg)}
+}
+
+/* Forecast details */
+#archive .ar-line{display:grid;grid-template-columns:1.4fr 1fr 1.25fr repeat(3,1fr) 22px;align-items:center;gap:10px;padding:13px 16px}
+#archive .ar-day{display:block}
+#archive .ar-heading,#archive .ar-point:not(:last-child){border-bottom:1px solid var(--line)}
+#archive .ar-missing{grid-column:3/-1;color:var(--mut)}
+#ar-snapshots:not(:has(details)) .ar-heading span:nth-child(n+4){display:none}
+#archive summary{cursor:pointer;list-style:none}
+#archive summary:focus-visible{outline-offset:-3px}
+#archive summary::-webkit-details-marker{display:none}
+#archive .ar-life,#archive .ar-line>:nth-child(n+4){text-align:right}
+#archive .ar-life small{display:none}
+#archive .ar-arrow{width:9px;height:9px;justify-self:end;border:solid var(--mut);border-width:0 1.8px 1.8px 0;transform:translateY(-2px) rotate(45deg)}
+#archive details[open] .ar-arrow{transform:translateY(2px) rotate(225deg)}
+#archive details[open] summary{background:var(--p)}
+#archive .ar-detail{padding:16px;background:var(--bg)}
+#archive .ar-detail p{font-size:13px;margin:0 0 10px}
+#archive .ar-risks{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:12px}
+#archive .ar-risks div,#archive .ar-detail table{border-radius:10px;background:var(--sf);border:1px solid var(--line);overflow:hidden}
+#archive .ar-risks div{padding:10px 12px;font-weight:600;font-size:13px}
+#archive .ar-risks small{margin-bottom:3px}
+#archive .ar-detail td,#archive .ar-detail th{padding:8px 12px}
+
+/* Service events */
+#ar-service .tbar{grid-template-columns:minmax(175px,1.25fr) repeat(2,1fr);max-width:730px}
+#ar-service #hl{margin-top:0}
+#ar-service .hd3{padding:10px 16px;background:var(--p);color:var(--ink);border:1px solid var(--line);border-radius:12px 12px 0 0;margin:16px 0 0;font:600 13px Inter,sans-serif}
+#ar-service .hd3:first-child{margin-top:0}
+#ar-service .he{padding:12px 16px;background:var(--sf);border:1px solid var(--line);border-top:0;font-size:14px;grid-template-columns:82px minmax(170px,20%) minmax(0,1fr) auto}
+#ar-service .he:has(+.hd3),#ar-service .he:last-child{border-radius:0 0 12px 12px}
+#ar-service .he[data-go]:hover{background:var(--p)}
+#ar-service .he b{font-weight:600}
+#ar-service .he .exc{display:none}
+@media screen and (max-width:1150px){
+ [data-v=history] .tbar{grid-template-columns:repeat(2,minmax(0,1fr)) auto auto}
+ #archive .tbar label:nth-child(-n+2){grid-column:span 2}
+ #archive td,#archive th{padding:10px 8px}
+ #ar-table{font-size:13px;max-height:clamp(325px,calc(100dvh - 445px),730px)}
+}
+@media screen and (max-width:940px){
+ #ar-table{max-height:none;border:0;border-radius:0;overflow:visible;background:none}
+ #ar-table table,#ar-table tbody{display:block}
+ #ar-table thead,#archive .ar-heading{display:none}
+ #ar-table tr,#archive .ar-point{border:1px solid var(--line);border-radius:12px;background:var(--sf);overflow:hidden;margin-bottom:12px}
+ #ar-table tr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 8px;padding:14px}
+ #ar-table #ar-data td,#ar-table .ar-detail td{display:block;text-align:left;width:auto;border:0;padding:0;font-weight:600}
+ #ar-table #ar-data td:nth-child(2){grid-column:span 2}
+ #ar-table #ar-data td:nth-child(3){grid-column:-2;justify-self:end}
+ #ar-table td[data-label]:before{content:attr(data-label);display:block;color:var(--mut);font-size:12px;font-weight:400}
+ #ar-table td>.ar-unit{display:inline;margin-left:4px}
+ #ar-table #ar-data td:nth-child(-n+3){font-weight:500}
+ #archive .ar-line{grid-template-columns:repeat(3,1fr) 16px;gap:12px 8px;padding:14px}
+ #archive .ar-line>:nth-child(n+4){text-align:left}
+ #archive .ar-line .ar-arrow{grid-area:1/4}
+ #archive .ar-life small{display:block}
+ #archive .ar-missing{grid-column:3/-1}
+ #archive .ar-risks{grid-template-columns:repeat(3,1fr)}
+ #archive .ar-detail table{background:none;border:0;border-radius:0}
+ #archive .ar-detail td:first-child{grid-column:1/-1;font-weight:700}
+ #archive .ar-detail tr:last-child{margin-bottom:0}
+}
+@media screen and (max-width:760px){
+ [data-v=history] .pg{padding-top:18px}
+ [data-v=history] .btn{font-size:13px;gap:6px;padding:8px 10px}
+ [data-v=history] .tbar,#ar-service .tbar{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
+ #archive .tbar label:nth-child(-n+2){grid-column:span 1}
+ #ar-service .tbar label:first-child{grid-column:1/-1}
+ [data-v=history] .tbar :is(select,input){padding:7px;font-size:13px}
+ [data-v=history] .history-info{margin:16px 0 10px;font-size:12px}
+ #ar-sections{gap:16px}
+ #ar-sections button{font-size:14px;gap:6px}
+ #ar-table tr{grid-template-columns:repeat(3,minmax(0,1fr))}
+ #ar-table #ar-data td:nth-child(2){grid-column:auto}
+ #ar-table.ar-one-day #ar-data td:nth-child(2){grid-column:span 2}
+ #ar-service .he{grid-template-columns:1fr auto;gap:8px;padding:12px}
+ #ar-service .he .mid{grid-area:1/1}
+ #ar-service .he time{grid-area:1/2;text-align:right;font-size:12px}
+ #ar-service .he .chip{grid-area:2/2;justify-self:end}
+ #ar-service .he>span:nth-of-type(2){grid-area:2/1;overflow-wrap:anywhere}
+}
+@media screen and (max-width:560px){
+ #ar-dates{display:inline-flex;grid-area:2/1}
+ #ar-clear{grid-area:2/2}
+ #ar-dates[aria-expanded=false]~label,#ar-dates[aria-expanded=false]~#ar-fetch{display:none}
+ #archive .tbar label:nth-of-type(n+3),#ar-fetch{grid-column:1/-1}
+ #ar-table tr{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+ #ar-table #ar-data td:first-child{grid-column:1/-1}
+ #ar-table.ar-one-day #ar-data td:nth-child(2){grid-column:auto}
+ #archive .ar-line{grid-template-columns:repeat(3,minmax(0,1fr)) 12px}
+ #archive .ar-line>:first-child{grid-column:span 2}
+ #archive .ar-type,#archive .ar-missing{grid-column:1/-1;font-size:12px}
+ #archive .ar-line .ar-status{justify-self:end}
+ #archive .ar-risks{grid-template-columns:1fr 1fr}
+ #archive .ar-detail{padding:10px}
+ #ar-sections{justify-content:space-between;gap:4px}
+ #ar-sections button{font-size:13px}
+}
+@media screen and (max-width:370px){
+ #ar-sections .bi,#ar-exports .bi{display:none}
+}
 @media print{
- body.print-h #archive,body.print-archive .view:not([data-v=history]),body.print-archive .no-print,body.print-archive [data-v=history] .wrap>:not(#archive):not(h1),body.print-archive .demo{display:none!important}
+ body.print-h #archive,body.print-archive .view:not([data-v=history]),body.print-archive .no-print,body.print-archive #ar-service,body.print-archive .demo{display:none!important}
  body.print-archive,body.print-archive #archive,body.print-archive #archive *{background:white!important;color:black!important;box-shadow:none!important}
- body.print-archive #archive,body.print-archive #archive .scroll,body.print-archive .wrap{overflow:visible;max-height:none;break-inside:auto;padding:0;width:100%;margin:0}
- body.print-archive #archive table{font-size:7.5pt;white-space:normal;overflow-wrap:anywhere;min-width:0}
- body.print-archive #archive th,body.print-archive #archive td{position:static;padding:4px 2px;white-space:normal}
- body.print-archive #archive tr{break-inside:avoid}
+ body.print-archive #archive,body.print-archive #ar-table,body.print-archive [data-v=history] .wrap{overflow:visible;max-height:none;break-inside:auto;padding:0;width:100%;margin:0;border:0}
+ body.print-archive #archive table,body.print-archive #archive .ar-line,body.print-archive #archive .ar-risks div,body.print-archive #archive :is(th,small,.ar-status){font-size:7.5pt;white-space:normal;overflow-wrap:anywhere;min-width:0}
+ body.print-archive #archive :is(th,td,.ar-line,.ar-detail,.ar-risks div){position:static;padding:4px 2px;white-space:normal}
+ body.print-archive #archive tr>:first-child,body.print-archive #ar-data tr>:nth-child(-n+3){white-space:nowrap}
+ body.print-archive #archive tr,body.print-archive #archive .ar-point{break-inside:avoid}
  body.print-archive #archive thead{display:table-header-group}
+ body.print-archive #archive .ar-arrow{display:none}
 }
