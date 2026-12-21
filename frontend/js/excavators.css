@@ -3,7 +3,7 @@
 #ex-fleet .th,.ex-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .ex-head .acts{margin:0}
 .hydraulic-values{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;margin:16px 0}
-.hydraulic-values span,#ex-place span,#ex-list small{display:block;color:var(--mut);font-size:.875rem}
+.hydraulic-values span,#ex-place span,#ex-list a>small{display:block;color:var(--mut);font-size:.875rem}
 .hydraulic-values>div{display:flex;flex-direction:column;justify-content:space-between;gap:6px;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bg);line-height:1.3;min-width:0}
 .hydraulic-values span{font-size:13px;overflow-wrap:anywhere}
 .hydraulic-values strong{display:block;font:700 1.45rem/1.15 var(--fd);font-variant-numeric:tabular-nums}
@@ -17,13 +17,15 @@
 .ex-axis{grid-column:2}
 .ex-scale{flex-direction:column;text-align:right;height:136px}
 #ex-place{margin-top:15px;line-height:1.6}
-#ex-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
-#ex-list a{display:grid;gap:4px;padding:12px;border-radius:14px;background:var(--sf);border:1px solid var(--line);color:inherit;text-decoration:none}
+#ex-list{display:grid;grid-template-columns:repeat(var(--fleet-cols),minmax(0,1fr));gap:14px}
+#ex-list a{display:flex;flex-direction:column;gap:5px;padding:16px;height:100%;border-radius:14px;background:var(--sf);border:1px solid var(--line);color:inherit;text-decoration:none}
 #ex-list a:hover,#ex-list a:focus-visible{border-color:var(--lk)}
 #ex-list b{font:700 1.28rem var(--fd);color:var(--lk)}
 #ex-list .ex-name{display:flex;align-items:center;gap:6px;justify-content:space-between;flex-wrap:wrap}
 #ex-list .ex-name svg{width:16px;height:16px}
-#ex-list .ex-run{font-variant-numeric:tabular-nums;font-size:.94rem}
+#ex-list .fleet-metrics{margin-top:auto;padding-top:6px}
+#ex-list a>small{font-size:13px}
+#ex-list .chip{font-size:12px;padding:4px 8px}
 .ex-location{font-size:.875rem;line-height:1.55;margin:8px 0;color:var(--mut)}
 .gml .ex-row a{grid-template-columns:18px 1fr auto}
 .gml .ex-row span{white-space:normal;overflow-wrap:anywhere}

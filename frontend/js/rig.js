@@ -351,18 +351,11 @@ window.Rig = (() => {
     const index=flag??candidates.find(valid)
     if(index==null)return null
     const k=keys[index],unit=units[index],name=names[index]
-    const points=[]
-    let next=last.ts_epoch_ms
-    for(let i=b.history.length-1;i>=0&&points.length<30;i--){
-      const r=b.history[i]
-      if(next-r.ts_epoch_ms>120000||!validReading(r,k,index))break
-      points.unshift(r[k]);next=r.ts_epoch_ms
-    }
     const issue=flag!=null&&['warning','critical'].includes(last.status)
       ? ({0:'Oil running hot',2:'High oil contamination',3:'Oil level low',4:'Pump vibration high',5:'High filter differential'})[index]
       : parts.length?parts.map(key=>partName[key]).join(' / ')+' alert':''
-    const value=reading(Number(last[k].toFixed(2)),unit)
-    return {issue,name,value,points}
+    const amount=Number(last[k].toFixed(2))
+    return {issue,name,amount,unit,value:reading(amount,unit)}
   }
   function render(m,chip,rates,componentCard){
     const box=$('rig-controls'),b=m.bundle
@@ -398,8 +391,6 @@ window.Rig = (() => {
     $('pf-context').textContent=hybrid?(archived?'At last assessment · ':'')+Hydraulics.bandHelp:
       !b.online?'Forecasts paused until readings resume.':m.sensor?'Verify the sensor connection before using predictions.':
       !p?.trained?'Collecting readings while the hydraulics are warm and under load.':'Service outlook'
-    const savedTab=cards.contains(document.activeElement)?document.activeElement.dataset.cv:null
-    const savedShortcut=cards.contains(document.activeElement)?document.activeElement.dataset.channel:null
     const open=new Set([...cards.querySelectorAll('details[open]')].map(d=>d.dataset.part))
     const focused=cards.contains(document.activeElement)&&document.activeElement.closest('details')?.dataset.part
     const fragment=document.createDocumentFragment()
@@ -422,12 +413,6 @@ window.Rig = (() => {
         button.className='pf-choose'
         button.dataset.channel=String(idx)
         button.textContent='View '+names[idx].toLowerCase()+' graph'
-        button.onclick=()=>{
-          $('rig-sensor').value=String(idx)
-          $('rig-sensor').dispatchEvent(new Event('change'))
-          $('cht').scrollIntoView({block:'center'})
-          $('rig-sensor').focus({preventScroll:true})
-        }
         const slot=document.createElement('template')
         const forecast=Hydraulics.render(key,c,rank,time,!!archived)
         const score=healthBand(rank,{[key]:c})
@@ -468,15 +453,21 @@ window.Rig = (() => {
       }
       fragment.append(el)
     }
-    cards.replaceChildren(fragment)
-    if(savedTab)cards.querySelector('[data-cv="'+savedTab+'"]')?.focus({preventScroll:true})
-    if(savedShortcut)cards.querySelector('[data-channel="'+savedShortcut+'"]')?.focus({preventScroll:true})
+    Hydraulics.updateCards(cards,fragment)
     if(focused)cards.querySelector('details[data-part="'+focused+'"] summary')?.focus({preventScroll:true})
     const alert=archived?'':summary(m)
     if($('rig-alert').textContent!==alert)$('rig-alert').textContent=alert
   }
   function init(refresh){
     const menu=$('rig-sensor')
+    $('rig-cards').addEventListener('click',event=>{
+      const button=event.target.closest('button[data-channel]')
+      if(!button)return
+      menu.value=button.dataset.channel
+      menu.dispatchEvent(new Event('change'))
+      $('cht').scrollIntoView({block:'center'})
+      menu.focus({preventScroll:true})
+    })
     ready.then(()=>{
       for(const [,,,,field] of HC.rigChannels){
         const index=spec.fields.indexOf(field)

@@ -108,5 +108,41 @@ window.Hydraulics = (() => {
       '<p class="pf-label">Limits mark warning thresholds. '+(key==='oil'?'Oil quality is estimated.':'Expected flow uses pump pressure.')+' The forecast uses the recent pattern across all seven readings.</p>'
   }
   const bandHelp='Health scores use 25-point steps based on alerts and service risk. Remaining life is shown in operating hours.'
-  return {keys,names,label,render,valid,signs,healthBand,why,bandHelp,eventNames,stateNames,eventState}
+  // The component order is fixed. Keep tabs, focus and unchanged readings
+  // mounted across polls. Only replace a subtree when its structure changes.
+  function updateCards(container, next){
+    if(typeof next==='string'){
+      const template=document.createElement('template')
+      template.innerHTML=next
+      next=template.content
+    }
+    function sync(target, source){
+      if(target.isEqualNode(source))return
+      if(target.nodeType===Node.TEXT_NODE){
+        target.data=source.data
+        return
+      }
+      if(target.attributes){
+        for(const attr of [...target.attributes]){
+          if(!source.hasAttribute(attr.name))target.removeAttribute(attr.name)
+        }
+        for(const {name,value} of source.attributes){
+          if(target.getAttribute(name)!==value)target.setAttribute(name,value)
+        }
+      }
+      const fresh=[...source.childNodes]
+      fresh.forEach((child,i)=>{
+        const current=target.childNodes[i]
+        if(!current)target.append(child)
+        else if(current.nodeName!==child.nodeName)current.replaceWith(child)
+        else sync(current,child)
+      })
+      while(target.childNodes.length>fresh.length)target.lastChild.remove()
+    }
+    // A fragment describes the children only. The container owns its attributes.
+    const shell=container.cloneNode(false)
+    shell.append(next)
+    sync(container,shell)
+  }
+  return {keys,names,label,render,valid,signs,healthBand,why,bandHelp,eventNames,stateNames,eventState,updateCards}
 })()

@@ -475,12 +475,17 @@
     if (m.sensor) return m.bundle ? 'Check the sensor connection' : m.sensorVal || 'Check the sensor connection';
     if (signal) return signal.name + ' ' + signal.value.replace(' ', '\u00a0');
     if (m.st === 'nd' || m.bundle) return '';
-    const key = { pump: 'vib', filter: 'dp', contam: 'part', heat: 'temp', cav: 'vib', water: 'part', oil: 'part' }[m.f];
-    if (!key || !isFault(m)) return '';
+    const r = fleetReading(m);
+    if (!r || !isFault(m)) return '';
+    return r.name + ' ' + r.amount + '\u00a0' + r.unit + (r.normal != null ? ' · usual ' + r.normal : '');
+  }
+
+  function fleetReading(m) {
+    const key = { pump: 'vib', filter: 'dp', contam: 'part', heat: 'temp', cav: 'vib', water: 'part', oil: 'part' }[m.f] || 'flow';
     const [v, normal] = readingsOf(m)[key] || [];
-    if (!Number.isFinite(v)) return '';
+    if (!Number.isFinite(v)) return null;
     const [, name, unit, dp] = readingInfo(m, key);
-    return name.split(' (')[0] + ' ' + num(v, dp) + '\u00a0' + unit + (Number.isFinite(normal) ? ' · usual ' + num(normal, dp) : '');
+    return {name, unit, amount:num(v, dp), normal:Number.isFinite(normal) ? num(normal, dp) : null};
   }
 
   function serviceLine(m) {
@@ -492,14 +497,27 @@
     return isFault(m) ? 'Arrange an inspection.' : 'Follow the routine service schedule.';
   }
 
-  function machineTrend(m, signal) {
-    if (m.st === 'nd' || m.sensor) return '';
-    const values = m.bundle ? signal?.points : m.hi?.slice(-30);
-    if (!values || values.length < 2 || !values.every(Number.isFinite)) return '';
-    const change = Math.round(values.at(-1) - values[0]);
-    const caption = m.bundle ? signal.name + ' · last ' + values.length + ' readings' : 'Health · ' + values.length + ' days';
-    const delta = m.bundle ? '' : change === 0 ? 'No change' : (change < 0 ? 'Down ' : 'Up ') + Math.abs(change) + (Math.abs(change) === 1 ? ' point' : ' points');
-    return `<div class="machine-trend"><div><span>${esc(caption)}</span><b>${esc(delta)}</b></div>${spark(values, [], 300, 38)}</div>`;
+  // The same two reading cells are used across the Today lists. Zero is a valid score.
+  function metric(label, value, unit = '') {
+    return `<span class="fleet-metric"><span>${esc(label)}</span><strong>${esc(value ?? '—')}${unit && value != null ? ` <small>${esc(unit)}</small>` : ''}</strong></span>`;
+  }
+
+  function cardMetrics(m, signal) {
+    if (m.sensor || m.bundle?.mismatch) return '';
+    const past = m.st === 'nd';
+    const score = past ? Rig.savedForecast(m.bundle)?.score : m.h;
+    const reading = m.bundle ? signal : past || m.activity?.phase === 'Parked' ? null : fleetReading(m);
+    const label = {'Filter pressure differential':'Filter ΔP', 'Pump pressure differential':'Pump ΔP',
+      'Hydraulic oil level':'Oil level'}[reading?.name] || reading?.name;
+    const cells = [];
+    if (Number.isFinite(score) || !past) cells.push(metric(past ? 'Last health' : 'Health', score, '/ 100'));
+    if (reading) {
+      // Use the last measurement only in the clearly dated, offline state.
+      const short = {'Pump vibration':'vibration', 'Oil contamination':'oil ISO', 'Oil temperature':'oil temp', 'Oil flow':'oil flow'};
+      cells.push(metric(past ? 'Last ' + (short[label] || label) : label, reading.amount, reading.unit));
+    }
+    if (m.activity?.phase === 'Parked' && !past) cells.push(metric('Activity','Parked'));
+    return cells.length ? `<div class="fleet-metrics">${cells.join('')}</div>` : '';
   }
 
   function bookingWarning(j, end) {
@@ -511,16 +529,15 @@
 
   function machineCard(m, driver = false) {
     const offline = m.st === 'nd', st = cardStatus(m);
-    const signal = Rig.cardSignal(m), evidence = machineEvidence(m, signal);
+    const signal = Rig.cardSignal(m);
     const j = jobOf(m), visit = j?.s === 'sched';
     const archived = offline && Rig.savedForecast(m.bundle);
-    const health = !offline && !m.sensor && Number.isFinite(m.h);
-    const service = !offline && !m.sensor && m.bundle && Rig.focus(m)?.time;
-    const measure = Number.isFinite(archived?.score) ?
-      `<div class="machine-score">${ring(archived.score, 'nd', 78)}<span>Last health / 100</span></div>` :
-      health || (!offline && !m.sensor && m.bundle) ?
-      `<div class="machine-score">${ring(health ? m.h : null, st, 78)}<span>${health ? 'Health / 100' : 'Assessing'}</span></div>` : '';
-    const issue = offline && signal?.issue ? 'Last report · ' + signal.issue : machineIssue(m, signal);
+    const part = !offline && Rig.focus(m);
+    const place = [m.demo?.name, site(m).short].filter(Boolean).join(' · ');
+    const age = offline ? lastReport(m) : m.src === 'sample' ? 'Fleet record' : ago(m.last);
+    const issue = offline ? (signal?.issue ? 'Last · ' + signal.issue : '') : machineIssue(m, signal);
+    const timing = offline || m.sensor ? '' : part?.time ? part.name + ' · ' + (part.time.mid > 0 ? part.time.short + ' remaining' : 'due now') :
+      m.svc && m.svc.kind !== 'now' ? 'Service · ' + win(m) : '';
     const booking = visit ? [j.who, fd(pd(j.due)), j.conf ? 'Confirmed' : 'To confirm'].join(' · ') : '';
     const id = driver ? esc(machineName(m.id)) : `<a href="#m-${esc(m.key)}">${esc(machineName(m.id))}</a>`;
     const primary = visit && !offline ? `<a class="btn pri" data-svc="1" href="#m-${esc(m.key)}">View booking</a>` : actBtns(m);
@@ -528,18 +545,15 @@
     const action = driver ? '' : `<div class="acts">${primary}${details ? `<a class="btn" href="#m-${esc(m.key)}">${archived ? 'View last forecast' : 'View machine'}</a>` : ''}</div>`;
     return `<article class="owner-card machine-card" style="--stripe:var(--${st === 'sc' ? 'plan' : st})"${driver ? '' : ` data-go="m-${esc(m.key)}"`}>
       <div class="machine-title"><h3>${id}</h3>${chip(st)}</div>
-      <div class="machine-meta">${esc(site(m).short) + ' · '}${esc(typeName(m))} · <span>${m.src === 'sample' ? 'Fleet record' : offline ? esc(lastReport(m)) : esc(ago(m.last))}</span></div>
-      <div class="machine-state">${measure}<div><strong>${esc(issue)}</strong>
-        ${evidence ? `<p>${esc(evidence)}</p>` : ''}
-        ${service ? `<p>${esc(Rig.focus(m).name)} · ${esc(service.short)}${service.mid > 0 ? ' remaining' : ''}</p>` : ''}
-        ${!offline && !evidence && !m.sensor && !m.bundle ? `<p>${esc(m.today)}</p>` : ''}</div></div>
-      ${machineTrend(m, signal)}
-      ${!offline || booking ? `<div class="machine-next">${offline ? '' : `<b>${esc(serviceLine(m))}</b>`}
-        ${booking ? `<span>${esc(booking)}</span>${bookingWarning(j, endDay(m))}` : ''}</div>` : ''}
+      <div class="machine-meta">${esc(place)} · ${esc(age)}</div>
+      ${issue ? `<div class="machine-state">${esc(issue)}</div>` : ''}
+      ${cardMetrics(m, signal)}
+      ${booking ? `<div class="machine-next">${esc(booking)}${bookingWarning(j, endDay(m))}</div>` :
+        timing ? `<div class="machine-next">${esc(timing)}</div>` : ''}
       ${action}</article>`;
   }
 
-  function ownerToday(all, counts, rows) {
+  function ownerToday(all, rows) {
     const offline = all.filter(m => m.st === 'nd');
     const issues = rows.filter(r => r.m.st !== 'nd' && (isFault(r.m) || r.m.sensor || r.severity));
     const priority = issues.length ? issues.map(r => r.m) : offline.length ? offline : all;
@@ -548,22 +562,16 @@
     $('th').textContent = 'Today · ' + HC.CUST[U().customer].name;
     $('attention').textContent = filt ? SN[filt] : issues.length ? 'Needs your attention' : offline.length ? (offline.length === all.length ? 'Waiting for readings' : 'Without current readings') : 'Machine health';
     $('reset-cards').hidden = !filt;
-    $('overview-title').textContent = siteF ? 'Site overview' : 'Fleet overview';
-    const overview = $('overview-count');
-    overview.innerHTML = donut(counts, 116, '');
-    const avg = all.filter(m => m.st !== 'nd' && !m.sensor && !m.bundle && m.hi?.length === 30 && m.hi.every(Number.isFinite));
-    const series = avg.length ? avg[0].hi.map((v, i) => avg.reduce((sum, m) => sum + m.hi[i], 0) / avg.length) : [];
-    const graph = series.length ? `<div class="mut sm">Average health · ${avg.length} ${avg.length === 1 ? 'machine' : 'machines'} · 30 days<div class="owner-spark">${spark(series, [], 300, 38)}<b>${Math.round(series.at(-1))}</b></div></div>` : '';
     const foot = $('overview-foot');
-    const markup = graph + `<div class="acts"><a class="btn" href="#alerts">Alerts</a><a class="btn" href="#service">Service</a>${offline.length ? '<a class="btn" href="#units">Check units</a>' : ''}</div>`;
+    const markup = `<div class="acts"><a class="btn" href="#alerts">Alerts</a><a class="btn" href="#service">Service</a>${offline.length ? '<a class="btn" href="#units">Check units</a>' : ''}</div>`;
     if (foot.innerHTML !== markup && !foot.contains(document.activeElement)) foot.innerHTML = markup;
     updateList('tc', current.map(m => machineCard(m)).join('') || `<p class="empty">${filt ? 'No machines match this condition.' : 'No machines in this selection. Check the site or <a href="#data">display settings</a>.'}</p>`);
     $('offline-list').hidden = !missing.length;
     updateList('offline-list', missing.length ? `<h2>Without current readings · ${missing.length}</h2><div class="quiet-grid">` + missing.map(m => {
       const signal = Rig.cardSignal(m);
       return `<article class="quiet-unit" data-go="m-${esc(m.key)}"><div class="machine-title"><h3><a href="#m-${esc(m.key)}">${esc(machineName(m.id))}</a></h3>${chip('nd')}</div>
-        <p>${esc(m.s === 'lab' ? typeName(m) : site(m).short)} · <span>${esc(lastReport(m))}</span></p>
-        ${signal?.issue ? `<p>Last · ${esc(signal.issue)} · ${esc(signal.name)} ${esc(signal.value)}</p>` : ''}
+        <div class="machine-meta">${esc(site(m).short)} · ${esc(lastReport(m))}</div>
+        ${cardMetrics(m, signal)}
         <div class="acts">${actBtns(m)}${!m.linkOff ? `<a class="btn" href="#m-${esc(m.key)}">${Rig.savedForecast(m.bundle) ? 'View last forecast' : 'View machine'}</a>` : ''}</div></article>`;
     }).join('') + '</div>' : '');
   }
@@ -621,8 +629,8 @@
     $('ex-count').textContent = 'Assigned excavators · ' + rows.length + (EX.state === 'paused' ? ' · Updates paused' : '');
     updateList('ex-list', rows.map(m => `<article><a href="#m-${esc(m.key)}">
       <span class="ex-name"><b>${esc(m.demo.name)}</b>${chip(m.st)}</span>
-      <small>${esc(machineName(m.id))} · ${esc(m.demo.model)} · ${esc(site(m).short)}</small>
-      <span class="ex-run">${esc(m.activity.phase)} · ${num(m.readings.oil_flow_lpm,1)} L/min · ${num(m.readings.oil_temperature_c,1)} °C</span>
+      <small>${esc(machineName(m.id))} · ${esc(site(m).short)} · ${esc(m.activity.phase)}</small>
+      <span class="fleet-metrics">${metric('Oil flow', num(m.readings.oil_flow_lpm,1), 'L/min')}${metric('Oil temperature', num(m.readings.oil_temperature_c,1), '°C')}</span>
       </a></article>`).join(''));
   }
 
@@ -640,7 +648,7 @@
     }
     const board = $('tk').closest('.today-board');
     board.classList.toggle('owner-board', !detailed);
-    for (const id of ['overview-count', 'overview-title', 'overview-foot']) $(id).hidden = detailed;
+    $('overview-foot').hidden = detailed;
     if (detailed) {
       $('offline-list').hidden = $('reset-cards').hidden = true;
       updateList('offline-list', '');
@@ -696,7 +704,7 @@
     $('attention').textContent = blockedOnly ? 'Blocked / delayed · ' + d.blocked : 'Needs your attention';
     const blockedIds = new Set(d.rows.filter(r => r.severity).map(r => r.m.id));
     $('tc').closest('.pg').classList.toggle('detailed', detailed);
-    if (!detailed) ownerToday(all, c, d.rows);
+    if (!detailed) ownerToday(all, d.rows);
     else detailedCards(d.rows.filter(r => r.severity || (!blockedOnly && (r.m.st !== 'ok' || r.m.sensor))).sort(byDecision));
 
     let rows = all.filter(m => (!blockedOnly || blockedIds.has(m.id)) && (!filt || cardStatus(m) === filt) && (!query || EX.search(m).includes(query)));
@@ -764,9 +772,7 @@
     EX.panel(m, mechanic, esc);
     EX.eventPanel(m);
     $('standard-components').hidden = !!m.bundle;
-    const savedTab = $('mcomp').contains(document.activeElement) && document.activeElement.dataset.cv;
-    $('mcomp').innerHTML = m.bundle ? '' : compData(m).map(x => compCard(m, x, compWhy(m))).join('');
-    if (savedTab) $('mcomp').querySelector('[data-cv="'+savedTab+'"]')?.focus({preventScroll:true});
+    Hydraulics.updateCards($('mcomp'), m.bundle ? '' : compData(m).map(x => compCard(m, x, compWhy(m))).join(''));
 
     /* Health trend: 30 days for sample machines; whatever daily history the cloud has sent for cloud machines. */
     if (!m.bundle && m.hi) {
@@ -1723,7 +1729,7 @@
       cv[cur.id+':'+k] = v;
       const m = byKey(cur.key) || cur;
       if (m.bundle) Rig.render(m, chip, S.rates, cloudComponent);
-      else $('mcomp').innerHTML = compData(m).map(x => compCard(m, x, compWhy(m))).join('');
+      else Hydraulics.updateCards($('mcomp'), compData(m).map(x => compCard(m, x, compWhy(m))).join(''));
       const cards = $(m.bundle ? 'rig-cards' : 'mcomp');
       cards.querySelector('[data-cv="'+t.dataset.cv+'"]')?.focus({preventScroll:true});
       return;

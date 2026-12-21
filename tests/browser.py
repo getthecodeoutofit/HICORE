@@ -61,7 +61,7 @@ with sync_playwright() as p:
  assert page.url.endswith('node-3') and not errors
  page.close()
  # Check the owner layout with matched seven-channel model output and a stale copy.
- page=b.new_page(reduced_motion='reduce',viewport={'width':360,'height':900})
+ page=b.new_page(reduced_motion='no-preference',viewport={'width':360,'height':900})
  page.on('pageerror',lambda e:errors.append(str(e)))
  page.add_init_script("sessionStorage.setItem('hicore-session','jason@sem.example')")
  page.set_default_timeout(6000)
@@ -83,8 +83,10 @@ with sync_playwright() as p:
   assert not re.search(r'(?i)\b(demo|sample|test rigs?|lab|simulat\w*|synthetic|parts ok)\b',page.inner_text('body'))
   assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
  page.goto(origin+'/#today')
- page.wait_for_selector('#tc .machine-score .ring .rv')
- assert 'Health / 100' in page.inner_text('#tc')
+ page.wait_for_selector('#tc .fleet-metrics')
+ assert page.locator('#tc .fleet-metric').count()==2
+ assert '50 / 100' in page.inner_text('#tc')
+ assert not page.locator('.owner-board svg[role=img],.owner-board .machine-trend').count()
  clean()
  page.goto(origin+'/#m-hicore-node-2')
  page.wait_for_selector('#rig-cards .pf-risk')
@@ -95,6 +97,22 @@ with sync_playwright() as p:
   page.click('[data-cv="'+key+':why"]')
  assert page.locator('#rig-cards .kr tbody tr').count()==9
  assert 'Reference' in page.inner_text('#rig-cards')
+ # Focus, the selected tab and its content must survive actual new sensor values.
+ for view in ['why','pred']:
+  selector='[data-cv="pump:'+view+'"]'
+  page.click(selector)
+  tab=page.query_selector(selector)
+  panel=page.query_selector('#rig-cards .ccb')
+  for i in range(2):
+   now+=1000
+   row.update(ts_epoch_ms=now,vibration_rms_mms=4.21+i)
+   trained.update(observed_ms=now)
+   trained['components']['pump']['rul_h']=95-i
+   page.eval_on_selector('#rf','b=>b.click()')
+   page.wait_for_function("!document.getElementById('rf').disabled")
+   assert tab.evaluate("e=>e===document.activeElement && e.getAttribute('aria-pressed')==='true'")
+   assert panel.evaluate("e=>e.isConnected && getComputedStyle(e).animationName==='none' && getComputedStyle(e).opacity==='1'")
+   assert (str(95-i)+' h' if view=='pred' else ('%.2f'%(4.21+i))) in panel.inner_text(),panel.inner_text()
  clean()
  page.click('#rig-cards [data-channel="5"]')
  assert page.input_value('#rig-sensor')=='5'
@@ -109,6 +127,9 @@ with sync_playwright() as p:
  assert top('#events')<top('#cards')<top('#signals')
  page.click('[data-view="pump:why"]')
  assert 'Recorded' in page.inner_text('#cards .kr')
+ tab=page.query_selector('[data-view="pump:why"]')
+ page.evaluate('async()=>{await update();await update()}')
+ assert tab.evaluate("e=>e===document.activeElement && e.getAttribute('aria-pressed')==='true'")
  clean()
  trained['stream']='other/device'
  page.goto(origin+'/#m-hicore-node-2')
@@ -143,7 +164,8 @@ with sync_playwright() as p:
  page.wait_for_selector('#tc [data-go="m-hicore-node-2"]')
  assert 'Pump wearing out' in page.inner_text('#tc') and 'Return filter clogging' in page.inner_text('#tc')
  assert '9 h' in page.inner_text('#tc [data-go="m-hicore-node-2"]')
- assert page.locator('#tc .machine-trend svg').count()>=2
+ assert page.locator('#tc .fleet-metric').count()>=4
+ assert not page.locator('#tc .machine-trend, #tc .ring, .owner-board .owner-spark').count()
  assert not page.locator('#offline-list .machine-score').count()
  assert 'hicore-node-' not in page.inner_text('.view.on')
  page.select_option('#si','lab')

@@ -123,8 +123,7 @@ function graph(){
 }
 function renderCards(){
  const h=Hydraulics,p=current.prediction,asset=$('asset').value
- const focus=$('cards').contains(document.activeElement)?document.activeElement.dataset.view:null
- $('cards').innerHTML=h.keys.map(k=>{
+ h.updateCards($('cards'),h.keys.map(k=>{
    const c=p?.components?.[k]
    const rank=['healthy','warning','critical'].indexOf(c?.status)
    const ready=rank>=0&&h.valid(c?.rul_h)
@@ -139,8 +138,7 @@ function renderCards(){
      '<div class="score" style="--fill:'+(score??0)+'%"><strong>'+(score??'—')+'</strong></div><p class="small">Health out of 100</p>'+
      '<div class="switch" role="group" aria-label="'+h.names[k]+' view"><button data-view="'+k+':pred" aria-pressed="'+!why+'">Prediction</button>'+
      '<button data-view="'+k+':why" aria-pressed="'+why+'">Why?</button></div>'+body+'</section>'
- }).join('')
- if(focus)$('cards').querySelector('[data-view="'+focus+'"]')?.focus({preventScroll:true})
+ }).join(''))
 }
 $('cards').onclick=e=>{
  const key=e.target.dataset.view
