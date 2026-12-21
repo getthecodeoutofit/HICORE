@@ -22,7 +22,7 @@ with sync_playwright() as p:
  page.goto('http://127.0.0.1:'+str(server.server_port)+'/#m-hicore-node-2')
  page.wait_for_timeout(1600)
  print(errors,page.locator('#cht').inner_text(),page.locator('#rig-alert').inner_text())
- assert not errors and page.locator('#hc polygon').count()==0 and page.locator('#rig-cards .cc').count()==3 and page.locator('#rig-cards .ring text').all_text_contents()==['—']*3
+ assert not errors and page.locator('#hc polygon').count()==0 and page.locator('#rig-cards .cc').count()==3 and page.locator('#rig-cards .pf-health strong').all_text_contents()==['—']*3
  assert 'Forecast not ready yet' in page.inner_text('#rig-cards')
  assert 'If it breaks' not in page.inner_text('#rig-cards')
  labels=['Oil flow','Oil temperature','Filter pressure differential','Pump pressure differential','Hydraulic oil level','Pump vibration','Oil contamination']
@@ -90,13 +90,17 @@ with sync_playwright() as p:
  clean()
  page.goto(origin+'/#m-hicore-node-2')
  page.wait_for_selector('#rig-cards .pf-risk')
+ assert page.locator('#rig-cards .pf-risk .pf-tile').count()==12
+ assert page.locator('#rig-cards .pf-estimates .pf-tile').count()==6
+ assert not page.locator('#rig-cards .ccb svg, #rig-cards .ring').count()
  def top(selector):return page.locator(selector).bounding_box()['y']
  assert top('#event-outlook')<top('#machine-summary')<top('#rig-cards')<top('#rig-values')
- assert page.locator('#rig-cards .ring text').all_text_contents()==['50','100','100']
+ assert page.locator('#rig-cards .pf-health strong').all_text_contents()==['50','100','100']
  for key in ['pump','filter','oil']:
   page.click('[data-cv="'+key+':why"]')
- assert page.locator('#rig-cards .kr tbody tr').count()==9
- assert 'Reference' in page.inner_text('#rig-cards')
+ assert page.locator('#rig-cards .pf-reading').count()==9
+ assert 'Expected' in page.inner_text('#rig-cards')
+ assert 'Limit' in page.inner_text('#rig-cards')
  # Focus, the selected tab and its content must survive actual new sensor values.
  for view in ['why','pred']:
   selector='[data-cv="pump:'+view+'"]'
@@ -126,15 +130,19 @@ with sync_playwright() as p:
  assert 'Last saved forecast' in page.inner_text('#status')
  assert top('#events')<top('#cards')<top('#signals')
  page.click('[data-view="pump:why"]')
- assert 'Recorded' in page.inner_text('#cards .kr')
+ assert 'Recorded' in page.inner_text('#cards') and page.locator('#cards .pf-reading').count()==3
  tab=page.query_selector('[data-view="pump:why"]')
  page.evaluate('async()=>{await update();await update()}')
  assert tab.evaluate("e=>e===document.activeElement && e.getAttribute('aria-pressed')==='true'")
  clean()
+ # A sensor fault must not turn an earlier valid row into a "latest" reading.
+ page.evaluate('d=>show(d,true)',dict(bundle,live=dict(row,can_fault=True)))
+ assert not page.locator('#cards .pf-reading').count()
+ assert 'No valid readings' in page.inner_text('#cards')
  trained['stream']='other/device'
  page.goto(origin+'/#m-hicore-node-2')
  page.wait_for_selector('#rig-cards .cc')
- assert page.locator('#rig-cards .ring text').all_text_contents()==['—']*3
+ assert page.locator('#rig-cards .pf-health strong').all_text_contents()==['—']*3
  assert 'Last saved forecast' not in page.inner_text('#event-outlook')
  assert not errors,errors
  page.close()

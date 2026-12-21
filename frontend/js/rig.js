@@ -388,9 +388,9 @@ window.Rig = (() => {
     sensorPlot(m,p,spec.fields[channel],units[channel])
     const cards=$('rig-cards')
     const hybrid=display?.trained&&/^hicore-7-xgb-lstm-/.test(display.model_version)
-    $('pf-context').textContent=hybrid?(archived?'At last assessment · ':'')+Hydraulics.bandHelp:
+    $('pf-context').textContent=hybrid?(archived?'At last assessment · '+Hydraulics.bandHelp:''):
       !b.online?'Forecasts paused until readings resume.':m.sensor?'Verify the sensor connection before using predictions.':
-      !p?.trained?'Collecting readings while the hydraulics are warm and under load.':'Service outlook'
+      !p?.trained?'Allow 90 seconds of warm operation under load.':'Service outlook'
     const open=new Set([...cards.querySelectorAll('details[open]')].map(d=>d.dataset.part))
     const focused=cards.contains(document.activeElement)&&document.activeElement.closest('details')?.dataset.part
     const fragment=document.createDocumentFragment()
@@ -398,31 +398,35 @@ window.Rig = (() => {
     for(const {key,c,name,rank,time} of modelParts){
       if(!display?.trained||(hybrid&&(!time||rank<0))){
         const waiting=!b.online?'No current readings':m.sensor?'Check the sensor first':'Forecast not ready yet'
-        const why=!b.online?'Waiting for the machine to reconnect.':m.sensor?'Resolve the sensor alert before using these readings.':
-          'The model needs about 90 seconds of valid readings with warm hydraulics under load.'
+        const canCompare=b.online&&!m.sensor&&last?.sensor_ok===127&&!last.can_fault&&!last.issues?.length
+        const why=canCompare?Hydraulics.why(key,last,config):Hydraulics.pending(waiting)
         const slot=document.createElement('template')
-        slot.innerHTML=componentCard(key,'nd',null,'<b>'+waiting+'</b><p>'+Hydraulics.signs[key]+'</p>','<p>'+why+'</p>')
+        slot.innerHTML=componentCard(key,'nd',null,Hydraulics.pending(waiting),why)
         fragment.append(slot.content.firstElementChild)
         continue
       }
       if(hybrid){
         const idx={pump:4,filter:5,oil:2}[key]
-        const why=Hydraulics.why(key,display,archived?.row||last,config,!!archived)
+        const why=Hydraulics.why(key,archived?.row||last,config,!!archived)
         const button=document.createElement('button')
         button.type='button'
         button.className='pf-choose'
         button.dataset.channel=String(idx)
-        button.textContent='View '+names[idx].toLowerCase()+' graph'
+        button.textContent='View trend'
+        button.setAttribute('aria-label','View '+names[idx].toLowerCase()+' trend')
         const slot=document.createElement('template')
-        const forecast=Hydraulics.render(key,c,rank,time,!!archived)
+        const forecast=Hydraulics.render(time,c,rank,!!archived)
         const score=healthBand(rank,{[key]:c})
         slot.innerHTML=componentCard(key,['ok','plan','act'][rank],score,forecast,why,!!archived)
         const card=slot.content.firstElementChild
-        card.querySelector('.ccb').append(button)
+        const footer=document.createElement('div')
+        footer.className='pf-footer'
+        card.querySelector('.ccb').append(footer)
+        footer.append(button)
         if(rank>0&&!archived){
           const amount=document.createElement('small')
-          amount.textContent='If it breaks: ₹'+HC.COST[key].b(rates).toLocaleString('en-IN')
-          card.querySelector('.ccb').append(amount)
+          amount.textContent='Failure cost ₹'+HC.COST[key].b(rates).toLocaleString('en-IN')
+          footer.append(amount)
         }
         fragment.append(card)
         continue
@@ -455,7 +459,7 @@ window.Rig = (() => {
     }
     Hydraulics.updateCards(cards,fragment)
     if(focused)cards.querySelector('details[data-part="'+focused+'"] summary')?.focus({preventScroll:true})
-    const alert=archived?'':summary(m)
+    const alert=archived||hybrid?'':summary(m)
     if($('rig-alert').textContent!==alert)$('rig-alert').textContent=alert
   }
   function init(refresh){

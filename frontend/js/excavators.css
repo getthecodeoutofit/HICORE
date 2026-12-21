@@ -79,18 +79,9 @@
 #rig-alert:empty{display:none}
 #rig-cards .cc{min-width:0;overflow-wrap:anywhere}
 #rig-cards .cch h3{font-size:1.15em;margin:0}
-#rig-cards .ccb>small{display:block;margin-top:10px}
-.pf-events{list-style:none;padding:0;margin:0;font-size:.92rem}
-.pf-events li+li{margin-top:4px}
-#rig-cards .ccb .kr{table-layout:fixed;font-size:.82rem}
-#rig-cards .kr td{vertical-align:top;padding-right:5px}
-#rig-cards .kr th:first-child{width:39%}
-#rig-cards .ccb .pf-label{font-size:.84rem}
-#rig-cards .ccb .kr + p{margin-top:8px}
 @media(max-width:1020px){#rig-cards.cg{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}}
 @media(max-width:580px){
   .event-bands>div:last-child{grid-column:1/-1}
   .event-bands{gap:12px 8px}
   #rig-cards .cc{padding:14px}
-  #rig-cards .rw{flex-wrap:wrap}
 }

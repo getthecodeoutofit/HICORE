@@ -774,18 +774,10 @@ i.act{background:var(--act)}i.plan{background:var(--plan)}i.ok{background:var(--
 #rig-cards{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:stretch}
 #rig-cards .cbx{min-width:0;padding:16px;border:1px solid var(--line)}
 #rig-cards h3{margin:0 0 7px;text-transform:none;font-size:1.01em}
-#rig-cards .pf-label{font-size:.79em;color:var(--mut);line-height:1.45}
-.pf-card{display:block}
-.pf-hours{display:inline-block;font-size:1.75em;letter-spacing:-.04em;line-height:1.16;margin:8px 0 2px}
-.pf-card div.pf-label:nth-of-type(3){margin:15px 0 0}
-.pf-risk{display:block;margin:5px auto 12px;width:100%;max-width:460px;color:var(--signal);overflow:visible}
-.pf-risk text{font:600 12.7px system-ui;fill:var(--ink)}
-.pf-risk .pf-tick{fill:var(--mut);font-weight:400}
-.pf-step{border-top:1px solid var(--line);font-size:.86em;line-height:1.45;padding:11px 0 7px}
 #rig-alert{margin:.8em 0;font-size:.95em;font-weight:650}
 #rig-outlook{margin-top:1.1em}
 #rig-outlook .pf-context{color:var(--mut);font-size:.85em;margin:6px 0 0}
-#rig-cards .pf-choose{font:inherit;font-size:.83em;border:1px solid var(--line);border-radius:8px;color:var(--ink);background:var(--p);padding:9px 12px;cursor:pointer;margin-top:8px}
+#rig-cards .pf-choose{font:inherit;font-size:.83em;border:1px solid var(--line);border-radius:8px;color:var(--ink);background:var(--p);padding:9px 12px;cursor:pointer}
 #rig-cards .pf-choose:hover{background:var(--ndb)}
 @media(max-width:1020px){#rig-cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr))}}
-@media(max-width:620px){#rig-cards{grid-template-columns:1fr}.pf-risk{max-width:365px}}
+@media(max-width:620px){#rig-cards{grid-template-columns:1fr}}

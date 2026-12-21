@@ -883,12 +883,14 @@
   function cloudComponent(key, st, h, prediction, why, past = false) {
     const c = HC.COMP.find(item => item.key === key);
     const view = cv[cur.id+':'+key] || 'pred';
-    return componentFrame(c, st, h, view, view === 'pred' ? prediction : why, past);
+    return componentFrame(c, st, h, view, view === 'pred' ? prediction : why, past, true);
   }
-  function componentFrame(c, st, h, view, body, past = false) {
+  function componentFrame(c, st, h, view, body, past = false, compact = false) {
     const status = past ? `<span class="chip ${st}">${IC[st]}${({act:'Urgent',plan:'Service advised',ok:'Healthy'})[st]}</span>` : chip(st);
-    return `<article class="cc ${st}"><div class="cch"><h3>${esc(c.name)}</h3>${status}</div>
-      <div class="ccr">${ring(h, st, 104)}<span class="mut sm">Health out of 100</span></div>
+    const title = compact ? `<div><h3>${esc(c.name)}</h3>${Hydraulics.scoreLabel(h)}</div>` : `<h3>${esc(c.name)}</h3>`;
+    const gauge = compact ? '' : `<div class="ccr">${ring(h, st, 104)}<span class="mut sm">Health out of 100</span></div>`;
+    return `<article class="cc ${st}"><div class="cch">${title}${status}</div>
+      ${gauge}
       <div class="seg2" role="group" aria-label="${esc(c.name)} view"><button type="button" data-cv="${c.key}:pred" aria-pressed="${view === 'pred'}">${'<svg class="bi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 17 9 11.5l4 4 7.5-8"/><path d="M15 7.5h5.5V13"/></svg>'}Prediction</button><button type="button" data-cv="${c.key}:why" aria-pressed="${view === 'why'}">${'<svg class="bi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg>'}Why?</button></div>
       <div class="ccb">${body}</div></article>`;
   }

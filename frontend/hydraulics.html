@@ -15,11 +15,6 @@ select{color:var(--ink);background:var(--p);border:1px solid #44546a;padding:9px
 #mode{color:var(--ok);font-size:12px;letter-spacing:.055em;font-weight:650;text-transform:uppercase}#cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
 .card,.box{background:var(--p);border:1px solid var(--line);padding:18px;border-radius:15px;min-width:0}
 .card h3 span{font-size:12px;color:var(--signal);border:1px solid currentColor;border-radius:16px;padding:3px 9px}
-.pf-hours{display:inline-block;margin:11px 0 0;font-size:28px;letter-spacing:-.05em}
-.pf-card div.pf-label:nth-of-type(3){margin-top:14px}
-.pf-step{border-top:1px solid var(--line);margin-top:9px;padding-top:12px;font-size:14px;line-height:1.48}
-.pf-risk{display:block;color:var(--signal);width:100%;max-height:142px;margin:6px auto}
-.pf-risk text{font:600 12px system-ui;fill:var(--ink)}.pf-risk .pf-tick{fill:var(--mut)}
 #signals{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin:14px 0}
 #signals button{display:flex;flex-direction:column;align-items:flex-start;gap:6px;cursor:pointer;padding:10px;text-align:left;border:1px solid var(--line);background:#101827;color:var(--mut);border-radius:9px;font-size:12px}
 #signals button[aria-pressed=true]{border-color:var(--blue);color:var(--blue);background:#1c3149}
@@ -30,21 +25,12 @@ select{color:var(--ink);background:var(--p);border:1px solid #44546a;padding:9px
 @media(max-width:920px){#cards{grid-template-columns:repeat(auto-fit,minmax(248px,1fr))}#signals{grid-template-columns:repeat(4,minmax(0,1fr))}#events{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:560px){main{padding:16px 12px}h1{font-size:24px}.card,.box{padding:14px}#signals,#events{grid-template-columns:repeat(2,minmax(0,1fr))}label{flex:1 1 42%;min-width:120px}.row>div:first-child{flex-basis:100%}#plot{height:215px}#signals strong{font-size:14px}}
 #band-help{margin:6px 0 15px}
-.score{margin:16px auto 5px;width:98px;height:98px;border-radius:50%;padding:5px;background:conic-gradient(var(--signal) var(--fill),var(--line) 0)}
-.score strong{display:grid;place-items:center;height:100%;border-radius:50%;background:var(--p);font-size:24px}
-.score+p{text-align:center}
 .switch{display:flex;background:var(--bg);border-radius:10px;margin:14px 0;padding:4px}
 .switch button{cursor:pointer;flex:1;padding:9px 2px;border:0;color:var(--mut);background:transparent;font-weight:600;border-radius:7px}
 .switch button[aria-pressed=true]{background:var(--line);color:var(--ink)}
-.pf-events{list-style:none;padding:0;font-size:14px}.card h4{font-size:13px;color:var(--mut);margin:15px 0 8px}
-.rw{font-size:13px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px;margin:10px 0}.rw .v{font-weight:600}
-.bar{height:7px;width:100%;position:relative;background:var(--line);border-radius:4px}
-.bar i{display:block;height:100%;border-radius:4px}.bar u{position:absolute;top:-2px;bottom:-2px;border-left:2px solid var(--ink)}
-.kr{width:100%;font-size:13px;border-collapse:collapse;table-layout:fixed;margin-bottom:8px}
-.kr td,.kr th{border-bottom:1px solid var(--line);text-align:left;padding:7px 3px;vertical-align:top;overflow-wrap:anywhere}
-.kr th:first-child{width:41%}.kr .off td:nth-child(2){color:var(--plan);font-weight:bold}
 @media(max-width:560px){.event:last-child{grid-column:1/-1}#cards{grid-template-columns:1fr}}
 </style>
+<link rel="stylesheet" href="js/forecast-cards.css">
 </head>
 <body><main>
 <header><strong>HICORE</strong><span id="mode">Hydraulic monitoring</span><a href="https://hicore.vercel.app/#today">Open fleet dashboard</a></header>
@@ -132,10 +118,11 @@ function renderCards(){
    const lo=c?.rul?.q10,hi=c?.rul?.q90
    const range=ready&&h.valid(lo)&&h.valid(hi)&&lo<=c.rul_h&&c.rul_h<=hi&&Math.round(lo)<Math.round(hi)?[Math.round(lo),Math.round(hi)]:null
    const why=views.get(asset+k)===true
-   const body=why&&current.history.length?h.why(k,p,current.history.at(-1),profile,current.past):
-     ready?h.render(k,c,rank,{mid:c.rul_h,range},current.past):'<p>Estimate unavailable</p><p class="small">'+h.signs[k]+'</p>'
+   const body=why
+     ? (current.reading?h.why(k,current.reading,profile,current.past):h.pending('No valid readings'))
+     : (ready?h.render({mid:c.rul_h,range},c,rank,current.past):h.pending('Estimate unavailable'))
    return '<section class="card" style="--signal:var(--'+(ready?colour(c.status):'mut')+')"><h3>'+h.names[k]+' <span>'+(ready?status:'Pending')+'</span></h3>'+
-     '<div class="score" style="--fill:'+(score??0)+'%"><strong>'+(score??'—')+'</strong></div><p class="small">Health out of 100</p>'+
+     h.scoreLabel(score)+
      '<div class="switch" role="group" aria-label="'+h.names[k]+' view"><button data-view="'+k+':pred" aria-pressed="'+!why+'">Prediction</button>'+
      '<button data-view="'+k+':why" aria-pressed="'+why+'">Why?</button></div>'+body+'</section>'
  }).join(''))
@@ -149,10 +136,11 @@ $('cards').onclick=e=>{
 }
 function show(d,fresh,past=false){
  const p=d.prediction,l=d.live
- const valid=fresh&&p?.trained&&/^hicore-7-xgb-lstm-/.test(p.model_version)&&l?.pump_on&&l?.sensor_ok===127&&!l?.issues?.length&&!l?.can_fault&&
+ const reading=fresh&&l?.sensor_ok===127&&!l.issues?.length&&!l.can_fault?l:null
+ const valid=reading?.pump_on&&p?.trained&&/^hicore-7-xgb-lstm-/.test(p.model_version)&&
    p.asset_id===l.asset_id&&p.profile_hash===l.profile_hash&&p.thresholds_hash===l.thresholds_hash&&p.stream===l.source+'/'+l.fw_version&&
    p.observed_ms<=l.ts_epoch_ms&&l.ts_epoch_ms-p.observed_ms<=15000
- current={past:past||!!recorded,history:fresh?d.history.filter(r=>(recorded||(r.asset_id===l.asset_id&&r.source===l.source&&r.fw_version===l.fw_version&&r.profile_hash===l.profile_hash))&&r.sensor_ok===127&&!r.issues?.length&&!r.can_fault&&r.ts_epoch_ms<=l.ts_epoch_ms&&r.ts_epoch_ms>=l.ts_epoch_ms-90000):[],prediction:valid?p:null}
+ current={past:past||!!recorded,reading,history:fresh?d.history.filter(r=>(recorded||(r.asset_id===l.asset_id&&r.source===l.source&&r.fw_version===l.fw_version&&r.profile_hash===l.profile_hash))&&r.sensor_ok===127&&!r.issues?.length&&!r.can_fault&&r.ts_epoch_ms<=l.ts_epoch_ms&&r.ts_epoch_ms>=l.ts_epoch_ms-90000):[],prediction:valid?p:null}
  $('status').textContent=recorded?'Recorded readings · '+d.time+' elapsed':fresh?'Latest reading · '+new Date(l.ts_epoch_ms).toLocaleString():'Offline · No recent readings'
  $('subtitle').textContent='Excavator '+$('asset').value
  $('mode').textContent=recorded?'Recorded readings':past?'Forecast history':'Hydraulic monitoring'
