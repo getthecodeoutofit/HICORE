@@ -71,7 +71,7 @@
   /* A booked job keeps the mechanic's ID; take the name from the current list so a renamed mechanic shows the same everywhere. */
   if (Array.isArray(saved.jobs)) for (const j of saved.jobs) if (j && j.mech && HC.MECH[j.mech]) j.who = HC.MECH[j.mech].name;
   const S = {
-    showExcavators: saved.showExcavators !== false,
+    showExcavators: saved.includeAssigned === true,
     showSample: typeof saved.showSample === 'boolean' ? saved.showSample : C.showSampleFleet !== false,
     poll: [5, 15, 30, 60].includes(saved.poll) ? saved.poll : (C.fleetRefreshSec || 30),
     rates: Object.assign({}, HC.R0, saved.rates || {}),
@@ -80,7 +80,7 @@
     live: {},
     api: { state: 'connecting', roster: [], lastOk: null }
   };
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ showExcavators:S.showExcavators, showSample: S.showSample, poll: S.poll, rates: S.rates, alertState: S.alertState, jobs: S.jobs })); } catch (e) { /* storage blocked: work without it */ } };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ includeAssigned:S.showExcavators, showSample: S.showSample, poll: S.poll, rates: S.rates, alertState: S.alertState, jobs: S.jobs })); } catch (e) { /* storage blocked: work without it */ } };
   let sample = [];
   /* Demo replay: one sample machine develops a pump fault over a minute, for pitches. Never saved.
      Each customer replays it on one of their own healthy machines; the admin replays it on a Sample Mining
@@ -527,14 +527,14 @@
 
   function cardHealth(m) {
     if (m.st === 'nd' || m.sensor || m.bundle?.mismatch || (m.demo && EX.state === 'paused') || !Number.isFinite(m.h)) return '';
-    return `<span class="card-health">${ring(m.h, m.st, 86, true)}</span>`;
+    return `<span class="card-health"><small>Health</small><strong>${esc(m.h)} / 100</strong></span>`;
   }
 
   // Keep the forecast horizon separate from the service deadline.
   function ownerFocus(m, signal, part, booked) {
     if (m.sensor || m.bundle?.mismatch) return `<div class="machine-state">${esc(machineIssue(m, signal))}</div>`;
     const events = ownerForecast(m);
-    const event = events.find(e => e.state === 'indicated' || e.state === 'elevated') ||
+    const event = events.find(e => /failure/i.test(e.name) && ['indicated','elevated'].includes(e.state)) || events.find(e => e.state === 'indicated' || e.state === 'elevated') ||
       (!isFault(m) && events.find(e => e.state === 'watch'));
     const target = {pump:'pump', filter:'oil filter', oil:'hydraulic oil'}[m.f];
     const now = m.st === 'act' || m.svc?.kind === 'now';
@@ -549,7 +549,7 @@
     } else if (underLoadNeeded(m)) {
       outlook = m.svc?.kind === 'hours' ? 'Inspection in ' + m.svc.lo + '–' + m.svc.hi + ' operating hours' : 'Forecast resumes under load';
     } else if (m.bundle && !events.length && !part?.time) {
-      outlook = 'Collecting readings for a forecast';
+      outlook = Assessment.reason(m.bundle.currentForecast,m.bundle.live);
     } else if (events.length === cardEvents.length && !isFault(m)) {
       outlook = 'Low risk across pump, filter and oil';
     }
@@ -669,18 +669,22 @@
   function ownerToday(all, rows) {
     const offline = all.filter(m => m.st === 'nd');
     const issues = rows.filter(r => r.m.st !== 'nd' && (isFault(r.m) || r.m.sensor || r.severity));
-    const priority = issues.length ? issues.map(r => r.m) : all.filter(m => m.st !== 'nd');
+    const attention = new Set(issues.map(r => r.m.id));
+    const priority = all.filter(m => m.st !== 'nd' && (m.bundle || !attention.size || attention.has(m.id)));
     const current = (filt ? all.filter(m => cardStatus(m) === filt) : priority).sort(byRank);
     const missing = filt ? [] : offline;
     const waiting = missing.length > 0 && !current.length;
     $('th').textContent = 'Today · ' + HC.CUST[U().customer].name;
-    $('attention').textContent = filt ? SN[filt] : issues.length ? 'Needs your attention' : waiting ? 'Waiting for readings' : 'Machine health';
+    $('attention').textContent = filt ? SN[filt] : issues.length && issues.length===current.length ? 'Needs your attention' : waiting ? 'Waiting for readings' : 'Machine health';
     $('reset-cards').hidden = !filt;
     const foot = $('overview-foot');
     const markup = `<div class="acts"><a class="btn" href="#alerts">Alerts</a><a class="btn" href="#service">Service</a>${offline.length ? '<a class="btn" href="#units">Check units</a>' : ''}</div>`;
     if (foot.innerHTML !== markup && !foot.contains(document.activeElement)) foot.innerHTML = markup;
-    updateList('tc', current.map(m => machineCard(m)).join('') || `<p class="empty">${filt ? 'No machines match this condition.' : waiting ? 'Expand “Without current readings” below to check each machine.' : 'No machines in this selection. Check the site or <a href="#data">display settings</a>.'}</p>`);
+    updateList('tc', current.map(m => machineCard(m)).join('') || `<p class="empty">${filt ? 'No machines match this condition.' : waiting ? 'Select a machine below to view its saved forecast.' : 'No machines in this selection. Check the site or <a href="#data">display settings</a>.'}</p>`);
     $('offline-list').hidden = !missing.length;
+    if(waiting&&!$('offline-list').dataset.opened){
+      $('offline-list').open=true;$('offline-list').dataset.opened='1';
+    }
     $('offline-summary').textContent = 'Without current readings · ' + missing.length;
     updateList('offline-cards', missing.map(m => {
       const signal = Rig.cardSignal(m);
@@ -869,13 +873,24 @@
       big = m.sensor ? 'Check the sensor readings.' : isFault(m) ? Rig.outlook(m) || Rig.summary(m) : 'All normal.';
       sub = m.sensor ? 'Service forecast paused until the readings are reliable.' :
         part?.time ? isFault(m) ? 'Estimates use operating hours.' : Rig.outlook(m) : 'Live status only. Service forecast not ready yet.';
-      if (m.st === 'act') sub = 'Arrange an inspection now. ' + sub;
+      if (!m.sensor && !m.bundle.currentForecast?.trained) {
+        big=isFault(m)?Rig.summary(m):'Forecast pending';
+        sub=Assessment.reason(m.bundle.currentForecast,m.bundle.live);
+      } else if (!m.sensor && part?.time) {
+        big=diagnosis(m)?.title || (isFault(m)?Rig.summary(m):'Hydraulics within range');
+        sub=part.name+' · '+(part.rank===2?'Inspection advised':part.time.short+' estimated remaining');
+      }
     }
     if (m.bundle?.mismatch) { big = 'Readings paused.'; sub = 'Contact HICORE support.'; }
     if (m.demo && m.st === 'nd') { big = 'Updates paused.'; sub = m.reason; why = ''; }
     const was = m.hi && m.hi.length >= 15 ? m.hi[m.hi.length - 15] : null;
     const prices = part?.rank > 0 && HC.COST[part.key];
-    const figs = node ? `<dl class="figs">${m.h == null ? '' : `<div><dt>Health out of 100</dt><dd class="rg">${ring(m.h, m.st, 78)}</dd></div>`}<div><dt>Time to service</dt><dd>${m.st === 'act' ? 'Inspect now' : part?.time?.short || '—'}</dd></div>
+    const savedView=Rig.savedForecast(m.bundle);
+    if(node&&m.st==='nd'&&savedView){
+      big='Machine offline';
+      sub='Last reading · '+Assessment.time(m.bundle.live?.ts_epoch_ms||savedView.row.ts_epoch_ms);
+    }
+    const figs = savedView ? '<dl class="figs"><div><dt>Last assessment</dt><dd>Saved</dd><p>'+Assessment.time(savedView.p.observed_ms)+'</p></div></dl>' : node ? `<dl class="figs">${m.h == null ? '' : `<div><dt>Health out of 100</dt><dd class="rg">${ring(m.h, m.st, 78)}</dd></div>`}<div><dt>Time to service</dt><dd>${m.st === 'act' ? 'Inspect now' : part?.time?.short || '—'}</dd></div>
       ${prices ? `<div><dt>Fix now</dt><dd>${inr(prices.e(S.rates))}</dd><p>If it breaks: ${inr(prices.b(S.rates))}</p></div>` :
         `${m.h == null ? `<div><dt>Status</dt><dd>${m.sensor ? 'Check sensor' : m.bundle?.mismatch ? 'Paused' : SN[m.st]}</dd></div>` : ''}<div><dt>Last reading</dt><dd>${m.last == null ? '—' : esc(ago(m.last))}</dd></div>`}</dl>` :
       `<dl class="figs"><div><dt>Health out of 100</dt><dd class="rg">${ring(m.h, m.st === 'nd' ? 'nd' : m.st, 78)}</dd><p>${m.h == null ? 'no assessment yet' : was == null ? 'latest assessment' : was - m.h > 5 ? `down from ${was} two weeks ago` : 'steady over two weeks'}</p></div>
@@ -884,6 +899,13 @@
     const dq = m.sensor ? `<p class="dq">${IC.sc}<span><b>1 sensor needs checking: ${esc(m.sensor.toLowerCase())}.</b> ${esc(m.sensorWhy)}</span></p>` : '';
     $('machine-heading').innerHTML = `<div class="mhd"><div><p class="mut sm" style="margin:0">${esc(custOf(m).name)}${node ? '' : ' · ' + esc(m.type)} · ${esc(st.name)}</p><h1>${m.demo ? esc(m.demo.name) + ' · ' : ''}${esc(machineName(m.id))} ${srcTag(m)}</h1></div>${chip(m.st)}</div>`;
     $('machine-summary').innerHTML = `<div class="verdict ${m.st}"><div><p class="big">${esc(big)}</p><p>${esc(sub)}</p><div class="acts">${actBtns(m, true)}</div></div>${figs}</div>${dq}`;
+    const jump=$('node-jump');
+    jump.hidden=!node;
+    if(node){
+      const nodes=machines().filter(x=>/^hicore-node-[1-5]$/.test(x.id)).sort((a,b)=>a.id.localeCompare(b.id));
+      const html=nodes.map(x=>`<a class="${x.st}" href="#m-${esc(x.key)}"${x.id===m.id?' aria-current="page"':''}><i></i><span>Excavator </span>${x.id.slice(-1)}<small>${x.id.endsWith('-1')?'ESP32':'PC'}</small></a>`).join('');
+      if(jump.innerHTML!==html)jump.innerHTML=html;
+    }
     EX.panel(m, mechanic, esc);
     EX.eventPanel(m);
     $('standard-components').hidden = !!m.bundle;
@@ -1316,9 +1338,12 @@
     return ev.sort((a, b) => b.t - a.t);
   }
   function historyView() {
-    const all = events(), ids = [...new Set(all.map(e => e.m))].sort();
-    $('hm').innerHTML = '<option value="">All machines</option>' + ids.map(id => `<option value="${esc(id)}"${id === hm ? ' selected' : ''}>${esc(machineName(id))}</option>`).join('');
-    const from = hf ? pd(hf) : null, to = ht ? pd(ht) : null; if (to) to.setHours(23, 59, 59);
+    const all = events(), ids = [...visIds()].sort();
+    if(!ids.includes(hm))hm='';
+    const opts = '<option value="">All machines</option>' + ids.map(id => `<option value="${esc(id)}"${id === hm ? ' selected' : ''}>${esc(machineName(id))}</option>`).join('');
+    if($('hm').innerHTML!==opts)$('hm').innerHTML=opts;
+    $('hm').value=hm;
+    const from = hf ? pd(hf) : null, to = ht ? pd(ht) : null; if (to) to.setHours(23, 59, 59, 999);
     const list = all.filter(e => (!hm || e.m === hm) && (!from || e.t >= from) && (!to || e.t <= to));
     const u = U() || {}, cu = HC.CUST[u.customer] || {};
     $('hs').textContent = `${list.length} ${list.length === 1 ? 'event' : 'events'}${hm ? ' for ' + machineName(hm) : ''} · ${cu.code ? cu.code + ' · ' + (cu.name || '') + ' · ' : ''}as of ${fd(nowD())}, ${ft(nowD())}`;
@@ -1330,7 +1355,8 @@
       const m = byId(e.m);
       html += `<div class="he"${m ? ` data-go="m-${esc(m.key)}"` : ''}><time>${ft(e.t)}</time><span class="mid">${EXC}<span>${m ? `<a href="#m-${esc(m.key)}">${esc(machineName(e.m))}</a>` : esc(machineName(e.m))}<br><span class="sm mut">${esc(e.k)}</span></span></span><span><b>${esc(e.text)}</b>${e.sub ? `<br><span class="sm mut">${esc(e.sub)}</span>` : ''}</span>${chip(e.st)}</div>`;
     }
-    $('hl').innerHTML = html || '<p class="empty">No events match these filters.</p>';
+    if(from&&to&&from>to)html='<p class="empty">Check the start and end dates.</p>';
+    updateList('hl',html || '<p class="empty">No events match these filters.</p>');
   }
 
   /* ================= HOME: the fleet on a globe ================= */
@@ -1680,7 +1706,17 @@
       a.hidden = !(a.dataset.r || '').includes(RL[u.role]);
       if (a.getAttribute('href') === '#' + (mm ? home : v)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
-    if (mm) { cur = mm; if (mm.src === 'live' && !mm.linkOff) refreshOne(mm.id).then(() => { if (cur?.id === mm.id) render(); }); }
+    if(v==='history' && !EX.requested && cur?.bundle){
+      EX.requested=cur.id;EX.archiveMode='history';
+    }
+    if (mm) {
+      cur = mm;
+      if (mm.src === 'live' && !mm.linkOff) refreshOne(mm.id).then(() => {
+        if(cur?.id!==mm.id)return;
+        Rig.lookup(S.live[mm.id]?.bundle,render);
+        render();
+      });
+    }
     render();
     const key = mm ? h : v;
     if (key !== lastKey) {
@@ -1699,6 +1735,7 @@
   function earlyWarning(fresh,u) {
     const box=$('early-risk'), text=$('early-text');
     const risks = u?.role==='customer' ? fresh.map(a=>{
+      if(location.hash.startsWith('#m-')&&location.hash!=='#m-'+a.m)return null;
       const d=diagnosis(S.live[a.m]);
       return d?.notify && ['plan','act'].includes(a.st) && !dismissed.has(a.id) ? {a,d}:null;
     }).filter(Boolean).sort((x,y)=>Number(y.a.st==='act')-Number(x.a.st==='act')) : [];
@@ -1737,6 +1774,7 @@
     const name = v && v.v;
     if (!U()) return;
     if (name !== 'machine') cur = null;
+    if(name==='history') EX.syncArchive?.();
     if (name === 'customers') customersView();
     else if (name === 'lab') labView();
     else if (name === 'home') homeView();
@@ -1758,6 +1796,11 @@
 
   // Only use the existing role-filtered roster for display and archive choices.
   EX.visible = () => machines().filter(m=>m.demo);
+  EX.archiveAssets = () => [
+    ...Object.keys(C.liveMachines||{}).filter(id=>/^hicore-node-[1-5]$/.test(id)).map(id=>({id})).filter(sees),
+    ...EX.visible()
+  ];
+  EX.serviceFilter = id => {hm=id;hf=ht='';$('hf').value=$('ht').value='';historyView()};
   function refreshExcavators(force=false) {
     if (!S.showExcavators || !U() || U().role==='driver' || document.hidden) return;
     return EX.refresh(S.jobs, () => {

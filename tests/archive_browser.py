@@ -11,7 +11,7 @@ b=json.load(open('build/fixture.json'))
 def mock(route):
  q=parse_qs(urlparse(route.request.url).query)
  k=q['kind'][0]
- if k=='fleet':body=[b]
+ if k=='fleet':body=[b]+[dict(asset_id='hicore-node-'+str(n),history=[],prediction=None,live=None) for n in (1,3,4,5)]
  elif k=='status':body=b
  elif k in ['history','predictions']:
   a=q['machine'][0];end=int(q['before'][0])
@@ -40,7 +40,9 @@ with sync_playwright() as p:
  assert 'Excavator 2' in csv and 'hicore-node-' not in csv
  assert 'pump_vol_eff_index' not in csv and 'filter_dp_norm' not in csv
  assert len(csv.splitlines()[0].split(','))==11
- assert page.locator('#ar-table thead th').count()==10
+ assert page.locator('#ar-table thead th').count()==9  # time, condition, seven measurements
+ assert page.locator('#ar-asset option').count()==5
+ assert page.locator('#ar-tabs button').all_text_contents()==['Readings','Forecasts','Patterns','Service']
  page.evaluate("window.print=()=>document.body.dataset.printed=String(document.body.classList.contains('print-archive'))")
  page.click('#ar-print')
  assert page.locator('body').get_attribute('data-printed')=='true'
@@ -50,9 +52,14 @@ with sync_playwright() as p:
  assert page.locator('#ar-table').is_visible() and not page.locator('#hl').is_visible()
  page.emulate_media(media='screen')
  page.evaluate("document.body.classList.remove('print-archive')")
- page.select_option('#ar-kind','predictions')
- page.wait_for_function("document.querySelectorAll('#ar-table tbody tr').length===4")
- page.select_option('#ar-kind','history')
+ page.click('[data-ar=predictions]')
+ page.wait_for_function("document.querySelectorAll('#ar-table tbody tr').length===1")
+ assert not page.locator('.ar-graph').count()  # persistence fixture is not a trained estimate
+ page.click('[data-ar=patterns]')
+ page.wait_for_selector('#ar-stats')
+ page.click('[data-ar=service]')
+ assert page.input_value('#hm')=='hicore-node-2'
+ page.click('[data-ar=history]')
  page.select_option('#ar-asset','hicore-node-3')
  page.click('#ar-more')
  page.wait_for_function("document.querySelectorAll('#ar-table tbody tr').length===123")
@@ -61,9 +68,11 @@ with sync_playwright() as p:
  page.click('#ar-fetch')
  page.get_by_text('Check the start and end times.').wait_for()
  page.set_viewport_size({'width':390,'height':844})
+ page.click('#ar-dates')
  page.click('#ar-clear')
  page.locator('#ar-more').wait_for()
  print('Mobile body width',page.evaluate('document.body.scrollWidth'),errors)
+ assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
  assert not errors
  browser.close()
 server.shutdown()

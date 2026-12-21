@@ -40,14 +40,17 @@ select{color:var(--ink);background:var(--p);border:1px solid #44546a;padding:9px
 <label id="selectTime" hidden>Reading time<select id="when"></select></label></div>
 <p class="caption" id="status">Loading observations…</p>
 <div id="alerts" hidden></div>
+<div class="row"><a id="machine-return" href="/#today">Machine overview</a><button type="button" id="find-older" hidden>Search older forecasts</button></div>
 <section class="box" aria-label="Hydraulic risks"><div id="events"></div></section>
+<h2>Service windows</h2><div class="window-grid" id="service-grid"></div>
 <h2>Pump, filter and hydraulic oil</h2>
 <p class="small" id="band-help"></p><div id="cards"></div>
 <section class="box"><h2>Sensor forecasts</h2><p class="small">Choose a signal to inspect its readings and four future estimates.</p>
-<div id="signals"></div><svg id="plot" role="img" aria-label="Sensor readings"></svg><p id="readout"></p></section>
+<div id="signals"></div><svg id="plot" role="img" aria-label="Sensor readings"></svg><p id="readout"></p><div class="future-strip" id="future-summary" hidden></div></section>
 <footer class="small">Estimates assume a similar workload and no repairs. Field accuracy has not been established. Confirm warnings with an inspection and verify oil quality through analysis.</footer>
 </main>
 <script src="js/service-forecast.js"></script>
+<script src="js/assessment.js"></script>
 <script>
 const recorded=null;
 const $=k=>document.getElementById(k)
@@ -68,7 +71,7 @@ options.forEach(n=>$('asset').add(new Option('Excavator '+n,n)))
 const requested=new URLSearchParams(location.search).get('asset')
 if(options.includes(requested))$('asset').value=requested
 $('viewLabel').style.display=recorded?'none':'grid'
-if(!recorded&&new URLSearchParams(location.search).get('view')==='last')$('view').value='last'
+if(!recorded&&(new URLSearchParams(location.search).get('view')==='last'||new URLSearchParams(location.search).has('at')))$('view').value='last'
 if(recorded){
  const first=recorded[options[0]]
  first.forEach((x,i)=>$('when').add(new Option(x.time,i)))
@@ -79,15 +82,17 @@ function colour(s){return s==='critical'?'act':s==='warning'?'plan':'ok'}
 function graph(){
  if(!current)return
  const k=fields[index],u=units[index],svg=$('plot')
- const hist=current.history.map(r=>r[k]).filter(Number.isFinite)
- const f=(current.prediction?.curve||[]).filter(p=>[8,50,250,1000].includes(p.hours)&&p[k]?.length===3&&p[k].every(Number.isFinite))
+ Assessment.future($('future-summary'),current.prediction,k,u)
+ const series=current.history.filter(r=>Number.isFinite(r[k])).sort((a,b)=>a.ts_epoch_ms-b.ts_epoch_ms)
+ const hist=series.map(r=>r[k])
+ const f=Assessment.values(current.prediction,k).map(({hours,v})=>({hours,[k]:v}))
  const W=Math.max(250,svg.clientWidth),H=svg.clientHeight,top=26,bottom=H-32,left=42,right=W-22
  svg.setAttribute('viewBox','0 0 '+W+' '+H)
- if(!hist.length){svg.replaceChildren();$('readout').textContent='No valid data.';return}
+ if(!hist.length){svg.replaceChildren();svg.setAttribute('aria-label',labels[index]+' · No valid data');$('readout').textContent='No valid data.';return}
  const all=hist.concat(f.flatMap(p=>p[k])),lo=Math.min(...all),hi=Math.max(...all),pad=Math.max(.01,(hi-lo)*.13)
  const y=v=>top+(hi+pad-v)/(hi-lo+2*pad)*(bottom-top)
  const split=f.length?left+(right-left)*(W<500?.31:.54):right
- const x=i=>split+(right-split)*(i+1)/4
+ const x=i=>split+(right-split)*(Assessment.horizons.indexOf(f[i].hours)+1)/4
  const xy=(x,y)=>x+','+y
  const text=(x,y,t,anchor='middle',color='var(--mut)')=>'<text x="'+x+'" y="'+y+'" fill="'+color+'" text-anchor="'+anchor+'" font-size="'+(W<500?10:12)+'">'+t+'</text>'
  let html=''
@@ -95,8 +100,12 @@ function graph(){
    let z=lo-pad+(hi-lo+2*pad)*i/3
    html+='<path stroke="var(--line)" d="M'+left+' '+y(z)+'H'+right+'"/>'+text(left-6,y(z)+4,fmt(z),'end')
  }
- const pts=hist.map((v,i)=>xy(split-(split-left)*(hist.length-1-i)/Math.max(1,hist.length-1),y(v)))
- html+='<polyline points="'+pts.join(' ')+'" fill="none" stroke="var(--blue)" stroke-width="2"/>'+text(left,bottom+20,'Past','start')+text(split,bottom+20,current.past?'Saved':'Now')
+ const end=series.at(-1).ts_epoch_ms,span=Math.max(1,end-series[0].ts_epoch_ms)
+ const pts=series.map(r=>xy(split-(split-left)*(end-r.ts_epoch_ms)/span,y(r[k])))
+ const path=pts.map((pt,i)=>(i&&series[i].ts_epoch_ms-series[i-1].ts_epoch_ms<=7500?'L':'M')+pt).join(' ')
+ html+='<path d="'+path+'" fill="none" stroke="var(--blue)" stroke-width="2"/>'
+ html+=pts.map(pt=>'<circle cx="'+pt.split(',')[0]+'" cy="'+pt.split(',')[1]+'" r="1.6" fill="var(--blue)"/>').join('')
+ html+=text(left,bottom+20,'Past','start')+text(split,bottom+20,current.past?'Saved':'Now')
  if(f.length){
    let edge=j=>f.map((p,i)=>xy(x(i),y(p[k][j])))
    html+='<polygon points="'+[pts.at(-1),...edge(0),...edge(2).reverse()].join(' ')+'" fill="var(--ok)" opacity=".12"/><polyline points="'+[pts.at(-1),...edge(1)].join(' ')+'" fill="none" stroke="var(--ok)" stroke-width="2" stroke-dasharray="5 4"/>'
@@ -137,17 +146,19 @@ $('cards').onclick=e=>{
 function show(d,fresh,past=false){
  const p=d.prediction,l=d.live
  const reading=fresh&&l?.sensor_ok===127&&!l.issues?.length&&!l.can_fault?l:null
- const valid=reading?.pump_on&&p?.trained&&/^hicore-7-xgb-lstm-/.test(p.model_version)&&
+ const valid=Assessment.loaded(reading)&&p?.trained&&/^hicore-7-xgb-lstm-/.test(p.model_version)&&
    p.asset_id===l.asset_id&&p.profile_hash===l.profile_hash&&p.thresholds_hash===l.thresholds_hash&&p.stream===l.source+'/'+l.fw_version&&
    p.observed_ms<=l.ts_epoch_ms&&l.ts_epoch_ms-p.observed_ms<=15000
  current={past:past||!!recorded,reading,history:fresh?d.history.filter(r=>(recorded||(r.asset_id===l.asset_id&&r.source===l.source&&r.fw_version===l.fw_version&&r.profile_hash===l.profile_hash))&&r.sensor_ok===127&&!r.issues?.length&&!r.can_fault&&r.ts_epoch_ms<=l.ts_epoch_ms&&r.ts_epoch_ms>=l.ts_epoch_ms-90000):[],prediction:valid?p:null}
- $('status').textContent=recorded?'Recorded readings · '+d.time+' elapsed':fresh?'Latest reading · '+new Date(l.ts_epoch_ms).toLocaleString():'Offline · No recent readings'
- $('subtitle').textContent='Excavator '+$('asset').value
+ $('status').textContent=recorded?'Recorded readings · '+d.time+' elapsed':fresh?'Latest reading · '+Assessment.time(l.ts_epoch_ms):'Offline · No recent readings'
+ $('subtitle').textContent='Excavator '+$('asset').value+(valid?' · '+Assessment.model(p):'')
+ $('machine-return').href='/#m-hicore-node-'+$('asset').value
+ Assessment.service($('service-grid'),current.prediction,current.past)
  $('mode').textContent=recorded?'Recorded readings':past?'Forecast history':'Hydraulic monitoring'
  $('alerts').hidden=!!valid&&!past
- $('alerts').textContent=!fresh?'Predictions paused. Check the connection or select Last saved forecast.':'Waiting for a valid 30-second window of operating data.'
+ $('alerts').textContent=!fresh?'Predictions paused. Check the connection or select Last saved forecast.':Assessment.reason(p,l)
  if(past){
-  $('status').textContent=valid?'Last saved forecast · '+new Date(p.observed_ms).toLocaleString():'No matched forecast available in recent history.'
+  $('status').textContent=valid?'Saved forecast · '+Assessment.time(p.observed_ms):'No matched forecast available in recent history.'
   $('alerts').textContent=valid?($('view').value==='live'?'Offline. Showing the last saved assessment until readings resume.':'All estimates and alerts apply to the saved reading. Switch to Live for current status.'):''
  }
  renderCards()
@@ -163,41 +174,52 @@ function show(d,fresh,past=false){
  }))
  graph()
 }
-async function update(){
- const n=$('asset').value,rev=++revision
+let loading=null, before, snapshot=Number(new URLSearchParams(location.search).get('at'))
+if(!Number.isSafeInteger(snapshot)||snapshot<=0)snapshot=null
+async function update(more=false){
+ const n=$('asset').value,rev=++revision,id='hicore-node-'+n
  if(recorded){show(recorded[n][Number($('when').value)],true);return}
+ loading?.abort()
+ const request=loading=new AbortController()
+ const past=$('view').value==='last'
+ if(!recorded){
+   const url=new URL(location.href)
+   url.searchParams.set('asset',n)
+   if(past)url.searchParams.set('view','last');else url.searchParams.delete('view')
+   if(snapshot)url.searchParams.set('at',snapshot);else url.searchParams.delete('at')
+   if(url.href!==location.href)history.replaceState(null,'',url)
+ }
+ $('find-older').hidden=true
  try{
-  const r=await fetch('/api/data?kind=status&machine=hicore-node-'+n,{cache:'no-store',signal:AbortSignal.timeout(9000)})
-  const d=await r.json()
-  if(rev!==revision)return
-  if(!r.ok||d.asset_id!=='hicore-node-'+n||!Array.isArray(d.history))throw Error()
-  const age=(Number(r.headers.get('X-HICORE-Server-Time'))||Date.now())-d.live?.ts_epoch_ms
-  const offline=!d.live||age>120000
-  if($('view').value==='last'||(offline&&d.prediction?.trained)){
-   const match=p=>p?.trained&&/^hicore-7-xgb-lstm-/.test(p.model_version)&&p.asset_id===d.asset_id&&
-     d.history.some(s=>s.ts_epoch_ms===p.observed_ms&&s.asset_id===p.asset_id&&s.sensor_ok===127&&!s.issues?.length&&!s.can_fault&&s.pump_on&&
-       s.profile_hash===p.profile_hash&&s.thresholds_hash===p.thresholds_hash&&p.stream===s.source+'/'+s.fw_version)
-   let p=d.prediction
-   if(!match(p)&&$('view').value==='last'){
-    const r2=await fetch('/api/data?kind=predictions&machine='+d.asset_id,{cache:'no-store',signal:AbortSignal.timeout(9000)})
-    if(!r2.ok)throw Error()
-    const rows=await r2.json()
-    if(rev!==revision)return
-    p=rows.reverse().find(match)
+   if(past){
+     const result=await Assessment.saved(id,snapshot,request.signal,more?before:undefined,i=>{
+       if(rev===revision)$('status').textContent=i?'Checking earlier assessments…':'Loading saved assessment…'
+     })
+     if(rev!==revision)return
+     before=result.cursor
+     show(result.bundle||{},!!result.bundle,true)
+     $('find-older').hidden=!before
+     if(!result.bundle)$('status').textContent=before?'No trained estimate in this period. Search older forecasts.':snapshot?'No matching reading for this saved forecast.':'No matched forecast available.'
+     return
    }
-   if(!match(p)){show({},false,$('view').value==='last');return}
-   const history=d.history.filter(s=>s.asset_id===d.asset_id&&s.ts_epoch_ms<=p.observed_ms)
-   show({history,prediction:p,live:history.at(-1)},true,true)
-   return
-  }
-  if(d.live?.asset_id!==d.asset_id)throw Error()
-  show(d,age>=-5000&&age<=120000)
- }catch{if(rev===revision)show({},false,$('view').value==='last')}
+   const r=await fetch('/api/data?kind=status&machine='+id,{cache:'no-store',signal:AbortSignal.any([request.signal,AbortSignal.timeout(9000)])})
+   const d=await r.json()
+   if(rev!==revision)return
+   if(!r.ok||d.asset_id!==id||!Array.isArray(d.history)||d.live&&d.live.asset_id!==id)throw Error()
+   const age=(Number(r.headers.get('X-HICORE-Server-Time'))||Date.now())-d.live?.ts_epoch_ms
+   show(d,!!d.live&&age>=-5000&&age<=120000)
+ }catch{if(rev===revision){show({},false,past);$('status').textContent='Could not load readings. Retry or choose another machine.'}}
 }
-$('asset').onchange=()=>{index=({3:2,5:6})[$('asset').value]??5;if(!recorded)show({},false,$('view').value==='last');update()}
+$('find-older').onclick=()=>update(true)
+function changeMachine(){
+ before=null
+ if(!recorded)show({},false,$('view').value==='last')
+ update()
+}
+$('asset').onchange=()=>{snapshot=null;changeMachine()}
 $('when').onchange=update
-$('view').onchange=()=>{show({},false,$('view').value==='last');update()}
+$('view').onchange=()=>{snapshot=null;before=null;show({},false,$('view').value==='last');update()}
 window.addEventListener('resize',graph)
-$('asset').onchange()
+changeMachine()
 if(!recorded){let active=false;setInterval(async()=>{if(document.hidden||active||$('view').value==='last')return;active=true;try{await update()}finally{active=false}},5000)}
 </script></body></html>

@@ -23,7 +23,10 @@ with sync_playwright() as p:
  page.wait_for_timeout(1600)
  print(errors,page.locator('#cht').inner_text(),page.locator('#rig-alert').inner_text())
  assert not errors and page.locator('#hc polygon').count()==0 and page.locator('#rig-cards .cc').count()==3 and page.locator('#rig-cards .pf-health strong').all_text_contents()==['—']*3
- assert 'Forecast not ready yet' in page.inner_text('#rig-cards')
+ assert 'Collecting 30 s under load' in page.inner_text('#rig-cards')
+ assert page.locator('#node-jump a').count()==5
+ assert page.locator('#node-windows .window-item').count()==3
+ assert not page.locator('#node-future').is_visible()
  assert 'If it breaks' not in page.inner_text('#rig-cards')
  labels=['Oil flow','Oil temperature','Filter pressure differential','Pump pressure differential','Hydraulic oil level','Pump vibration','Oil contamination']
  assert page.is_visible('#rig-sensor')
@@ -43,7 +46,7 @@ with sync_playwright() as p:
  prediction['components']['pump'].update(status='warning',probabilities={'8':.42,'50':1},rul_h=9,rul={'q10':5,'q90':14})
  page.reload()
  page.wait_for_selector('#hc polygon',timeout=5000)
- assert 'Pump needs service in about 9 hours (between 5 and 14).' in page.inner_text('#mh')
+ assert '9 h' in page.inner_text('#mh')
  assert 'Pump vibration' in page.inner_text('#cht')
  assert page.locator('#event-outlook .event-bands>div').count()==5
  assert 'Pump failure' in page.inner_text('#event-outlook .elevated')
@@ -76,15 +79,17 @@ with sync_playwright() as p:
  bundle=dict(fixture,history=[row],prediction=trained)
  def owner_data(route):
   url=route.request.url
-  data=[] if 'source=demo' in url else [bundle] if 'kind=fleet' in url else bundle if 'kind=status' in url else []
+  if 'kind=predictions' in url:data=[dict(trained,ts_epoch_ms=trained['observed_ms'])]
+  elif 'kind=history' in url:data=[row]
+  else:data=[] if 'source=demo' in url else [bundle] if 'kind=fleet' in url else bundle if 'kind=status' in url else []
   route.fulfill(json=data,headers={'X-HICORE-Server-Time':str(now)})
  page.route('**/api/data?*',owner_data)
  def clean():
   assert not re.search(r'(?i)\b(demo|sample|test rigs?|lab|simulat\w*|synthetic|parts ok)\b',page.inner_text('body'))
   assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
  page.goto(origin+'/#today')
- page.wait_for_selector('#tc .fleet-metrics')
- assert page.locator('#tc .fleet-metric').count()==2
+ page.wait_for_selector('#tc .hydraulic-focus')
+ assert page.locator('#tc .hydraulic-readings dl>div').count()==7
  assert '50 / 100' in page.inner_text('#tc')
  assert not page.locator('.owner-board svg[role=img],.owner-board .machine-trend').count()
  clean()
@@ -124,10 +129,14 @@ with sync_playwright() as p:
  page.reload()
  page.wait_for_selector('#rig-cards .pf-risk')
  assert 'Last saved forecast' in page.inner_text('#event-outlook')
- assert 'Offline' in page.inner_text('#mh') and page.locator('#hc polygon').count()==0
+ assert 'Offline' in page.inner_text('#mh') and page.locator('#hc polygon').count()==1
+ assert 'Saved' in page.inner_text('#window-context')
+ assert page.locator('#node-future div').count()==4
  page.click('#hydraulic-link')
  page.wait_for_selector('#cards .pf-risk')
- assert 'Last saved forecast' in page.inner_text('#status')
+ assert 'Saved forecast' in page.inner_text('#status')
+ assert 'at='+str(trained['observed_ms']) in page.url
+ assert page.locator('#future-summary div').count()==4
  assert top('#events')<top('#cards')<top('#signals')
  page.click('[data-view="pump:why"]')
  assert 'Recorded' in page.inner_text('#cards') and page.locator('#cards .pf-reading').count()==3
@@ -170,9 +179,9 @@ with sync_playwright() as p:
   page.wait_for_function("!document.getElementById('rf').disabled")
  sign_in('jason@sem.example','today')
  page.wait_for_selector('#tc [data-go="m-hicore-node-2"]')
- assert 'Pump wearing out' in page.inner_text('#tc') and 'Return filter clogging' in page.inner_text('#tc')
+ assert 'Check the pump' in page.inner_text('#tc') and 'Check the oil filter' in page.inner_text('#tc')
  assert '9 h' in page.inner_text('#tc [data-go="m-hicore-node-2"]')
- assert page.locator('#tc .fleet-metric').count()>=4
+ assert page.locator('#tc .hydraulic-readings dl>div').count()>=14
  assert not page.locator('#tc .machine-trend, #tc .ring, .owner-board .owner-spark').count()
  assert not page.locator('#offline-list .machine-score').count()
  assert 'hicore-node-' not in page.inner_text('.view.on')

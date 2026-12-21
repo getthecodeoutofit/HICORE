@@ -48,15 +48,36 @@ window.Rig = (() => {
   }
   const healthBand=window.Hydraulics.healthBand
   // Keep archived records separate from the live assessment and all booking rules.
+  const previous=new Map()
+  const version=b=>[b.asset_id,b.live?.ts_epoch_ms,b.prediction?.observed_ms].join(':')
+  // Read older assessments once per offline interval, only for an open machine.
+  // Keep this cache out of the fleet, notifications and work orders.
+  async function lookup(b,refresh){
+    if(!b?.live||b.online||b.mismatch||!b.prediction||savedForecast(b)||!/^hicore-node-[1-5]$/.test(b.asset_id))return
+    const key=version(b),id=b.asset_id
+    if(previous.get(id)?.key===key)return
+    const entry={key,waiting:true}
+    previous.set(id,entry)
+    try{
+      const {bundle}=await Assessment.saved(id,null,AbortSignal.timeout(35000),b.live.ts_epoch_ms)
+      if(bundle&&previous.get(id)===entry){
+        const found=directSaved(bundle)
+        if(found)entry.value={...found,history:bundle.history}
+      }
+    }catch{/* The explicit forecast link can retry when connectivity returns. */}
+    finally{entry.waiting=false;if(previous.get(id)===entry&&location.hash==='#m-'+id)refresh()}
+  }
   function savedForecast(b){
+    if(!b||b.online||b.mismatch)return null
+    const prior=previous.get(b.asset_id)
+    return directSaved(b)||(prior?.key===version(b)?prior.value:null)
+  }
+  function directSaved(b){
     const p=b?.prediction
-    if(!b||b.online||b.mismatch||!p?.trained||!/^hicore-7-xgb-lstm-/.test(p.model_version)||
-      p.asset_id!==b.asset_id||p.profile_hash!==config.profile_hash||p.thresholds_hash!==config.thresholds_hash||
-      !Number.isSafeInteger(p.observed_ms)||p.observed_ms>HC.api.now()||!p.events)return null
+    if(!b||b.online||b.mismatch||!Assessment.available(p)||p.profile_hash!==config.profile_hash||
+      p.thresholds_hash!==config.thresholds_hash||p.observed_ms>HC.api.now())return null
     const row=b.history.find(r=>r.ts_epoch_ms===p.observed_ms&&r.asset_id===b.asset_id)
-    if(!row?.pump_on||row.can_fault||row.sensor_ok!==127||row.issues?.length||
-      row.profile_hash!==p.profile_hash||row.thresholds_hash!==p.thresholds_hash||
-      row.source+'/'+row.fw_version!==p.stream||!spec.fields.every(k=>Number.isFinite(row[k])))return null
+    if(!Assessment.matches(p,row,b.asset_id))return null
     const components=p.components||{}
     const rank=Math.max(states.indexOf(row.status),states.indexOf(p.status),
       ...Object.values(components).map(c=>states.indexOf(c?.status)),row.fault_flag?1:-1)
@@ -77,7 +98,7 @@ window.Rig = (() => {
     }
     const history=[...rows.values()].sort((a,b)=>a.ts_epoch_ms-b.ts_epoch_ms).slice(-90)
     const hybrid=/^hicore-7-xgb-lstm-/.test(p?.model_version||'')
-    const aligned=l?.pump_on && l?.sensor_ok===127 && !l?.can_fault && !l?.issues?.length &&
+    const aligned=Assessment.loaded(l) && l?.sensor_ok===127 && !l?.can_fault && !l?.issues?.length &&
       p?.thresholds_hash===config.thresholds_hash && p?.profile_hash===config.profile_hash &&
       p?.asset_id===id && p?.stream===l.source+'/'+l.fw_version &&
       p?.observed_ms<=l.ts_epoch_ms && l.ts_epoch_ms-p.observed_ms<=15000
@@ -135,29 +156,37 @@ window.Rig = (() => {
   function readingsFor(row){
     return Object.fromEntries(HC.rigChannels.map(([,,,,k])=>[k,validReading(row,k,spec.fields.indexOf(k))?row[k]:null]))
   }
-  function sensorPlot(m,p,k,unit){
+  function sensorPlot(m,p,k,unit,archived=null){
     const b=m.bundle
-    const history=b.mismatch?[]:b.history.map(r=>({t:r.ts_epoch_ms,v:validReading(r,k)?r[k]:null}))
+    // A previous run or pressure source cannot be part of this chart.
+    const ref=archived?.row||b.live||b.history.at(-1)
+    const series=archived?.history||b.history,rows=[]
+    for(let i=series.length-1;i>=0&&!b.mismatch;i--){
+      const r=series[i]
+      if(r.ts_epoch_ms>ref.ts_epoch_ms)continue
+      if(r.source!==ref.source||r.fw_version!==ref.fw_version||r.asset_id!==m.id)break
+      rows.push(r)
+    }
+    const history=rows.reverse().map(r=>({t:r.ts_epoch_ms,v:validReading(r,k)?r[k]:null}))
     const latest=history.at(-1), value=latest?.v
-    const future=(!b.online||!p?.trained||value==null||!Array.isArray(p?.curve)?[]:p.curve)
+    const future=(!b.online&&!archived||!p?.trained||value==null||!Array.isArray(p?.curve)?[]:p.curve)
       .filter(v=>config.profile.horizons.includes(v?.hours)&&Array.isArray(v[k])&&v[k].length===3&&
         v[k].every(Number.isFinite)&&v[k][0]<=v[k][1]&&v[k][1]<=v[k][2])
       .map(v=>({h:v.hours,v:v[k][1],range:v[k]})).sort((a,b)=>a.h-b.h)
-    const desc=b.online?'Recorded':'Earlier readings'
+    const desc=archived?'Saved assessment':b.online?'Recorded':'Earlier readings'
     const count=history.filter(d=>d.v!=null).length
     const label=names[channel]
     const title=value==null?label+' · '+(count?'Latest reading unavailable':'No readings yet'):
       (b.online?label+' now: ':'Last '+label.toLowerCase()+': ')+reading(value,unit)
-    const mode=future.length?'Dashed forecast at comparable load. Shading shows the estimated range. Horizons are spaced by category.':''
-    const breaks=history.some((r,i)=>i>0&&(r.t-history[i-1].t>120000||r.v==null))
-    const x=focus(m)
-    const related=x&&channels[x.key].includes(channel)
-    const own=parts(m).find(part=>channels[part.key].includes(channel))
+    const mode=future.length?'Dashed estimate · Shaded range · Horizons equally spaced':''
+    const breaks=history.some((r,i)=>i>0&&(r.t-history[i-1].t>7500||r.v==null))
+    const own=parts(archived?{bundle:{currentForecast:archived.p}}:m).find(part=>channels[part.key].includes(channel))
     const service=future.length&&own?.time?.range
     const note=[own?.time&&own.name+' estimated remaining '+own.time.short,desc+' · '+count+(count===1?' reading':' readings'),mode,breaks&&'Gaps in history',
       b.online&&latest&&'Updated '+clock(latest.t)].filter(Boolean).join(' · ')
     const limits=config.thresholds[k]
-    const qualified=channel!==5||b.history.at(-1)?.pump_on!==false&&!(b.history.at(-1)?.oil_temp_c<40&&value<config.profile.bypass)
+    const qualified=channel!==5||ref?.pump_on!==false&&!(ref?.oil_temp_c<40&&value<config.profile.bypass)
+    Assessment.future($('node-future'),future.length?p:null,k,unit)
     showPlot({id:m.id+'-'+k,history,future,unit,title,note,limits:qualified&&limits,
       service,marker:b.online?'Latest':'Last',kind:'Forecast'})
   }
@@ -195,8 +224,8 @@ window.Rig = (() => {
     const split=future.length?left+(right-left)*(narrow ? .53 : .65):right
     const y=v=>top+(hi-v)/(hi-lo)*(bottom-top)
     const first=history[0].t,last=history.at(-1).t
-    const spacing=(split-left)/Math.max(1,history.length-1)
-    const observed=history.map((d,i)=>({...d,x:split-(history.length-1-i)*spacing}))
+    const scale=(split-left)/Math.max(1,last-first)
+    const observed=history.map(d=>({...d,x:split-(last-d.t)*scale}))
     const projected=future.map((d,i)=>({...d,x:split+(i+1)*(right-split)/future.length}))
     const points=observed.filter(d=>d.v!=null).concat(projected)
     const signature=JSON.stringify([id,W,marker,kind,limits,service,history,future])
@@ -237,17 +266,17 @@ window.Rig = (() => {
     const time=t=>last-first>=86400000?new Date(t).toLocaleDateString('en-IN',{day:'numeric',month:'short'})+' '+clock(t).slice(0,5):clock(t)
     const n=Math.min(history.length-1,Math.floor((split-left)/(last-first>=86400000?145:98)))
     for(let j=0;j<n;j++){
-      const pt=observed[Math.round((history.length-1)*j/n)]
+      const pt={t:first+(last-first)*j/n,x:left+(split-left)*j/n}
       html+=tick(pt.x,bottom+21,time(pt.t),j===0?'start':'middle')
     }
     html+=`<line x1="${split}" x2="${split}" y1="${top}" y2="${bottom}" stroke="var(--ink)" opacity=".5" stroke-dasharray="3 4"/>`
     html+=tick(split,bottom+21,marker,'middle',true)
     const xy=d=>d.x+','+y(d.v)
-    const line=(pts,extra='')=>`<polyline fill="none" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${pts.map(xy).join(' ')}" ${extra}/>`
+    const line=(pts,extra='')=>`<polyline fill="none" stroke="${extra?'var(--ok)':'var(--lk)'}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${pts.map(xy).join(' ')}" ${extra}/>`
     const head=observed.at(-1)
     if(projected.length&&head.v!=null){
       const edge=i=>projected.map(d=>d.x+','+y(d.range[i]))
-      html+=`<polygon fill="var(--ink)" opacity=".13" points="${[xy(head),...edge(0),...edge(2).reverse()].join(' ')}"/>`
+      html+=`<polygon fill="var(--ok)" opacity=".14" points="${[xy(head),...edge(0),...edge(2).reverse()].join(' ')}"/>`
       html+=line([head,...projected],'stroke-dasharray="6 5"')
       if(Array.isArray(service)&&service.length===2&&service.every(Number.isFinite)&&
         service[0]>=0&&service[0]<service[1]&&service[1]<=projected.at(-1).h){
@@ -273,7 +302,7 @@ window.Rig = (() => {
     const segments=[]
     let segment=[]
     for(const d of observed){
-      if(d.v==null||(segment.length&&d.t-segment.at(-1).t>120000)){
+      if(d.v==null||(segment.length&&d.t-segment.at(-1).t>7500)){
         if(segment.length)segments.push(segment)
         segment=[]
       }
@@ -320,7 +349,7 @@ window.Rig = (() => {
   }
 
   const channels={pump:[4,6,1],filter:[5],oil:[0,2,3]}
-  let selectedAsset,manual=false
+  let manual=false
   function defaultChannel(m,keys){
     const x=focus(m),l=m.bundle.live
     if(!x)return 0
@@ -361,6 +390,8 @@ window.Rig = (() => {
     const box=$('rig-controls'),b=m.bundle
     box.hidden=!b
     $('rig-outlook').hidden=!b
+    $('node-service').hidden=!b
+    $('node-future').hidden=true
     if(!b){
       if(chart){
         chart=lastPlot=null
@@ -371,21 +402,25 @@ window.Rig = (() => {
       }
       return
     }
-    $('rig-asset').value=b.asset_id
+    const asset=$('rig-asset')
+    const allowed=HC.excavators.archiveAssets?.().map(x=>x.id).filter(id=>/^hicore-node-[1-5]$/.test(id))||[m.id]
+    if([...asset.options].map(o=>o.value).join('|')!==allowed.join('|'))asset.replaceChildren(...allowed.map(id=>new Option(HC.machineName(id),id)))
+    asset.value=b.asset_id
     const archived=savedForecast(b),historical=!b.online
-    $('hydraulic-link').href='/hydraulics.html?asset='+b.asset_id.slice(-1)+(historical?'&view=last':'')
-    $('hydraulic-link').textContent=historical?'View last forecast':'Open forecast view'
-    const last=b.live||b.history.at(-1)
+    const last=archived?.row||b.live||b.history.at(-1)
     const p=m.sensor?null:b.currentForecast
     const display=archived?.p||p
-    $('rig-summary').textContent=[source(m),last?'Last reading '+stamp(last.ts_epoch_ms):'Waiting for the first reading'].join(' · ')
-    if(selectedAsset!==m.id){
-      selectedAsset=m.id
-      manual=false
-    }
+    Assessment.service($('node-windows'),display,!!archived)
+    const usable=Assessment.available(display)
+    $('window-context').textContent=usable?[archived?'Saved · '+stamp(display.observed_ms):'Operating hours',Assessment.model(display)].join(' · '):
+      !b.online?(previous.get(b.asset_id)?.waiting?'Looking for a saved forecast…':'Offline · Estimates paused'):Assessment.reason(p,last)
+    $('hydraulic-link').href='/hydraulics.html?asset='+b.asset_id.slice(-1)+(archived?'&view=last&at='+display.observed_ms:!usable||historical?'&view=last':'')
+    $('hydraulic-link').textContent=usable&&!historical?'Open forecast view':'View last forecast'
+    $('rig-history').hidden=$('rig-patterns').hidden=!['customer','admin'].includes(HC.auth.user()?.role)
+    $('rig-summary').textContent=[archived?'At saved assessment':source(m),last?stamp(last.ts_epoch_ms):'Waiting for the first reading'].join(' · ')
     if(!manual)$('rig-sensor').value=channel=defaultChannel(m,spec.fields)
     HC.renderReadings($('rig-values'),HC.rigChannels,b.mismatch?{}:readingsFor(last))
-    sensorPlot(m,p,spec.fields[channel],units[channel])
+    sensorPlot(m,display,spec.fields[channel],units[channel],archived)
     const cards=$('rig-cards')
     const hybrid=display?.trained&&/^hicore-7-xgb-lstm-/.test(display.model_version)
     $('pf-context').textContent=hybrid?(archived?'At last assessment · '+Hydraulics.bandHelp:''):
@@ -480,9 +515,6 @@ window.Rig = (() => {
         menu.add(new Option(names[index],String(index)))
       }
     })
-    for(const id of Object.keys(HICORE_CONFIG.liveMachines)){
-      if(/^hicore-node-[1-5]$/.test(id))$('rig-asset').add(new Option(HC.machineName(id),id))
-    }
     $('rig-asset').onchange=e=>{location.hash='m-'+e.target.value}
     menu.onchange=e=>{
       manual=true
@@ -502,5 +534,5 @@ window.Rig = (() => {
     }
     connect()
   }
-  return {ready,map,render,init,summary,readingsFor,savedForecast,outlook,source,focus,parts,cardSignal}
+  return {ready,get config(){return config},map,render,init,summary,lookup,readingsFor,savedForecast,outlook,source,focus,parts,cardSignal}
 })()

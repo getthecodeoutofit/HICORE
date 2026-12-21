@@ -175,8 +175,13 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  <a href="#today" class="back">&larr; All machines</a>
  <div id="mh">
  <div id="machine-heading"></div>
+ <nav id="node-jump" class="node-jump" aria-label="Switch excavator" hidden></nav>
  <section class="cbx" id="event-outlook" hidden aria-label="Hydraulic forecasts"></section>
  <div id="machine-summary"></div>
+ <section id="node-service" class="node-service" aria-labelledby="window-heading" hidden>
+   <div class="ex-head"><h2 id="window-heading">Service windows</h2><span id="window-context" class="sm mut"></span></div>
+   <div id="node-windows" class="window-grid"></div>
+ </section>
  </div>
  <section class="comp" id="standard-components" aria-labelledby="comp-h"><h2 id="comp-h">Pump, filter and hydraulic oil</h2><div class="cg" id="mcomp"></div></section>
  <section class="comp" id="rig-outlook" hidden aria-labelledby="rig-parts-title"><div class="ex-head"><h2 id="rig-parts-title">Pump, filter and hydraulic oil</h2><a class="btn" id="hydraulic-link" href="/hydraulics.html">Open forecast view</a></div><div class="pf-context" id="pf-context"></div><p id="rig-alert" role="status"></p><div class="cg" id="rig-cards"></div></section>
@@ -195,7 +200,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  </section>
  <div class="cbx" id="mwhen">
   <div id="rig-controls" hidden>
-   <div class="ex-head"><h2>Hydraulic readings</h2><a class="btn" href="#history" id="rig-history">View history</a></div>
+   <div class="ex-head"><h2>Hydraulic readings</h2><div class="acts"><a class="btn" href="#history" id="rig-patterns">Pattern history</a><a class="btn" href="#history" id="rig-history">Reading history</a></div></div>
    <div id="rig-summary" class="mut sm"></div>
    <div class="hydraulic-values" id="rig-values"></div>
    <div class="acts rig-tools" id="rig-tools">
@@ -206,6 +211,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
   <h2 id="cht">Health over the last 30 days</h2>
   <p id="chs" class="mut sm"></p>
   <div class="cb" id="cb"><svg id="hc" role="img"></svg><div class="tip" id="tip" hidden></div></div>
+  <div class="future-strip" id="node-future" aria-label="Forecast values and ranges by operating hour" hidden></div>
   <div id="mrisk"></div>
  </div>
  <div class="cbx" id="mdo"></div>
@@ -271,29 +277,42 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 </div></section>
 
 <section class="view" data-v="history"><div class="wrap pg">
- <h1>History</h1>
- <section class="cbx" id="archive" hidden>
-  <div class="th"><div><h2 id="ar-title">Stored readings</h2><p id="ar-summary" class="mut sm" role="status"></p></div>
-  <div class="tbar no-print">
-    <button class="btn" type="button" id="ar-csv" disabled>Download CSV</button>
-    <button class="btn pri" type="button" id="ar-print" disabled>Print / Save PDF</button>
-  </div></div>
-  <div class="tbar no-print">
-   <label>Asset<select id="ar-asset"></select></label>
-   <label>Records<select id="ar-kind"><option value="history">Sensor readings</option><option value="predictions">Forecasts</option></select></label>
-   <label>From (local)<input type="datetime-local" id="ar-from" step="1"></label>
-   <label>Through (local)<input type="datetime-local" id="ar-to" step="1"></label>
-   <button class="btn pri" id="ar-fetch" type="button">Fetch records</button>
-   <button class="btn" id="ar-clear" type="button">Latest</button>
+ <div class="history-title"><div><h1>History</h1><p class="mut sm" id="ar-zone"></p></div>
+ <div class="acts no-print" id="ar-actions">
+   <button class="btn" type="button" id="ar-csv" disabled><svg viewBox="0 0 24 24" class="bi" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>CSV</button>
+   <button class="btn pri" type="button" id="ar-print" disabled>Print / Save PDF</button>
+ </div></div>
+ <div id="ar-tabs" class="ar-tabs no-print" role="group" aria-label="History view">
+   <button type="button" data-ar="history" aria-pressed="true">Readings</button>
+   <button type="button" data-ar="predictions" aria-pressed="false">Forecasts</button>
+   <button type="button" data-ar="patterns" aria-pressed="false">Patterns</button>
+   <button type="button" data-ar="service" aria-pressed="false">Service</button>
+ </div>
+ <section id="archive" hidden>
+  <div class="ar-filters no-print">
+    <label>Machine<select id="ar-asset"></select></label>
+    <button id="ar-dates" class="btn" type="button" aria-expanded="false" aria-controls="ar-from ar-to">Dates</button>
+    <label class="ar-date">From<input type="datetime-local" id="ar-from" step="1"></label>
+    <label class="ar-date">Through<input type="datetime-local" id="ar-to" step="1"></label>
+    <div class="acts"><button class="btn pri" id="ar-fetch" type="button">Apply</button>
+    <button class="btn" id="ar-clear" type="button">Latest</button></div>
   </div>
-  <p class="sm mut" id="ar-range"></p>
-  <div class="scroll" id="ar-table" hidden><table><thead></thead><tbody></tbody></table></div>
-  <button type="button" id="ar-more" class="btn no-print" hidden>Load older records</button>
+  <div id="ar-stats" class="ar-stats" hidden></div>
+  <section class="ar-body">
+    <div class="ar-sub"><div><h2 id="ar-title">Sensor readings</h2><p class="sm mut" id="ar-summary" role="status"></p></div>
+    <div class="acts no-print"><label id="ar-focus-label" hidden><span class="sm mut">Show</span> <select id="ar-focus" aria-label="Filter loaded records"></select></label>
+    <a id="ar-last" hidden>Last forecast</a><a href="#today" id="ar-open">View machine</a></div></div>
+    <div id="ar-empty" class="ar-empty" hidden></div>
+    <div class="scroll" id="ar-table" hidden><table><thead></thead><tbody></tbody></table></div>
+    <div class="ar-end"><span id="ar-range" class="sm mut"></span><button type="button" id="ar-more" class="btn no-print" hidden>Load older records</button></div>
+  </section>
  </section>
+ <section id="ar-service" hidden>
  <div class="th"><div><h2>Service events</h2><p class="mut" id="hs"></p></div>
  <div class="tbar no-print"><label for="hm">Machine<select id="hm"></select></label><label for="hf">From<input type="date" id="hf"></label><label for="ht">To<input type="date" id="ht"></label>
  <button class="btn pri" id="hx" type="button"><svg class="bi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M5 19.5h14"/></svg>Export PDF</button></div></div>
  <div class="hl" id="hl"></div>
+ </section>
 </div></section>
 
 <section class="view" data-v="savings"><div class="wrap pg">
@@ -329,7 +348,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  <p class="mut sm" id="dm-d"></p>
  <div class="acts"><button class="btn pri" id="dm-start" type="button">Start walkthrough</button></div>
  <h2>Display</h2>
- <label class="check" for="o-excavators"><input type="checkbox" id="o-excavators"> Show assigned excavators on the dashboard and globe</label>
+ <label class="check" for="o-excavators"><input type="checkbox" id="o-excavators"> Show additional assigned machines</label>
  <label class="check" for="o-sample"><input type="checkbox" id="o-sample"> Show additional fleet records</label>
  <label class="row" for="o-poll">Refresh every <select id="o-poll"><option value="5">5 seconds</option><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select></label>
  <button class="btn" id="rs" type="button">Reset local alerts, jobs and costs</button>
@@ -360,10 +379,12 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 <script src="js/globe.js"></script>
 <script src="js/auth.js"></script>
 <script src="js/service-forecast.js"></script>
+<script src="js/assessment.js"></script>
 <script src="js/rig.js"></script>
 <script src="js/api.js"></script>
 <script src="js/excavators.js"></script>
 <script src="js/app.js"></script>
+<script src="js/history-patterns.js"></script>
 <script src="js/archive.js"></script>
 </body>
 </html>
