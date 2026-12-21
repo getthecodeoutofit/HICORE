@@ -89,6 +89,72 @@ window.Hydraulics = (() => {
     }).join('')
     return '<div><div class="pf-caption">'+(past?'Recorded':'Latest')+' readings</div><dl class="pf-readings">'+readings+'</dl></div>'
   }
+  // These are measured associations and candidate checks, not causal attributions.
+  const checks = {
+    vibration_rms_mms:['Pump vibration','mm/s','Verify the sensor mount, then check pump bearings and coupling alignment.'],
+    pump_vol_eff_index:['Flow vs expected','×','Check inlet restriction and pump leakage at comparable load.'],
+    filter_dp_bar:['Filter pressure drop','bar','Verify filter ΔP at matched flow and temperature. Check the element and bypass valve.'],
+    oil_level_pct:['Oil level','%','Verify level and sensor calibration. Look for leaks.'],
+    oil_temp_c:['Oil temperature','°C','Verify the temperature probe and cooler airflow.'],
+    oil_cleanliness_iso4um:['Contamination','ISO est.','Confirm with an oil sample. Check the breather and filter.']
+  }
+  const targets={pump:['pump_failure','pump_wear'],filter:['filter_failure','filter_clogging'],oil:['oil_degradation']}
+  const fallback={pump:'vibration_rms_mms',filter:'filter_dp_bar',oil:'oil_cleanliness_iso4um'}
+  const num=v=>Number.isFinite(v)?String(+v.toFixed(2)):'—'
+  const safe=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+  function diagnostic(p,row,key){
+    if(!p||!row||!targets[key])return null
+    const hits=(Array.isArray(p.patterns?.[key])?p.patterns[key]:[]).filter(e=>Object.hasOwn(checks,e.field)&&
+      [e.current,e.limit,e.extreme,e.hits,e.episodes,e.longest_s,e.total_s,e.window_s].every(Number.isFinite))
+    const primary=hits.find(e=>e.active&&e.persistent)||hits.find(e=>e.active)||hits[0]
+    const event=targets[key].find(id=>p.trained&&['indicated','elevated'].includes(p.events?.[id]?.state))
+    const component=p.components?.[key]
+    const risk=component?.status==='critical'||component?.status==='warning'
+    if(!primary&&!event&&!risk)return null
+    const field=primary?.field||fallback[key]
+    const [name,unit,step]=checks[field]
+    const state=event&&p.events[event]
+    const title=state?(eventNames[event]+(state.state==='elevated'?' risk · next '+num(state.hours)+' operating h':' pattern now')):
+      primary?name+' · '+({recurring:'recurring',sustained:'sustained',above_limit:'limit crossed',cleared:'back in range'}[primary.kind]||'check reading'):names[key]+' · service risk'
+    const evidence=hits.map(e=>{
+      const [label,u]=checks[e.field]
+      const dir=['oil_level_pct','pump_vol_eff_index'].includes(e.field)?'low':'peak'
+      const count=e.window_s===0?'First observation':e.episodes+' '+(e.episodes===1?'episode':'episodes')+' in '+num(e.window_s)+' s'
+      const detail=e.episodes===1&&e.longest_s>0?'observed for '+num(e.longest_s)+' s':e.longest_s>0?'longest '+num(e.longest_s)+' s · total '+num(e.total_s)+' s':e.hits===1?'one reading':'separate readings'
+      return {label,reading:dir+' '+num(e.extreme)+' '+u+' · limit '+num(e.limit)+' '+u,
+        pattern:count+' · '+detail+(e.active?'':' · now in range')}
+    })
+    if(!evidence.length)evidence.push({label:name,reading:num(row[field])+' '+unit,pattern:'Model estimate · no recent limit crossing'})
+    const generated=row.filter_dp_source==='random'||row.pump_dp_source==='random'
+    const replay=row.fw_version==='wroom-v6-replay'
+    const origin=replay?'Reference sequence':generated?'Generated pressure · '+[row.filter_dp_source==='random'?'filter':'',row.pump_dp_source==='random'?'pump':''].filter(Boolean).join(' and '):row.fw_version?.startsWith('wroom-v6-')?'Pressure from controls':''
+    const confirm=primary&&!primary.persistent&&!risk&&!event
+    const first=confirm?'Check for another crossing under similar load.':step
+    return {key,title,evidence,first,origin,priority:(component?.status==='critical'?8:0)+(event?.includes('failure')?4:event?3:primary?.persistent?2:risk?1:0),
+      token:key+'-'+(event||field)+'-'+(state?.state||(primary?.persistent?'pattern':'limit'))+'-'+component?.status,
+      notify:!!event||hits.some(e=>e.persistent)||component?.status==='critical'||(risk&&p.trained&&!primary)}
+  }
+  function guidance(p,row,key){
+    const x=diagnostic(p,row,key)
+    if(!x)return ''
+    return '<section class="pf-inspect"><strong>'+safe(x.title)+'</strong>'+
+      x.evidence.map(e=>'<div><b>'+safe(e.label)+'</b> · '+safe(e.reading)+'<br>'+safe(e.pattern)+'</div>').join('')+
+      '<div><b>First check</b> · '+safe(x.first)+'</div>'+(x.origin?'<small>'+safe(x.origin)+'</small>':'')+'</section>'
+  }
+  function brief(m,now){
+    const b=m?.bundle,p=b?.currentForecast,r=b?.live
+    if(!b?.online||m.sensor||!p||!r?.pump_on||r.sensor_ok!==127||r.can_fault||r.issues?.length||
+      m.id!==p.asset_id||r.asset_id!==p.asset_id||p.stream!==r.source+'/'+r.fw_version||
+      !Number.isFinite(p.observed_ms)||p.observed_ms>r.ts_epoch_ms||r.ts_epoch_ms-p.observed_ms>15000||
+      now-p.observed_ms>30000||p.observed_ms>now+5000)return
+    const results=keys.map(k=>diagnostic(p,r,k)).filter(Boolean).sort((a,b)=>b.priority-a.priority)
+    if(!results.length)return
+    const top=results[0],at=new Date(p.observed_ms).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'medium'})+' IST'
+    const sections=results.map(x=>[x.title,...x.evidence.map(e=>e.label+' · '+e.reading+' · '+e.pattern),'First check · '+x.first].join('\n'))
+    const text=[at,top.origin,...sections].filter(Boolean).join('\n')
+    return {title:top.title,summary:[top.title,top.evidence[0].pattern,top.origin].filter(Boolean).join(' · '),notify:results.some(x=>x.notify),
+      token:results.filter(x=>x.notify).map(x=>x.token).sort().join('|'),text,observed:p.observed_ms}
+  }
   const bandHelp='Estimates in operating hours'
   const pending=message=>'<div class="pf-pending">'+message+'</div>'
   // The component order is fixed. Keep tabs, focus and unchanged readings
@@ -127,5 +193,5 @@ window.Hydraulics = (() => {
     shell.append(next)
     sync(container,shell)
   }
-  return {keys,names,label,render,valid,scoreLabel,pending,healthBand,why,bandHelp,eventNames,stateNames,eventState,updateCards}
+  return {guidance,brief,keys,names,label,render,valid,scoreLabel,pending,healthBand,why,bandHelp,eventNames,stateNames,eventState,updateCards}
 })()

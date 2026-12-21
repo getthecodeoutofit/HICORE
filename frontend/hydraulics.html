@@ -119,7 +119,7 @@ function renderCards(){
    const range=ready&&h.valid(lo)&&h.valid(hi)&&lo<=c.rul_h&&c.rul_h<=hi&&Math.round(lo)<Math.round(hi)?[Math.round(lo),Math.round(hi)]:null
    const why=views.get(asset+k)===true
    const body=why
-     ? (current.reading?h.why(k,current.reading,profile,current.past):h.pending('No valid readings'))
+     ? (current.reading?h.why(k,current.reading,profile,current.past)+h.guidance(p,current.reading,k):h.pending('No valid readings'))
      : (ready?h.render({mid:c.rul_h,range},c,rank,current.past):h.pending('Estimate unavailable'))
    return '<section class="card" style="--signal:var(--'+(ready?colour(c.status):'mut')+')"><h3>'+h.names[k]+' <span>'+(ready?status:'Pending')+'</span></h3>'+
      h.scoreLabel(score)+
@@ -145,7 +145,7 @@ function show(d,fresh,past=false){
  $('subtitle').textContent='Excavator '+$('asset').value
  $('mode').textContent=recorded?'Recorded readings':past?'Forecast history':'Hydraulic monitoring'
  $('alerts').hidden=!!valid&&!past
- $('alerts').textContent=!fresh?'Predictions paused. Check the connection or select Last saved forecast.':'Waiting for a valid 90-second window of operating data.'
+ $('alerts').textContent=!fresh?'Predictions paused. Check the connection or select Last saved forecast.':'Waiting for a valid 30-second window of operating data.'
  if(past){
   $('status').textContent=valid?'Last saved forecast · '+new Date(p.observed_ms).toLocaleString():'No matched forecast available in recent history.'
   $('alerts').textContent=valid?($('view').value==='live'?'Offline. Showing the last saved assessment until readings resume.':'All estimates and alerts apply to the saved reading. Switch to Live for current status.'):''
@@ -199,5 +199,5 @@ $('when').onchange=update
 $('view').onchange=()=>{show({},false,$('view').value==='last');update()}
 window.addEventListener('resize',graph)
 $('asset').onchange()
-if(!recorded){let active=false;setInterval(async()=>{if(document.hidden||active||$('view').value==='last')return;active=true;try{await update()}finally{active=false}},10000)}
+if(!recorded){let active=false;setInterval(async()=>{if(document.hidden||active||$('view').value==='last')return;active=true;try{await update()}finally{active=false}},5000)}
 </script></body></html>

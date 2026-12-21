@@ -90,7 +90,7 @@ window.Rig = (() => {
     const now=HC.api.now()
     const recent=ts=>Number.isFinite(ts)&&ts<=now+5000&&now-ts<=120000
     const online=!mismatch && recent(l?.ts_epoch_ms)
-    const currentForecast=online && (!hybrid||aligned) && recent(p?.observed_ms) && p.profile_hash===config.profile_hash &&
+    const currentForecast=online && ((!hybrid&&p?.model_version!=='seven-warmup')||aligned) && recent(p?.observed_ms) && p.profile_hash===config.profile_hash &&
       (!p.asset_id||p.asset_id===id) && (!p.trained||!/^persistence/i.test(p.model_version||'')) ? p : null
     const bundle={...b,live:l,prediction:p,history,mismatch,currentForecast,online,outlook:online?outlook:null}
     const result={machine_id:id,condition:'nodata',bundle,last_reading_at:l?.timestamp||history.at(-1)?.timestamp}
@@ -390,16 +390,18 @@ window.Rig = (() => {
     const hybrid=display?.trained&&/^hicore-7-xgb-lstm-/.test(display.model_version)
     $('pf-context').textContent=hybrid?(archived?'At last assessment · '+Hydraulics.bandHelp:''):
       !b.online?'Forecasts paused until readings resume.':m.sensor?'Verify the sensor connection before using predictions.':
-      !p?.trained?'Allow 90 seconds of warm operation under load.':'Service outlook'
+      !p?.trained?'Allow 30 seconds under warm load plus processing time.':'Service outlook'
     const open=new Set([...cards.querySelectorAll('details[open]')].map(d=>d.dataset.part))
     const focused=cards.contains(document.activeElement)&&document.activeElement.closest('details')?.dataset.part
     const fragment=document.createDocumentFragment()
     const modelParts=archived?parts({bundle:{currentForecast:display}}):parts(m)
     for(const {key,c,name,rank,time} of modelParts){
       if(!display?.trained||(hybrid&&(!time||rank<0))){
-        const waiting=!b.online?'No current readings':m.sensor?'Check the sensor first':'Forecast not ready yet'
+        const waiting=!b.online?'No current readings':m.sensor?'Check the sensor first':!last?.pump_on?'Waiting for flow':
+          last.oil_temp_c<40?'Waiting for oil ≥ 40 °C':last.flow_lpm<60?'Waiting for flow ≥ 60 L/min':
+          last.pump_dp_bar<80?'Waiting for pump ΔP ≥ 80 bar':display?.reason==='Unchanging readings'?'Readings unchanged':'Collecting 30 s under load'
         const canCompare=b.online&&!m.sensor&&last?.sensor_ok===127&&!last.can_fault&&!last.issues?.length
-        const why=canCompare?Hydraulics.why(key,last,config):Hydraulics.pending(waiting)
+        const why=canCompare?Hydraulics.why(key,last,config)+Hydraulics.guidance(display,last,key):Hydraulics.pending(waiting)
         const slot=document.createElement('template')
         slot.innerHTML=componentCard(key,'nd',null,Hydraulics.pending(waiting),why)
         fragment.append(slot.content.firstElementChild)
@@ -407,7 +409,7 @@ window.Rig = (() => {
       }
       if(hybrid){
         const idx={pump:4,filter:5,oil:2}[key]
-        const why=Hydraulics.why(key,archived?.row||last,config,!!archived)
+        const why=Hydraulics.why(key,archived?.row||last,config,!!archived)+Hydraulics.guidance(display,archived?.row||last,key)
         const button=document.createElement('button')
         button.type='button'
         button.className='pf-choose'

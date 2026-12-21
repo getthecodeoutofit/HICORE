@@ -60,7 +60,7 @@
   /* HICORE-certified mechanics. base = where they live and work from; covers = the sites they travel to. */
   /* Fictional demo numbers. Replace these with approved contacts before use. */
   HC.MECHS = [
-    { id: 'M-01', phone: '+1 202 555 0101', name: 'Shyam Sundar', base: 'chn', covers: ['chn'] },
+    { id: 'M-01', phone: '+1 202 555 0101', name: 'Shyam Sundar', base: 'chn', covers: ['chn', 'lab'] },
     { id: 'M-02', phone: '+1 202 555 0102', name: 'Karthik Subramanian', base: 'mum', covers: ['mum'] },
     { id: 'M-03', phone: '+1 202 555 0103', name: 'Arun Murugan', base: 'pdp', covers: ['pdp', 'kjr'] },
     { id: 'M-04', phone: '+1 202 555 0104', name: 'Ghanshyam', base: 'kjr', covers: ['kjr', 'pdp'] },

@@ -6,8 +6,8 @@ window.HICORE_CONFIG = {
   liveData: true,
 
   /* How often to ask the cloud for new data, in seconds (only when liveData is true). */
-  fleetRefreshSec: 4,
-  machineRefreshSec: 3,
+  fleetRefreshSec: 5,
+  machineRefreshSec: 5,
 
   liveMachines: Object.fromEntries([1,2,3,4,5].map(i=>['hicore-node-'+i,{unit:'hicore-node-'+i,site:'lab',type:i===1?'Water loop':'Simulator'}]))
 };

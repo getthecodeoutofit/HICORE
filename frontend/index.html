@@ -55,6 +55,11 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 </header>
 
 <main id="main">
+ <aside id="early-risk" hidden class="early-risk" aria-label="Maintenance warning">
+  <div><b>Maintenance warning</b><span role="status" aria-live="polite" id="early-text"></span></div>
+  <a class="btn" href="#alerts">View alerts</a>
+  <button class="btn" id="early-hide" type="button">Dismiss</button>
+ </aside>
 
 <section class="view" data-v="login"><div class="wrap pg lg">
  <div class="lgb">
@@ -326,7 +331,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  <h2>Display</h2>
  <label class="check" for="o-excavators"><input type="checkbox" id="o-excavators"> Show assigned excavators on the dashboard and globe</label>
  <label class="check" for="o-sample"><input type="checkbox" id="o-sample"> Show additional fleet records</label>
- <label class="row" for="o-poll">Refresh every <select id="o-poll"><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select></label>
+ <label class="row" for="o-poll">Refresh every <select id="o-poll"><option value="5">5 seconds</option><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select></label>
  <button class="btn" id="rs" type="button">Reset local alerts, jobs and costs</button>
  <details class="fold"><summary>About machine IDs</summary><div>
   <p>Each machine has one ID (identifier) that never changes: your customer code and a number, for example <b>SEM-0007</b>. Numbers follow the order HICORE units were fitted, and are never reused.</p>

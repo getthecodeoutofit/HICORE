@@ -29,7 +29,7 @@
     });
     const note=archived?'These estimates apply to the saved reading. Current readings are unavailable.':
       paused?m.sensor?'Check the sensor connection before relying on forecasts.':m.activity?.phase==='Parked'||m.bundle?.live?.pump_on===false?'Forecasts resume when the machine is operating.':'Waiting for current operating data.':
-      !events?'Allow about 90 seconds of valid readings with warm hydraulics under load.':
+      !events?(m.bundle?'Allow 30 seconds under warm load plus processing time.':'Allow about 90 seconds of valid readings with warm hydraulics under load.'):
       'Field accuracy has not been established. Confirm warnings with an inspection.';
     box.innerHTML=title+'<div class="event-bands">'+cards.join('')+'</div><p class="mut sm">'+note+'</p>';
   };
