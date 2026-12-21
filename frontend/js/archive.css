@@ -157,3 +157,51 @@
  body.print-archive #archive thead{display:table-header-group}
  body.print-archive #archive .ar-arrow{display:none}
 }
+
+/* The reason is visible in the table. Only an opened reading loads the model history. */
+#ar-data .ar-flagged{cursor:pointer}
+#ar-data .ar-why{display:block;background:none;border:none;color:var(--lk);padding:3px 0 0;font-weight:600;font-size:12px}
+#ar-data .ar-why::after{content:" ›";font-size:1.15em;line-height:1}
+#ar-data .ar-why:hover{text-decoration:underline}
+#ar-data .ar-reason{display:block;margin-top:2px;font-size:13px;font-weight:500;line-height:1.4}
+#ar-data td[data-alert]{font-weight:650}
+#ar-data td[data-alert=critical],#ar-report [data-risk=indicated]{color:var(--actt)}
+#ar-data td[data-alert=warning],#ar-report [data-risk=elevated],#ar-report [data-risk=watch]{color:var(--plant)}
+#ar-data td[data-alert]::before{color:var(--mut)}
+@media screen and (min-width:941px) and (max-width:1200px){
+ #ar-data .ar-reason{white-space:normal;min-width:102px;font-size:12px}
+}
+@media screen and (max-width:940px){
+ #ar-table #ar-data tr.ar-flagged td:nth-child(2){display:flex;grid-column:1/-1;align-items:center;justify-content:space-between;gap:4px}
+ #ar-table #ar-data tr.ar-flagged td:nth-child(3){display:flex;grid-column:1/-1;justify-self:stretch;align-items:center;gap:10px;white-space:normal;border-bottom:1px solid var(--line);padding-bottom:10px}
+ #ar-data .ar-flagged td:first-child{grid-column:1/-1}
+ #ar-data .ar-why{margin:-6px 0;padding:7px 0;font-size:13px}
+ #ar-data .ar-reason{margin:0;border-left:1px solid var(--line);padding-left:10px;font-weight:600}
+ #ar-table #ar-data tr.ar-flagged td[data-alert]{font-weight:700}
+}
+#ar-report{width:min(480px,calc(100vw - 24px));max-width:100%;max-height:90dvh;overflow:auto;overscroll-behavior:contain;background:var(--sf);color:var(--ink);border:1px solid var(--line);border-radius:18px;padding:0;box-shadow:0 18px 70px rgba(0,0,0,.22);font-size:14px;line-height:1.5}
+#ar-report::backdrop{background:rgba(6,12,20,.48)}
+#ar-report .ar-report-card{padding:20px 24px 24px}
+#ar-report .ar-report-head,#ar-report .ar-hit>div,#ar-report .ar-risks-list div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#ar-report h2,#ar-report p,#ar-report dl,#ar-report dd{margin:0}
+#ar-report h2{font-size:26px}
+#ar-report .ar-report-head button{display:grid;place-items:center;width:36px;height:36px;line-height:1;background:var(--p);color:var(--ink);border-radius:50%;font-size:22px;border:0}
+#ar-report h3{font-size:19px;margin:20px 0 6px}
+#ar-report .ar-stamp,#ar-report .ar-hit p{font-variant-numeric:tabular-nums;color:var(--mut);font-size:13px}
+#ar-report .ar-hit{border:1px solid var(--line);background:var(--bg);padding:10px 14px;border-radius:10px;margin:8px 0}
+#ar-report .ar-hit b{display:block;font-size:16px;margin-top:3px}
+#ar-report .ar-hit>div .ar-status{flex:none}
+#ar-report .ar-risks-list{margin:8px 0 0}
+#ar-report .ar-risks-list div{border-top:1px solid var(--line);padding:7px 0}
+#ar-report dd{font-weight:600;text-align:right;flex-shrink:0;max-width:54%}
+#ar-report .ar-estimate{border-top:1px solid var(--line);padding-top:10px;color:var(--mut);font-size:13px}
+#ar-report .ar-earlier .btn{margin-top:8px}
+@media screen and (max-width:560px){
+ #ar-report{width:100%;margin:auto 0 0;border-radius:18px 18px 0 0;font-size:13px}
+ #ar-report .ar-report-card{padding:14px 18px max(22px,env(safe-area-inset-bottom))}
+ #ar-report h3{margin-top:16px}
+}
+@media print{
+ body.print-archive #ar-data .ar-reason{white-space:normal;font-size:7.5pt}
+}
+#archive .ar-line .ar-parts{display:block}
