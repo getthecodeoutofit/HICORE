@@ -53,10 +53,10 @@ export function makeRig(world){
   }
   function box(p,m,x,y,z,w,h,d,r=0){
     const k=[w,h,d,r].join('/')
-    if(!geom.has(k))geom.set(k,r?new RoundedBoxGeometry(w,h,d,2,r):new T.BoxGeometry(w,h,d))
+    if(!geom.has(k))geom.set(k,r?new RoundedBoxGeometry(w,h,d,r>=.04?6:3,r):new T.BoxGeometry(w,h,d))
     return mesh(p,geom.get(k),m,x,y,z)
   }
-  function cyl(p,m,x,y,z,r,len,axis='y',n=40,r2=r){
+  function cyl(p,m,x,y,z,r,len,axis='y',n=r>=.2?96:64,r2=r){
     const k='c'+[r,len,n,r2].join('/')
     if(!geom.has(k))geom.set(k,new T.CylinderGeometry(r,r2,len,n))
     const a=mesh(p,geom.get(k),m,x,y,z)
@@ -65,12 +65,13 @@ export function makeRig(world){
     return a
   }
   function screw(p,x,y,z,axis='y',size=.052){
-    cyl(p,steel,x,y,z,size,.03,axis,20)
+    cyl(p,steel,x,y,z,size,.03,axis,36)
     cyl(p,graphite,x,y+(axis==='y'?.017:0),z+(axis==='z'?.017:0),size*.49,.009,axis,6)
   }
   function line(p,m,pts,r=.022,smooth=false){
     const path=new T.CatmullRomCurve3(pts.map(q=>V(...q)),false,'centripetal')
-    const a=mesh(p,new T.TubeGeometry(path,smooth?64:24,r,smooth?24:8,false),m,0,0,0)
+    const steps=pts.length===2?2:Math.max(36,(pts.length-1)*(smooth?22:10))
+    const a=mesh(p,new T.TubeGeometry(path,steps,r,smooth?48:16,false),m,0,0,0)
     if(!smooth)a.castShadow=false
     return a
   }
@@ -115,7 +116,7 @@ export function makeRig(world){
   const water=group(tank,0,.1,0)
   const liquid=mat(0x0798d6,.1,.18,{transparent:true,opacity:.57,depthWrite:false,side:T.DoubleSide})
   box(water,liquid,0,.5,0,2.96,1,2.39,.018).renderOrder=1
-  const plane=new T.PlaneGeometry(2.96,2.39,64,40)
+  const plane=new T.PlaneGeometry(2.96,2.39,96,64)
   const v=plane.attributes.position
   for(let i=0;i<v.count;i++)v.setZ(i,.006*(Math.sin(v.getX(i)*23+v.getY(i)*9)+Math.cos(v.getY(i)*17)+Math.sin(i*17.1)))
   plane.computeVertexNormals()
@@ -254,7 +255,7 @@ export function makeRig(world){
     cyl(knob,black,0,.075,0,.286,.34)
     for(let k=0;k<24;k++){
       const a=k*pi/12
-      cyl(knob,graphite,.285*Math.sin(a),.066,.285*Math.cos(a),.018,.31,'y',8)
+      cyl(knob,graphite,.285*Math.sin(a),.066,.285*Math.cos(a),.018,.31,'y',16)
     }
     cyl(knob,i?blue:yellow,0,.247,0,.23,.025)
     box(knob,white,0,.264,-.135,.041,.01,.2)

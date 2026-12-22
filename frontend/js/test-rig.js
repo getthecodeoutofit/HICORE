@@ -11,7 +11,7 @@ const channels = [
   const [,,unit,dp,field]=HC.rigChannels.find(c=>c[0]===key)
   return {key,name,title,help,unit:key==='part'?'ISO':unit,dp,field}
 })
-const paths={in:'M5 12h14M12 5v14',out:'M5 12h14',reset:'M4 9a9 9 0 1 1 1 8M4 3v6h6',next:'m9 6 6 6-6 6',orbit:'M3 12h18M12 3v18M6 9l-3 3 3 3m12-6 3 3-3 3M9 6l3-3 3 3m-6 12 3 3 3-3'}
+const paths={expand:'M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5',shrink:'M3 8h5V3m8 0v5h5M3 16h5v5m8 0v-5h5',list:'M4 5h3m4 0h9M4 12h3m4 0h9M4 19h3m4 0h9',in:'M5 12h14M12 5v14',out:'M5 12h14',reset:'M4 9a9 9 0 1 1 1 8M4 3v6h6',next:'m9 6 6 6-6 6',orbit:'M3 12h18M12 3v18M6 9l-3 3 3 3m12-6 3 3-3 3M9 6l3-3 3 3m-6 12 3 3 3-3'}
 const icon=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[k]+'"/></svg>'
 const time=new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit',timeZone:'Asia/Kolkata'})
 export function mount(root){
@@ -22,8 +22,11 @@ export function mount(root){
   const number=i=>String(i+1).padStart(2,'0')
   const row=(c,i)=>'<button class="tr-row '+(i>=5?'tr-pot':'')+'" aria-pressed="false"><span class="tr-num">'+number(i)+'</span><span>'+c.name+'<span class="tr-flag"></span></span><strong>—</strong>'+icon('next')+'</button>'
   const tool=(k,t)=>'<button type="button" data-tool="'+k+'" title="'+t+'" aria-label="'+t+'">'+icon(k)+'</button>'
-  root.innerHTML=`<div class="tr-top"><h1>Hydraulic test rig</h1>
-    <div class="tr-nodes" role="group" aria-label="Select machine">${ids.map((id,i)=>'<button aria-pressed="'+(!i)+'" title="'+id+'">Node '+(i+1)+'</button>').join('')}</div></div>
+  root.innerHTML=`<dialog class="tr-screen" aria-labelledby="tr-title"><div class="tr-top"><h1 id="tr-title">Hydraulic test rig</h1>
+    <div class="tr-nodes" role="group" aria-label="Select machine">${ids.map((id,i)=>'<button aria-pressed="'+(!i)+'" title="'+id+'">Node '+(i+1)+'</button>').join('')}</div>
+    <div class="tr-actions"><button type="button" class="tr-list" aria-controls="tr-readings" aria-expanded="false" title="Sensor readings" aria-label="Sensor readings">${icon('list')}<span>Readings</span></button>
+      <button type="button" class="tr-size" title="Exit full screen" aria-label="Exit full screen"></button>
+    </div></div>
   <div class="tr-work"><div class="tr-pane">
     <div class="tr-meta"><div><strong></strong><span class="tr-status"></span></div><time></time></div>
     <div class="tr-stage">
@@ -34,29 +37,58 @@ export function mount(root){
       <div class="tr-hint" hidden>${icon('orbit')}<span>Drag to rotate · Scroll or pinch to zoom</span></div>
       <div class="tr-load" role="status">Loading 3D model…</div>
     </div>
-    <div class="tr-inspect"><div><h2></h2><p></p></div><button class="btn" hidden></button></div>
+    <div class="tr-dock"><div class="tr-inspect"><div><h2></h2><p></p></div><button class="btn" hidden></button></div>
     <dl class="tr-facts" aria-live="polite" hidden>
       <div><dt>Reason</dt><dd></dd><dd></dd></div>
       <div><dt></dt><dd></dd><dd></dd></div>
       <div><dt></dt><dd></dd><dd></dd></div>
-    </dl>
+    </dl></div>
   </div>
-  <aside class="tr-rack" aria-label="Sensor readings"><h2>Sensor readings <small>5 sensors</small></h2>
+  <aside id="tr-readings" class="tr-rack" aria-label="Sensor readings"><h2>Sensor readings <small>5 sensors</small></h2>
     ${channels.slice(0,5).map(row).join('')}
     <h2 class="tr-calc">Calculated pressures <small>Simulated</small></h2>
     ${channels.slice(5).map((c,i)=>row(c,i+5)).join('')}
     <p>Excavator-equivalent readings. Forecasts estimate component service needs in operating hours. Field accuracy is unverified.</p>
   </aside></div>
-  <div class="tr-mode"><span></span><a></a></div>`
+  <div class="tr-mode"><span></span><a></a></div></dialog>`
   const rows=[...root.querySelectorAll('.tr-row')],pins=[...root.querySelectorAll('.tr-pin')]
   const nodes=[...root.querySelectorAll('.tr-nodes button')]
   const inspect=$('.tr-inspect button')
   const facts=[...root.querySelectorAll('.tr-facts>div')]
+  const screen=$('.tr-screen'),size=$('.tr-size'),list=$('.tr-list')
+  function readings(open){
+    list.setAttribute('aria-expanded',String(open))
+    screen.classList.toggle('tr-show',open)
+    if(open) $('.tr-rack').scrollTop=0
+  }
+  function expand(full){
+    if(screen.open)screen.close()
+    readings(false)
+    const label=full?'Exit full screen':'Full screen'
+    size.innerHTML=icon(full?'shrink':'expand')+'<span>'+label+'</span>'
+    size.title=label
+    size.setAttribute('aria-label',label)
+    if(full)screen.showModal()
+    else screen.show()
+  }
+  size.onclick=()=>{expand(!screen.matches(':modal'));size.focus({preventScroll:true})}
+  list.onclick=()=>readings(!screen.classList.contains('tr-show'))
+  screen.onpointerdown=e=>{
+    if(screen.classList.contains('tr-show')&&!e.target.closest('.tr-rack,.tr-list'))readings(false)
+  }
+  screen.oncancel=e=>{
+    e.preventDefault()
+    if(screen.classList.contains('tr-show')){readings(false);list.focus()}
+    else if(focus>=0)select(-1)
+    else if(screen.matches(':modal'))size.click()
+  }
+  expand(true)
   function text(el,value){
     if(el.textContent!==value)el.textContent=value
   }
   function detail(){
     const info=notes[focus]
+    screen.classList.toggle('tr-selected',!!info)
     $('.tr-facts').hidden=!info
     $('.tr-trace').hidden=!info||!rig
     if(info){
@@ -100,6 +132,11 @@ export function mount(root){
     $('.tr-hint span').textContent=isolated?'Drag to rotate this part':'Drag to rotate · Scroll or pinch to zoom'
   }
   function select(i,solo=false){
+    if(screen.classList.contains('tr-show')){
+      readings(false)
+      if($('.tr-rack').contains(document.activeElement))list.focus({preventScroll:true})
+    }
+    $('.tr-dock').scrollTop=0
     focus=i;isolated=solo
     rows.forEach((r,k)=>{for(const el of [r,pins[k]])el.setAttribute('aria-pressed',String(i===k))})
     rig?.select(i,solo)
@@ -163,6 +200,8 @@ export function mount(root){
   },1000)
   function fail(){
     if(disposed)return
+    if(screen.matches(':modal'))expand(false)
+    size.hidden=true
     $('.tr-stage').style.cssText='flex:none;min-height:0;height:145px'
     $('.tr-load').textContent='3D view unavailable. Enable WebGL 2 or select a reading for details.'
     $('.tr-load').style.width='85%'
@@ -179,5 +218,5 @@ export function mount(root){
     if(focus>=0)select(focus)
     $('canvas').addEventListener('webglcontextlost',fail)
   }).catch(fail)
-  return {update,dispose(){disposed=true;clearInterval(timer);rig?.dispose();root.replaceChildren()}}
+  return {update,dispose(){disposed=true;clearInterval(timer);rig?.dispose();screen.close();root.replaceChildren()}}
 }

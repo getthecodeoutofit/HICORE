@@ -31,7 +31,7 @@ export function scene(canvas,pins,choose){
   const sun=new T.DirectionalLight(0xfff4e1,2.35)
   sun.position.set(-4,9,5);sun.castShadow=true
   Object.assign(sun.shadow.camera,{top:7,bottom:-7,left:-7,right:7,near:.4,far:25})
-  sun.shadow.mapSize.set(1536,1536);sun.shadow.normalBias=.012;sun.shadow.bias=-.00019;sun.shadow.radius=3
+  sun.shadow.mapSize.set(2048,2048);sun.shadow.normalBias=.012;sun.shadow.bias=-.00019;sun.shadow.radius=3
   const fill=new T.DirectionalLight(0xaddaff,1.25)
   fill.position.set(3,4,-5)
   world.add(sun,fill)
@@ -54,9 +54,20 @@ export function scene(canvas,pins,choose){
   const controller=new AbortController(),on=(el,event,fn)=>el.addEventListener(event,fn,{signal:controller.signal,passive:false})
   let width=0,height=0,focus=-1,hover=-1,isolated=false,running=false,disposed=false
   let yaw=-.106, pitch=.43, distance=0,az=yaw,el=pitch,goal=0,raf=0,previous=0
+  const screen=canvas.closest('dialog')
+  let wide=false
+  const portrait=()=>camera.aspect<.77&&wide
+  const stacked=()=>wide&&width<970&&height>570
+  const homeYaw=()=>portrait()?1.45:-.106
+  const homePitch=()=>portrait()?1.02:.43
+  function overview(){
+    if(portrait())return Math.max(14.8/camera.aspect,20.9/Math.max(.45,1-247/height))
+    if(!wide)return Math.max(23.4/camera.aspect,13.35)
+    return Math.max(23.4/camera.aspect,14.3,10.7/Math.max(.5,1-(stacked()?214:90)/height))
+  }
   function framing(){
     const aspect=camera.aspect
-    if(focus<0)return Math.max(23.4/aspect,13.35)
+    if(focus<0)return overview()
     const span=[3.66,2.45,1.66,2.25,2.37,1.72,1.72][focus]
     return (isolated ? .85 : 1.18)*span*1.84/Math.min(1,aspect)
   }
@@ -68,9 +79,18 @@ export function scene(canvas,pins,choose){
   function resize(){
     width=canvas.clientWidth;height=canvas.clientHeight
     if(!width||!height)return
-    renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.8,1900/width))
+    const wasPortrait=portrait()
+    wide=screen.matches(':modal')
+    const scale=Math.min(Math.max(1.25,devicePixelRatio||1),2,Math.sqrt(4100000/(width*height)))
+    renderer.setPixelRatio(scale)
     renderer.setSize(width,height,false)
-    camera.aspect=width/height;camera.updateProjectionMatrix()
+    camera.aspect=width/height
+    if(focus<0&&stacked())camera.setViewOffset(width,height,0,-42,width,height)
+    else camera.clearViewOffset()
+    if(focus<0&&(!distance||wasPortrait!==!!portrait())){
+      az=homeYaw();el=homePitch()
+      if(!distance){yaw=az;pitch=el}
+    }
     goal=framing();if(!distance)distance=goal
     renderer.shadowMap.needsUpdate=true;draw()
   }
@@ -78,9 +98,9 @@ export function scene(canvas,pins,choose){
   function select(i,solo){
     focus=i;hover=-1;isolated=solo
     for(const child of kit.frame.children)child.visible=!solo||child===kit.parts[i]
-    az=i<0?-.106:[-.38,.18,-.45,.39,.25,-.29,.29][i]
+    az=i<0?homeYaw():[-.38,.18,-.45,.39,.25,-.29,.29][i]
     az+=Math.round((yaw-az)/(2*Math.PI))*2*Math.PI
-    el=i<0?.43:[.25,.79,.34,.58,.34,.85,.85][i]
+    el=i<0?homePitch():[.25,.79,.34,.58,.34,.85,.85][i]
     goal=framing()
     renderer.shadowMap.needsUpdate=true;draw()
   }
@@ -133,6 +153,7 @@ export function scene(canvas,pins,choose){
   })
   on(canvas,'wheel',e=>{e.preventDefault();zoom(Math.exp(clamp(e.deltaY*.0014,-.33,.33)))})
   on(canvas,'keydown',e=>{
+    if(e.key==='Escape'&&wide)return
     const action={ArrowLeft:()=>orbit(-.18,0),ArrowRight:()=>orbit(.18,0),ArrowUp:()=>orbit(0,.13),ArrowDown:()=>orbit(0,-.13),'+':()=>zoom(.8),'=':()=>zoom(.8),'-':()=>zoom(1.25),Escape:()=>choose(-1)}[e.key]
     if(action){e.preventDefault();action()}
   })
@@ -140,6 +161,7 @@ export function scene(canvas,pins,choose){
   // Markers follow the sensor, and separate when two controls project to the same position.
   function project(){
     const taken=[]
+    const ceiling=wide&&focus<0?(stacked()?181:height<=570?70:112):19
     pins.forEach((pin,i)=>{
       const point=kit.parts[i].localToWorld(kit.points[i].clone()).project(camera)
       pin.hidden=isolated||focus>=0&&focus!==i||Math.abs(point.x)>1||Math.abs(point.y)>1||Math.abs(point.z)>1
@@ -147,12 +169,12 @@ export function scene(canvas,pins,choose){
       const px=(1+point.x)*width/2,py=(1-point.y)*height/2
       const offset=width<530 && i>=5?(i===5?-7:7):0
       const x=clamp(px+offset,17,width-17)
-      let y=clamp(py-(focus===i?48:width<530?24:34),19,height-22)
+      let y=clamp(py-(focus===i?48:width<530?24:34),ceiling,height-22)
       if(x>width-150)y=Math.max(78,y)
       if(focus===i)y=clamp(y,50,height-48)
       const start=y
       for(let k=1;k<=14&&taken.some(a=>Math.hypot(x-a.x,y-a.y)<33);k++){
-        y=clamp(start+(k%2?1:-1)*Math.ceil(k/2)*35,x>width-150?78:19,height-22)
+        y=clamp(start+(k%2?1:-1)*Math.ceil(k/2)*35,Math.max(ceiling,x>width-150?78:19),height-22)
       }
       pin.style.setProperty('--turn',Math.atan2(x-px,py-y)+'rad')
       pin.style.setProperty('--stem',Math.max(0,Math.hypot(x-px,y-py)-13)+'px')
@@ -163,11 +185,11 @@ export function scene(canvas,pins,choose){
   function tick(now){
     raf=0
     if(disposed||!width||!height||document.hidden)return
-    const step=clamp((now-previous)/1000,.004,.05)
+    const step=clamp((now-previous)/1000,.004,.085)
     previous=now
     if(focus<0)target.copy(defaults)
     else{
-      const full=Math.max(23.4/camera.aspect,13.35)
+      const full=overview()
       const blend=isolated?0:T.MathUtils.smoothstep(goal,framing(),full)
       target.copy(centers[focus]).lerp(defaults,blend)
     }
