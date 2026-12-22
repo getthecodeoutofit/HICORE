@@ -15,6 +15,10 @@
   let roster=''
   document.getElementById('rig-history').onclick=()=>EX.requested=document.getElementById('rig-asset').value
   document.getElementById('ex-records').onclick=e=>EX.requested=e.currentTarget.dataset.records
+  let serviceRequested=false
+  document.getElementById('sv-history').onclick=e=>{
+    if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey)serviceRequested=true
+  }
   const eventKeys=Object.keys(EX.events)
   const serviceExport=view.querySelector('#hx')
   function showSection(service){
@@ -463,7 +467,8 @@
     }
     const keepService=!box.hidden&&!el('service').hidden&&!requested
     box.hidden=!ids.length
-    showSection(box.hidden||keepService)
+    showSection(box.hidden||keepService||serviceRequested)
+    serviceRequested=false
     if(requested && ids.includes(requested)){
       el('asset').value=requested; EX.requested=''
       el('from').value=el('to').value='';el('kind').value='history';reset()

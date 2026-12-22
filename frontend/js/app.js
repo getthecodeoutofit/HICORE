@@ -214,21 +214,23 @@
   /* Calendar offsets use the same local dates and operating hours as win(). */
   const endDay = m => !m.svc ? null : m.svc.kind === 'now' ? 0 :
     m.svc.kind === 'days' ? m.svc.hi : Math.ceil(m.svc.hi / hpd(m));
-  const confirmed = j => !!(j.rep && HC.F[j.rep.fault]);
+  const confirmed = j => !!j.rep && Object.hasOwn(HC.F, j.rep.fault);
+  const repairCost = j => confirmed(j) && HC.COST[j.rep.fault];
   const duration = mins => mins == null ? '' : mins < 1 ? '<1 min' : mins < 60 ? Math.floor(mins) + ' min' :
     mins < 1440 ? Math.floor(mins / 60) + ' h' : Math.floor(mins / 1440) + ' d';
   const percent = (n, total) => total ? Math.round(100 * n / total) + '%' : '—';
 
-  function totals(fleet) {
+  function totals(fleet, days = 30) {
     const ids = new Set(fleet.map(m => m.id));
     const closed = S.jobs.filter(j => ids.has(j.m) && j.s === 'done');
-    const done = closed.filter(j => confirmed(j) && HC.COST[j.f] && j.done && dayIdx(pd(j.done)) >= -29 && dayIdx(pd(j.done)) <= 0);
-    const open = fleet.filter(m => isFault(m) && HC.COST[m.f]).map(m => ({ m: m.id, f: m.f }));
-    const value = list => list.reduce((sum, item) => {
-      const c = HC.COST[item.f];
-      return sum + c.b(S.rates) - c.e(S.rates);
-    }, 0);
-    return { done, open, saved: value(done), stake: value(open), closed: closed.length,
+    const today = ymd(nowD()), from = days ? ymd(addD(1 - days)) : '';
+    const visits = closed.filter(j => j.done && j.done >= from && j.done <= today && ymd(pd(j.done)) === j.done);
+    const done = visits.filter(repairCost);
+    const open = fleet.filter(m => isFault(m) && HC.COST[m.f]);
+    const value = c => c.b(S.rates) - c.e(S.rates);
+    const saved = done.reduce((sum, j) => sum + value(repairCost(j)), 0);
+    const stake = open.reduce((sum, m) => sum + value(HC.COST[m.f]), 0);
+    return { done, visits, open, saved, stake, closed: closed.length,
       hits: closed.filter(confirmed).length, reporting: fleet.filter(m => m.st !== 'nd' && !m.linkOff).length };
   }
 
@@ -1207,9 +1209,9 @@
     const need = machines().filter(m => (m.st === 'act' || m.st === 'plan') && m.f && !jobOf(m)).sort(byRank);
     $('kbs').textContent = `${need.length} ${need.length === 1 ? 'machine needs' : 'machines need'} a mechanic · ${js.filter(j => j.s === 'sched').length} booked`;
     const card = (j, k) => {
-      const m = byId(j.m), c = HC.COST[j.f] || HC.COST.pump, key = m ? m.key : j.m.toLowerCase();
+      const m = byId(j.m), c = k === 'done' ? repairCost(j) : HC.COST[j.f] || HC.COST.pump, key = m ? m.key : j.m.toLowerCase();
       return `<div class="job"><p class="sm mut">${esc(j.id)} · <a href="#m-${esc(key)}">${esc(machineName(j.m))}</a>${demoName(m)}${m ? ' · ' + esc(site(m).short) : ''}</p><p><b>${esc(j.task)}</b></p>
-        <p class="sm">${k === 'done' ? `Done ${fd(pd(j.done))} by ${whoLine(j)}${confirmed(j) && HC.COST[j.f] ? `. Estimated saving about ${inr(c.b(S.rates) - c.e(S.rates))} against a breakdown.` : '.'}` : `${fd(pd(j.due))} with ${whoLine(j)}. ${j.conf ? 'Confirmed.' : 'Waiting for the mechanic to confirm.'} Estimated ${inr(c.e(S.rates))}.`}</p>
+        <p class="sm">${k === 'done' ? `Done ${fd(pd(j.done))} by ${whoLine(j)}${c ? `. Estimated saving about ${inr(c.b(S.rates) - c.e(S.rates))} against a breakdown.` : '.'}` : `${fd(pd(j.due))} with ${whoLine(j)}. ${j.conf ? 'Confirmed.' : 'Waiting for the mechanic to confirm.'} Estimated ${inr(c.e(S.rates))}.`}</p>
         ${k === 'sched' ? delays.filter(x => x.jobId === j.id && x.reason !== 'To confirm').map(x => `<p class="sm"><b>${esc(blockerText(x))}</b></p>`).join('') : ''}
         ${k === 'done' && j.rep ? `<p class="sm mut">${esc(repText(j.rep))}</p>` : ''}</div>`;
     };
@@ -1278,17 +1280,57 @@
   }
 
   /* ================= SAVINGS ================= */
+  let savingsDays = 30;
+  $('sv-period').addEventListener('click', e => {
+    const button = e.target.closest('button');
+    if (!button) return;
+    savingsDays = Number(button.value);
+    for (const b of $('sv-period').children) b.setAttribute('aria-pressed', String(b === button));
+    savingsView();
+  });
+  window.addEventListener('storage', e => {
+    if (e.key !== KEY || !e.newValue || !document.querySelector('[data-v="savings"].on')) return;
+    let data;
+    try { data = JSON.parse(e.newValue); } catch { return; }
+    if (!Array.isArray(data?.jobs)) return;
+    S.jobs = data.jobs;
+    S.alertState = data.alertState || {};
+    S.rates = Object.assign({}, HC.R0, data.rates);
+    ratesForm();
+    rebuild();
+    render();
+  });
   function savingsView() {
-    const R = S.rates, { done, open, saved, stake } = totals(machines());
-    $('ex-savings').hidden = !EX.visible().length;
-    $('svh').textContent = done.length ? `Fixing problems early has saved an estimated ${inr(saved)} in the last 30 days` : 'Savings from fixing problems early';
-    $('sf').innerHTML = `<div><b>${inr(saved)}</b><span>estimated saving from ${done.length} early ${done.length === 1 ? 'fix' : 'fixes'}</span></div><div><b>${inr(stake)}</b><span>at stake in ${open.length} open ${open.length === 1 ? 'problem' : 'problems'} if they’re left to break</span></div><div><b>${done.length}</b><span>${done.length === 1 ? 'breakdown' : 'breakdowns'} avoided</span></div>`;
-    const items = [...done.map(j => ({ m: j.m, f: j.f, lab: `${j.id}, done ${fd(pd(j.done))}` })), ...open.map(a => ({ m: a.m, f: a.f, lab: 'Open' }))];
-    const mx = Math.max(1, ...items.map(i => HC.COST[i.f].b(R)));
-    $('cmp').innerHTML = items.map(i => { const c = HC.COST[i.f]; return `<div class="it"><p style="margin:0"><b>${esc(machineName(i.m))}</b>${demoName(byId(i.m))} · ${esc(HC.F[i.f].short)} <span class="sm mut">${esc(i.lab)}</span></p>
-      <div class="ln"><span>Fixed early</span><i style="width:${c.e(R) / mx * 100}%;background:var(--ok)"></i><span>${inr(c.e(R))}</span></div>
-      <div class="ln"><span>If it breaks</span><i style="width:${c.b(R) / mx * 100}%;background:var(--act)"></i><span>${inr(c.b(R))}</span></div></div>`; }).join('') || '<p class="empty">No problems to compare yet.</p>';
-    $('how').innerHTML = Object.keys(HC.COST).map(k => `<tr><td><b>${esc(HC.F[k].short)}</b></td><td>${esc(HC.COST[k].et)}<br><span class="mut">${inr(HC.COST[k].e(R))}</span></td><td>${esc(HC.COST[k].bt)}<br><span class="mut">${inr(HC.COST[k].b(R))}</span></td></tr>`).join('');
+    const fleet = machines(), R = S.rates, byMachine = new Map(fleet.map(m => [m.id, m]));
+    const { visits, done, open, saved, stake } = totals(fleet, savingsDays);
+    const date = d => `${d.getDate()} ${MO[d.getMonth()]} ${d.getFullYear()}`;
+    const count = (n, label) => `${n} ${label}${n === 1 ? '' : 's'}`;
+    $('sv-dates').textContent = savingsDays ? `Jobs completed ${date(addD(1 - savingsDays))} – ${date(nowD())}` : 'All completed jobs through ' + date(nowD());
+    $('ex-savings').hidden = !fleet.some(m => m.demo);
+    const metric = (label, value, note) => `<div><strong>${label}</strong><b>${value}</b><span>${note}</span></div>`;
+    updateList('sf', metric('Estimated savings', inr(saved), count(done.length, 'confirmed repair')) +
+      metric('Completed jobs', visits.length, count(new Set(visits.map(j => j.m)).size, 'machine') + ' serviced') +
+      metric('At stake now', inr(stake), count(open.length, 'open problem')));
+    function item(m, job) {
+      const fault = job ? job.rep?.fault : m.f, cost = job ? repairCost(job) : HC.COST[fault];
+      const early = cost ? cost.e(R) : 0, breakdown = cost ? cost.b(R) : 0;
+      return { m, job, fault, cost, early, breakdown, difference: breakdown - early };
+    }
+    const history = visits.sort((a, b) => b.done.localeCompare(a.done) || (b.doneAt || 0) - (a.doneAt || 0)).map(j => item(byMachine.get(j.m), j));
+    const risks = open.map(m => item(m)).sort((a, b) => b.difference - a.difference);
+    const max = [...history, ...risks].reduce((n, r) => Math.max(n, r.early, r.breakdown), 1);
+    const bar = (label, value) => `<div class="ln"><span>${label}</span><i aria-hidden="true"><i style="width:${100 * value / max}%"></i></i><span>${inr(value)}</span></div>`;
+    function comparison({ m, job, fault, cost, early, breakdown, difference }) {
+      const name = cost ? HC.F[fault].short : fault === 'none' ? 'No fault found' : 'Fault unconfirmed';
+      const meta = job ? `${esc(job.id)} · ${date(pd(job.done))}` : chip(m.st);
+      const amount = cost ? `<span>${job ? 'Est. saving' : 'At stake'}</span><b>${inr(difference)}</b>` : '<span>No estimate</span>';
+      return `<article class="it"><div class="sv-line"><div><a href="#m-${esc(m.key)}">${esc(machineName(m.id))}</a>${demoName(m)} · ${esc(name)}<div class="sv-meta">${meta}</div></div>
+        <div class="sv-amount">${amount}</div></div>
+        ${cost ? bar(job ? 'Early repair' : 'Fix now', early) + bar('If it breaks', breakdown) : ''}</article>`;
+    }
+    updateList('sv-jobs', history.map(comparison).join('') || '<p class="mut">No completed jobs in this period.</p>');
+    updateList('sv-open', risks.map(comparison).join('') || '<p class="mut">No open problems with cost estimates.</p>');
+    updateList('how', Object.keys(HC.COST).map(k => `<tr><td><b>${esc(HC.F[k].short)}</b></td><td>${esc(HC.COST[k].et)}<br><span class="mut">${inr(HC.COST[k].e(R))}</span></td><td>${esc(HC.COST[k].bt)}<br><span class="mut">${inr(HC.COST[k].b(R))}</span></td></tr>`).join(''));
   }
   function ratesForm() {
     $('rt').innerHTML = HC.RL.map(([k, l]) => `<label for="r-${k}">${esc(l)} (₹)<input id="r-${k}" type="number" min="0" step="500" inputmode="numeric" value="${S.rates[k]}"></label>`).join('');
@@ -1339,7 +1381,7 @@
       const first = al.filter(a => a.job === j.id).sort((x, y) => x.t - y.t)[0];
       const made = j.created ? new Date(j.created) : first ? new Date(+first.t + 36e5) : null;
       if (made && !j.booked && !j.fresh) ev.push({ t: made, m: j.m, st: 'plan', k: 'Service job', text: `${j.id} created: ${j.task}`, sub: j.s === 'sched' ? `Booked for ${fd(pd(j.due))} with ${j.who}` : j.s === 'todo' ? 'Waiting to be booked' : '' });
-      if (j.s === 'done' && j.done) { const d = j.fresh && j.doneAt && j.done === ymd(nowD()) ? new Date(j.doneAt) : pd(j.done); if (+d === +pd(j.done)) d.setHours(16, 0); const cs = HC.COST[j.f];
+      if (j.s === 'done' && j.done) { const d = j.fresh && j.doneAt && j.done === ymd(nowD()) ? new Date(j.doneAt) : pd(j.done); if (+d === +pd(j.done)) d.setHours(16, 0); const cs = repairCost(j);
         ev.push({ t: d, m: j.m, st: 'ok', k: 'Job done', text: `${j.id} done: ${j.task}`, sub: [`By ${by}`, repText(j.rep), cs ? `Estimated saving about ${inr(cs.b(S.rates) - cs.e(S.rates))} against a breakdown` : ''].filter(Boolean).join(' · ') }); }
     }
     return ev.sort((a, b) => b.t - a.t);
@@ -2012,7 +2054,9 @@
   function signOut() {
     if (DM.on) demoEnd(true);
     $('offline-list').open = false;
-    for (const id of ['tc', 'offline-cards', 'shift-board', 'jl', 'svc-status', 'svc-days', 'svc-history']) updateList(id, '');
+    savingsDays = 30;
+    for (const b of $('sv-period').children) b.setAttribute('aria-pressed', String(Number(b.value) === savingsDays));
+    for (const id of ['sf', 'sv-jobs', 'sv-open', 'how', 'tc', 'offline-cards', 'shift-board', 'jl', 'svc-status', 'svc-days', 'svc-history']) updateList(id, '');
     $('svc-request').replaceChildren();
     $('svc-report').replaceChildren();
     contacts.clear(); $('contact').close(); $('call-phone').value = ''; $('dial').removeAttribute('href');
