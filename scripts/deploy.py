@@ -88,6 +88,8 @@ else:
   for p in Path(name).rglob('*'):
    if p.is_file() and p.suffix in ('.onnx','.json','.py') and (name!='ml' or p.name in ('__init__.py','infer.py','features.py','trend.py') or p.parent==Path('ml/models/active') and (p.name=='metadata.json' or p.suffix=='.onnx')):
     (stage/p).parent.mkdir(exist_ok=True,parents=True);shutil.copy(p,stage/p)
+ from scripts.release import stage_predictor
+ stage_predictor(stage)
  shutil.copy('cloud/Dockerfile',stage)
  run('sam','build','-t','template.json','--build-dir','.aws-sam/build')
  run('sam','deploy','--stack-name',stack,'--region',region,'--resolve-s3','--resolve-image-repos','--capabilities','CAPABILITY_IAM','--no-fail-on-empty-changeset','--no-confirm-changeset','--parameter-overrides','Origin='+origin,'Email='+email,'Endpoint='+endpoint,'Signing='+sign.read_text())

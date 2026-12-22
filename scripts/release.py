@@ -1,5 +1,25 @@
 from config.core import *
 import subprocess,boto3,os,zipfile,shutil
+
+def stage_predictor(stage):
+ weights=Path(os.environ.get('HICORE_MODEL_PATH','hydraulic/weights'))
+ sources={Path('verify.py'):Path('verify.py')}
+ for filename in ('__init__.py','runtime.py','signals.py','context.py','adaptive.py'):
+  path=Path('hydraulic')/filename
+  sources[path]=path
+ for filename in ('meta.json','lstm.npz','trees.json.gz','parity.npz'):
+  sources[Path('hydraulic/weights')/filename]=weights/filename
+ missing=[str(src) for src in sources.values() if not src.is_file()]
+ if missing:raise FileNotFoundError('Incomplete hydraulic prediction bundle: '+', '.join(missing))
+ digest=hashlib.sha256()
+ for relative,src in sorted(sources.items()):
+  dest=stage/relative
+  dest.parent.mkdir(parents=True,exist_ok=True)
+  shutil.copyfile(src,dest)
+  digest.update(str(relative).encode())
+  digest.update(hashlib.sha256(dest.read_bytes()).digest())
+ return digest.digest()
+
 def deploy(cf,stack,region,account):
  get=cf.get_template(StackName=stack,TemplateStage='Original')['TemplateBody']
  t=json.loads(get) if isinstance(get,str) else get
@@ -32,6 +52,7 @@ def deploy(cf,stack,region,account):
   dest.parent.mkdir(exist_ok=True,parents=True)
   shutil.copy(p,dest)
   h.update(str(p).encode());h.update(p.read_bytes())
+ h.update(stage_predictor(stage))
  rev=h.hexdigest()[:32]
  uri=r['Predict']['Properties']['ImageUri'].rsplit(':',1)[0]
  registry=uri.split('/')[0]
