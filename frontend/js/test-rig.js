@@ -1,3 +1,4 @@
+import {assess} from './rig-insights.js'
 const channels = [
   ['temp','Temperature','DS18B20 probe','The probe measures water temperature. The dashboard scales it to oil temperature.'],
   ['level','Fluid level','Ultrasonic level sensor','Echo time measures the gap to the surface. The tank shows the reported fill level.'],
@@ -17,8 +18,9 @@ export function mount(root){
   const $=s=>root.querySelector(s)
   const ids=[1,2,3,4,5].map(n=>'hicore-node-'+n)
   let node=0, focus=-1, isolated=false, rig, fleet={}, disposed=false, values=[], record, active=false
+  let notes=[], forecastExpiry=0
   const number=i=>String(i+1).padStart(2,'0')
-  const row=(c,i)=>'<button class="tr-row '+(i>=5?'tr-pot':'')+'" aria-pressed="false"><span class="tr-num">'+number(i)+'</span><span>'+c.name+'</span><strong>—</strong>'+icon('next')+'</button>'
+  const row=(c,i)=>'<button class="tr-row '+(i>=5?'tr-pot':'')+'" aria-pressed="false"><span class="tr-num">'+number(i)+'</span><span>'+c.name+'<span class="tr-flag"></span></span><strong>—</strong>'+icon('next')+'</button>'
   const tool=(k,t)=>'<button type="button" data-tool="'+k+'" title="'+t+'" aria-label="'+t+'">'+icon(k)+'</button>'
   root.innerHTML=`<div class="tr-top"><h1>Hydraulic test rig</h1>
     <div class="tr-nodes" role="group" aria-label="Select machine">${ids.map((id,i)=>'<button aria-pressed="'+(!i)+'" title="'+id+'">Node '+(i+1)+'</button>').join('')}</div></div>
@@ -27,26 +29,62 @@ export function mount(root){
     <div class="tr-stage">
       <canvas tabindex="0" aria-label="3D hydraulic water rig. Drag or use arrow keys to orbit, plus and minus to zoom, Escape to reset."></canvas>
       <div class="tr-pins" hidden>${channels.map((c,i)=>'<button class="tr-pin '+(i>=5?'tr-pot':'')+'" aria-label="Focus on '+c.name+'" title="'+c.name+'">'+number(i)+'</button>').join('')}</div>
+      <div class="tr-trace" hidden><span></span><strong></strong></div>
       <div class="tr-tools" hidden>${tool('in','Zoom in')+tool('out','Zoom out')+tool('reset','Show full rig')}</div>
       <div class="tr-hint" hidden>${icon('orbit')}<span>Drag to rotate · Scroll or pinch to zoom</span></div>
       <div class="tr-load" role="status">Loading 3D model…</div>
     </div>
-    <div class="tr-inspect"><div aria-live="polite"><h2></h2><p></p></div><button class="btn" hidden></button></div>
+    <div class="tr-inspect"><div><h2></h2><p></p></div><button class="btn" hidden></button></div>
+    <dl class="tr-facts" aria-live="polite" hidden>
+      <div><dt>Reason</dt><dd></dd><dd></dd></div>
+      <div><dt></dt><dd></dd><dd></dd></div>
+      <div><dt></dt><dd></dd><dd></dd></div>
+    </dl>
   </div>
   <aside class="tr-rack" aria-label="Sensor readings"><h2>Sensor readings <small>5 sensors</small></h2>
     ${channels.slice(0,5).map(row).join('')}
     <h2 class="tr-calc">Calculated pressures <small>Simulated</small></h2>
     ${channels.slice(5).map((c,i)=>row(c,i+5)).join('')}
-    <p>Values use excavator-equivalent units. Pressure comes from two potentiometers on the bench or from the selected simulator.</p>
+    <p>Excavator-equivalent readings. Forecasts estimate component service needs in operating hours. Field accuracy is unverified.</p>
   </aside></div>
   <div class="tr-mode"><span></span><a></a></div>`
   const rows=[...root.querySelectorAll('.tr-row')],pins=[...root.querySelectorAll('.tr-pin')]
   const nodes=[...root.querySelectorAll('.tr-nodes button')]
   const inspect=$('.tr-inspect button')
+  const facts=[...root.querySelectorAll('.tr-facts>div')]
+  function text(el,value){
+    if(el.textContent!==value)el.textContent=value
+  }
   function detail(){
+    const info=notes[focus]
+    $('.tr-facts').hidden=!info
+    $('.tr-trace').hidden=!info||!rig
+    if(info){
+      const channel=channels[focus], reading=values[focus]
+      const labels=[['Reason',info.reason,info.action],
+        [(info.past?'Saved '+info.part.toLowerCase():info.part)+' forecast',info.future,info.probability],
+        [info.part+' life left'+(info.past?' at reading':''),info.remaining,info.range?'Range '+info.range:'']]
+      labels.forEach(([heading,main,extra],i)=>{
+        const [dt,dd,sub]=facts[i].children
+        text(dt,heading);text(dd,main);text(sub,extra||'')
+        sub.hidden=!extra
+      })
+      const trace=$('.tr-trace')
+      trace.dataset.tone=info.tone
+      $('.tr-facts').dataset.tone=info.tone
+      text(trace.firstElementChild,(info.past?'Last saved':'Live')+' · '+(reading==null?channel.name:reading.toFixed(channel.dp)+' '+channel.unit))
+      text(trace.lastElementChild,info.label||channels[focus].name)
+    }
     const c=channels[focus], v=values[focus]
     let title='Explore the water circuit',help='Select a numbered marker or reading to zoom in and inspect the part.'
     if(!rig&&!$('.tr-load').hidden)help='Select a sensor reading to see how it is measured.'
+    if(!c&&rig){
+      const flagged=notes.filter(n=>n.tone)
+      if(flagged.length){
+        title=(active?'Check ':'Last recorded alerts · ')+channels.filter((_,i)=>notes[i].tone).map(c=>c.name).join(', ')
+        help='Select a highlighted part for the reason and service outlook.'+(active?'':' These alerts were recorded at the time shown above.')
+      }
+    }
     if(c){
       title=c.title+' · '+(v==null?'No reading':(active?'':'Last ')+v.toFixed(c.dp)+' '+c.unit)
       help=c.help
@@ -75,6 +113,8 @@ export function mount(root){
     const fields=record?Rig.readingsFor(record):{}
     values=channels.map(c=>fields[c.field]??null)
     active=!!(record&&b.online&&now-record.ts_epoch_ms<=120000)
+    notes=assess(channels,b,record,fields,active,now)
+    forecastExpiry=active&&b?.currentForecast?.observed_ms+30000>=now?b.currentForecast.observed_ms+30000:0
     const status=$('.tr-status'),stamp=$('.tr-meta time')
     $('.tr-meta strong').textContent=HC.machineName(id)
     status.dataset.live=String(active)
@@ -86,13 +126,17 @@ export function mount(root){
       const v=values[i],c=channels[i]
       const html=v==null?'—':v.toFixed(c.dp)+' <small>'+c.unit+'</small>'
       if(r.querySelector('strong').innerHTML!==html)r.querySelector('strong').innerHTML=html
-      pins[i].title=c.name+' · '+(v==null?'Unavailable':v.toFixed(c.dp)+' '+c.unit)
+      const info=notes[i], label=info.label?(active?'':'Saved · ')+info.label:''
+      text(r.querySelector('.tr-flag'),label)
+      r.dataset.tone=pins[i].dataset.tone=info.tone
+      pins[i].title=[c.name,v==null?'Unavailable':v.toFixed(c.dp)+' '+c.unit,label].filter(Boolean).join(' · ')
+      pins[i].setAttribute('aria-label','Focus on '+pins[i].title)
     })
-    const running=active&&record.pump_on===true&&values[3]>0
+    const running=active&&!record.can_fault&&record.pump_on===true&&values[3]>0
     $('.tr-mode span').textContent=id+' · '+(!record?'Waiting for valid readings':!active?'Offline. Flow animation paused.':running?'Pump running':record.pump_on===false?'Pump stopped':'Flow unavailable')
     $('.tr-mode a').href='#m-'+id
     $('.tr-mode a').textContent='Open '+HC.machineName(id)+' →'
-    rig?.read(values,running)
+    rig?.read(values,running,notes,id)
     detail()
   }
   nodes.forEach((button,i)=>button.onclick=()=>{
@@ -103,7 +147,7 @@ export function mount(root){
   rows.forEach((button,i)=>{
     button.onclick=()=>{
       select(i)
-      if($('.tr-stage').getBoundingClientRect().top<0) $('.tr-pane').scrollIntoView({block:'center'})
+      if($('.tr-stage').getBoundingClientRect().top<0) $('.tr-pane').scrollIntoView({block:'start'})
     }
     button.onpointerenter=()=>rig?.hover(i)
     button.onpointerleave=()=>rig?.hover(-1)
@@ -113,7 +157,10 @@ export function mount(root){
   })
   inspect.onclick=()=>select(focus,!isolated)
   for(const b of root.querySelectorAll('[data-tool]'))b.onclick=()=>b.dataset.tool==='reset'?select(-1):rig?.zoom(b.dataset.tool==='in' ? .8 : 1.25)
-  const timer=setInterval(()=>{if(active&&record&&HC.api.now()-record.ts_epoch_ms>120000)update(fleet)},1000)
+  const timer=setInterval(()=>{
+    const now=HC.api.now()
+    if(active&&record&&(now-record.ts_epoch_ms>120000||forecastExpiry&&now>forecastExpiry))update(fleet)
+  },1000)
   function fail(){
     if(disposed)return
     $('.tr-stage').style.cssText='flex:none;min-height:0;height:145px'

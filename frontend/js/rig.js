@@ -513,5 +513,5 @@ window.Rig = (() => {
     }
     connect()
   }
-  return {ready,map,overviewParts,render,init,summary,readingsFor,savedForecast,outlook,source,focus,parts,cardSignal}
+  return {ready,get rules(){return config},map,overviewParts,render,init,summary,readingsFor,savedForecast,outlook,source,focus,parts,cardSignal}
 })()

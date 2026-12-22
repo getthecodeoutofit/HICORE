@@ -210,7 +210,7 @@ export function makeRig(world){
   for(const x of [-.69,1.44])for(let i=0;i<3;i++)line(frame,[rubber,red,yellow][i],[[x+.041*i,x<0?1.08:1.21,1.45],[x+.06*i,1.28,1.2],[x+.12*i,.29,.63],[x+.44,.09,.24-.06*i],[2.24,.12,.2-.067*i],[2.31+i*.06,.12,-.35],[2.27+i*.06,.3,-.88]],.019)
   // Transparent hoses and retaining clips.
   const tubing=mat(0xccedff,.09,.15,{transparent:true,opacity:.44,depthWrite:false,side:T.DoubleSide})
-  const core=mat(0x2c99dd,.2,.17,{transparent:true,opacity:.62,depthWrite:false})
+  const core=mat(0x148ed6,.22,.17,{transparent:true,opacity:.67,depthWrite:false})
   function hose(pts){
     const shell=line(frame,tubing,pts,.132,true)
     shell.renderOrder=4
@@ -313,10 +313,35 @@ export function makeRig(world){
     line(box1,m,[[-1.012,2.18+.056*i,.328],[-1.19,2.724+.049*i,.246],[-.471,2.752+.047*i,.172],[.325,2.66+.061*i,.163],[.51,2.46-.07*i,.37]],.022)
   }
   for(let i=0;i<3;i++)line(frame,[rubber,red,wireBlue][i],[[3.39+i*.4,.41,.78],[3.38+i*.4,.38,.362],[3.42+i*.4,.14,.1],[3.4+i*.4,.14,-.88]],.039)
+  // Instrument indicators respond only to a valid sample. Light intensity is illustrative.
+  const indicator=()=>new T.MeshStandardMaterial({color:0x18283a,metalness:.25,roughness:.22})
+  const heat=indicator(),motion=indicator(),optical=indicator(),power=indicator()
+  for(const [p,m,y,r] of [[temp,heat,.68,.152],[vib,motion,.315,.176],[flow,power,.44,.334]]){
+    cyl(p,m,0,y,0,r,.056)
+  }
+  cyl(optic,optical,0,0,.535,.127,.024,'z')
+  const dial=group(flow,0,.556,0)
+  for(let k=0;k<12;k++){
+    const a=k*pi/6
+    box(dial,white,.243*Math.cos(a),0,.243*Math.sin(a),.047,.009,.014).rotation.y=-a
+  }
+  box(dial,power,0,.003,-.238,.042,.014,.074)
+  // A translucent graduated sight glass, with the same level as the main tank.
+  const sight=group(tank,-1.3,.11,1.253)
+  box(sight,enamel,0,1.265,0,.18,2.59,.04,.02)
+  const gauge=box(sight,mat(0x44d9ff,.18,.16),0,0,.03,.104,1,.03)
+  for(let n=0;n<=10;n++)box(sight,white,.046,n*.25,.055,n%5?.065:.11,.015,.01)
   const up=V(0,1,0)
-  let distance=0,speed=0
+  let distance=0,speed=0,lastNode,targets=[],now=[],advancing=false
   function circulate(delta){
     distance+=delta*speed
+    dial.rotation.y=-distance*1.65
+    // A small surface ripple follows measured circulation, frozen at standstill.
+    for(let i=0;i<v.count;i++){
+      const x=v.getX(i),y=v.getY(i)
+      v.setZ(i,.006*(Math.sin(x*19+y*6-distance*4)+Math.cos(y*16+distance*3)+Math.sin(8*x+12*y-distance*2)))
+    }
+    v.needsUpdate=true;plane.computeVertexNormals()
     for(const {path,arrows} of hoses){
       arrows.forEach((arrow,i)=>{
         const t=(distance/path.getLength()+(i+.5)/arrows.length)%1
@@ -326,15 +351,39 @@ export function makeRig(world){
     }
   }
   circulate(0)
-  function read(values,running){
-    const fill=values[1]
-    water.visible=Number.isFinite(fill)&&fill>0
-    water.scale.y=2.53*Math.max(.001,Math.min(1,(fill||0)/100))
-    speed=running?Math.min(1.55,.28+values[3]/360):0
-    rotors.forEach((knob,i)=>{
-      const value=values[i+5],max=i?400:6
-      knob.rotation.y=value==null?0:(.5-Math.max(0,Math.min(1,value/max)))*pi*1.5
-    })
+  function lamp(m,colour,brightness){
+    m.color.set(brightness==null?0x203344:colour)
+    m.emissive.set(colour);m.emissiveIntensity=brightness??0
   }
-  return {frame,parts,points,read,circulate}
+  function step(delta,move,still){
+    if(advancing){
+      advancing=false
+      const blend=still?1:1-Math.exp(-delta*6)
+      targets.forEach((value,i)=>{
+        if(value==null||now[i]==null||Math.abs(value-now[i])<.001)now[i]=value
+        else{now[i]+=(value-now[i])*blend;advancing=true}
+      })
+      const [temp,fill,vib,flow,oil]=now
+      water.visible=gauge.visible=Number.isFinite(fill)&&fill>0
+      gauge.scale.y=water.scale.y=2.53*Math.max(.001,Math.min(1,(fill||0)/100))
+      gauge.position.y=gauge.scale.y/2
+      lamp(heat,0xff8727,temp==null?null:Math.max(0,temp/100))
+      lamp(motion,0x22bfff,vib==null?null:Math.min(1,vib/5))
+      lamp(optical,0x13e8d5,oil==null?null:T.MathUtils.clamp((25-oil)/10,.04,1))
+      speed=move?Math.min(1.55,.28+flow/360):0
+      lamp(power,0x18ceff,move ? .78 : null)
+      rotors.forEach((knob,i)=>{
+        const value=now[i+5],max=i?400:6
+        knob.rotation.y=value==null?0:(.5-Math.max(0,Math.min(1,value/max)))*pi*1.5
+      })
+    }
+    if(move&&!still)circulate(delta)
+    return advancing
+  }
+  function read(values,node){
+    targets=values
+    if(lastNode!==node){now=values.slice();lastNode=node;distance=0;circulate(0)}
+    advancing=true
+  }
+  return {frame,parts,points,read,step}
 }

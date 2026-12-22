@@ -36,17 +36,23 @@ export function scene(canvas,pins,choose){
   fill.position.set(3,4,-5)
   world.add(sun,fill)
   const kit=makeRig(world)
-  const highlight=new T.MeshBasicMaterial({color:0x0aafff,transparent:true,opacity:.16,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1})
   const glows=kit.parts.map(g=>{
-    const mask=g.clone()
+    const highlight=new T.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-1})
+    const mask=g.clone(),links=[]
     mask.traverse(a=>{if(a.isMesh){a.material=highlight;a.castShadow=false;a.renderOrder=6}})
-    mask.visible=false;world.add(mask);return mask
+    function pair(a,b){
+      links.push([a,b])
+      a.children.forEach((child,i)=>pair(child,b.children[i]))
+    }
+    pair(g,mask)
+    mask.visible=false;world.add(mask);return {mask,highlight,links}
   })
+  let signals=[]
   const defaults=V(0,1.04,0),aim=defaults.clone(),target=defaults.clone()
   const centers=kit.parts.map(g=>new T.Box3().setFromObject(g).getCenter(V()))
   const reduced=matchMedia('(prefers-reduced-motion:reduce)')
   const controller=new AbortController(),on=(el,event,fn)=>el.addEventListener(event,fn,{signal:controller.signal,passive:false})
-  let width=0,height=0,focus=-1,hover=-1,isolated=false,running=false,dirty=true,disposed=false
+  let width=0,height=0,focus=-1,hover=-1,isolated=false,running=false,disposed=false
   let yaw=-.106, pitch=.43, distance=0,az=yaw,el=pitch,goal=0,raf=0,previous=0
   function framing(){
     const aspect=camera.aspect
@@ -54,21 +60,24 @@ export function scene(canvas,pins,choose){
     const span=[3.66,2.45,1.66,2.25,2.37,1.72,1.72][focus]
     return (isolated ? .85 : 1.18)*span*1.84/Math.min(1,aspect)
   }
-  function draw(){dirty=true;if(!raf&&!disposed)raf=requestAnimationFrame(tick)}
+  function draw(){
+    if(raf||disposed)return
+    previous=performance.now()-16
+    raf=requestAnimationFrame(tick)
+  }
   function resize(){
     width=canvas.clientWidth;height=canvas.clientHeight
     if(!width||!height)return
     renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.8,1900/width))
     renderer.setSize(width,height,false)
     camera.aspect=width/height;camera.updateProjectionMatrix()
-    goal=framing();distance=goal
+    goal=framing();if(!distance)distance=goal
     renderer.shadowMap.needsUpdate=true;draw()
   }
   const observer=new ResizeObserver(resize);observer.observe(canvas);resize()
   function select(i,solo){
     focus=i;hover=-1;isolated=solo
     for(const child of kit.frame.children)child.visible=!solo||child===kit.parts[i]
-    target.copy(i<0?defaults:centers[i])
     az=i<0?-.106:[-.38,.18,-.45,.39,.25,-.29,.29][i]
     az+=Math.round((yaw-az)/(2*Math.PI))*2*Math.PI
     el=i<0?.43:[.25,.79,.34,.58,.34,.85,.85][i]
@@ -154,27 +163,47 @@ export function scene(canvas,pins,choose){
   function tick(now){
     raf=0
     if(disposed||!width||!height||document.hidden)return
-    const step=Math.min(.165,Math.max(.004,(now-previous)/1000))
-    if(!dirty&&step<.03){raf=requestAnimationFrame(tick);return}
-    previous=now;dirty=false
+    const step=clamp((now-previous)/1000,.004,.05)
+    previous=now
+    if(focus<0)target.copy(defaults)
+    else{
+      const full=Math.max(23.4/camera.aspect,13.35)
+      const blend=isolated?0:T.MathUtils.smoothstep(goal,framing(),full)
+      target.copy(centers[focus]).lerp(defaults,blend)
+    }
     const diff=Math.abs(goal-distance)+Math.abs(az-yaw)+Math.abs(el-pitch)+target.distanceTo(aim)
     const tween=!reduced.matches&&diff>.001
-    const f=tween?1-Math.exp(-step*9):1
+    const f=tween?1-Math.exp(-step*(pointers.size?20:7.5)):1
     yaw+=(az-yaw)*f;pitch+=(el-pitch)*f;distance+=(goal-distance)*f;aim.lerp(target,f)
     camera.position.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)).multiplyScalar(distance).add(aim)
     camera.lookAt(aim);camera.updateMatrixWorld()
-    const lit=isolated?-1:hover>=0?hover:focus
-    highlight.opacity=reduced.matches ? .18 : .18+.095*Math.sin(now*.0046)
-    glows.forEach((g,i)=>{g.visible=i===lit;g.rotation.copy(kit.parts[i].rotation)})
+    const lit=hover>=0?hover:focus
     const flowing=running&&!isolated&&!reduced.matches
-    if(flowing)kit.circulate(step)
+    let animate=kit.step(step,running,reduced.matches||!running)||tween||flowing
+    glows.forEach(({mask,highlight,links},i)=>{
+      const signal=signals[i],tone=signal?.tone
+      const red=tone==='fault'||tone==='critical'
+      const pulse=tone&&!signal.past&&!reduced.matches
+      const alpha=tone?(red ? .43 : .28)+(pulse ? .075*Math.sin(now*.0038):0)+(lit===i ? .07:0):lit===i&&!isolated ? .17 : 0
+      if(tone||alpha)highlight.color.set(red?0xff1029:tone?0xff8e0d:0x12baff)
+      const fading=!reduced.matches&&Math.abs(alpha-highlight.opacity)>.003
+      highlight.opacity=fading?T.MathUtils.lerp(highlight.opacity,alpha,1-Math.exp(-step*15)):alpha
+      mask.visible=kit.parts[i].visible&&highlight.opacity>0
+      if(!mask.visible)return
+      if(fading||pulse)animate=true
+      for(const [original,copy] of links)copy.quaternion.copy(original.quaternion)
+    })
     project()
     renderer.render(world,camera)
-    if(tween||flowing||lit>=0&&!reduced.matches)raf=requestAnimationFrame(tick)
+    if(animate)raf=requestAnimationFrame(tick)
   }
   on(document,'visibilitychange',draw)
   return {select,hover:setHover,zoom,
-    read(values,flow){kit.read(values,flow);running=flow;draw()},
+    read(values,flow,notes,node){
+      kit.read(values,node);running=flow;signals=notes
+      glows.forEach(({highlight},i)=>{if(!notes[i].tone&&i!==hover&&i!==focus)highlight.opacity=0})
+      draw()
+    },
     dispose(){
       disposed=true;cancelAnimationFrame(raf);controller.abort();observer.disconnect()
       const resources=new Set()
