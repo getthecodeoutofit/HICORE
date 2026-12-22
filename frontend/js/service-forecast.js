@@ -4,10 +4,13 @@ window.Hydraulics = (() => {
   const names={pump:'Hydraulic pump',filter:'Return filter',oil:'Hydraulic oil'}
   const label={healthy:'Healthy',warning:'Plan service',critical:'Act now'}
   const hours=[8,50,250,1000]
+  const horizon=hours.at(-1)
+  const limit=horizon.toLocaleString('en-IN')+' h'
+  const roundHours=h=>h>100?Math.round(h/10)*10:Math.round(h)
   const valid=n=>Number.isFinite(n)&&n>=0
   function fmt(n){
     if(n===0)return 'Due now'
-    if(n>=24)return Math.round(n).toLocaleString('en-IN')+' h'
+    if(n>=24)return roundHours(n).toLocaleString('en-IN')+' h'
     const mins=Math.round(n*60),h=Math.floor(mins/60)
     return mins<1?'Under 1 min':[h&&h+' h',mins%60&&mins%60+' min'].filter(Boolean).join(' ')
   }
@@ -15,7 +18,7 @@ window.Hydraulics = (() => {
     return '<span class="pf-health">Condition score <strong>'+(valid(score)?score:'—')+'</strong> / 100</span>'
   }
   function scores(c){
-    const pc=v=>!valid(v)||v>1?'—':v===0?'0%':v===1?'100%':v<.01?'&lt;1%':v>.99?'&gt;99%':Math.round(v*100)+'%'
+    const pc=v=>!valid(v)||v>1?'—':v<.01?'&lt;1%':v>.99?'&gt;99%':Math.round(v*100)+'%'
     return '<div class="pf-caption">Estimated risk of needing service within</div><dl class="pf-risk">'+
       hours.map(h=>'<div class="pf-tile"><dt>'+h.toLocaleString('en-IN')+' h</dt><dd>'+pc(c?.probabilities?.[h])+'</dd></div>').join('')+'</dl>'
   }
@@ -24,12 +27,12 @@ window.Hydraulics = (() => {
       ({pump:'Plan a pump inspection',filter:'Plan a filter inspection',oil:'Arrange an oil test'})[key]||'Plan an inspection'
   }
   function render(time,c,rank,past=false,key){
-    const remaining=past&&time.mid===0?'Due at reading':fmt(time.mid)
-    const range=time.range?time.range.map(n=>n.toLocaleString('en-IN')).join('–')+' h':'—'
+    const remaining=rank===2?(past?'Due then':'Inspect now'):time.short
+    const range=time.beyond?limit:time.rangeText||'—'
     const action=past?'':rank>0?actionFor(key,rank===2):'Continue routine checks'
     return '<div class="pf-card"><dl class="pf-estimates">'+
-      '<div class="pf-tile"><dt>Est. life left</dt><dd class="pf-hours">'+remaining+'</dd></div>'+
-      '<div class="pf-tile"><dt>Estimated range</dt><dd>'+range+'</dd></div></dl>'+
+      '<div class="pf-tile"><dt>'+(rank===2?'Inspection':'Est. life left')+'</dt><dd class="pf-hours">'+remaining+'</dd></div>'+
+      '<div class="pf-tile"><dt>'+(time.beyond?'Forecast limit':'Estimated range')+'</dt><dd>'+range+'</dd></div></dl>'+
       scores(c)+(action?'<div class="pf-action'+(rank===2?' urgent':'')+'">'+action+'</div>':'')+'</div>'
   }
   // The same five condition bands used to prioritise the cloud fleet.
@@ -178,7 +181,7 @@ window.Hydraulics = (() => {
     return {title:top.title,summary:[top.title,top.reason,top.forecast,top.origin].filter(Boolean).join(' · '),key:top.key,notify:results.some(x=>x.notify),
       token:results.filter(x=>x.notify).map(x=>x.token).sort().join('|'),text,observed:p.observed_ms}
   }
-  const bandHelp='Estimates use hours the machine runs'
+  const bandHelp='Only hours spent running count. Estimates beyond '+limit+' are outside the forecast range.'
   const pending=message=>'<div class="pf-pending">'+message+'</div>'
   // The component order is fixed. Keep tabs, focus and unchanged readings
   // mounted across polls. Only replace a subtree when its structure changes.
@@ -220,10 +223,12 @@ window.Hydraulics = (() => {
     if(!p?.trained)return null
     const mid=c?.rul_h??c?.rul?.q50,lo=c?.rul?.q10,hi=c?.rul?.q90
     if(!Number.isFinite(mid)||mid<0)return null
-    const range=Number.isFinite(lo)&&Number.isFinite(hi)&&lo>=0&&lo<=mid&&mid<=hi&&Math.round(lo)<Math.round(hi)?[Math.round(lo),Math.round(hi)]:null
-    const n=Math.round(mid),short=mid?fmt(mid):'Now'
+    if(mid>horizon)return {mid,beyond:true,short:'Out of range',range:null}
+    const range=valid(lo)&&valid(hi)&&lo<=mid&&mid<=hi&&roundHours(lo)<roundHours(hi)?[roundHours(lo),roundHours(hi)]:null
+    const rangeText=range?range[0].toLocaleString('en-IN')+'–'+(hi>horizon?'>'+limit:range[1].toLocaleString('en-IN')+' h'):''
+    const n=roundHours(mid),short=mid?fmt(mid):'Now'
     const estimate=short.endsWith('min')?short:n.toLocaleString('en-IN')+(n===1?' hour':' hours')
-    return {mid,range,short,when:!mid?'now':short==='Under 1 min'?'in under a minute':'in about '+estimate}
+    return {mid,range,rangeText,short,when:!mid?'now':short==='Under 1 min'?'in under a minute':'in about '+estimate}
   }
   function projectedReadings(p,latest,fields){
     return (!latest||!p?.trained||!Array.isArray(p.curve)?[]:p.curve)
@@ -260,7 +265,8 @@ window.Hydraulics = (() => {
     }
     return rank
   }
-  function hydraulicOverview({parts,events,flow,level,stopped,archived,demo,paused}){
+  function hydraulicOverview({parts,events,flow,level,stopped,archived,demo,paused,parked}){
+    const unavailable=stopped&&!parked
     const tones=['ok','plan','act']
     const rows=parts.map(part=>{
       const flags=targets[part.key].map(k=>events?.[k]).filter(e=>Number.isFinite(e?.hours))
@@ -289,8 +295,8 @@ window.Hydraulics = (() => {
     const positions=[[59,48],[313,48],[186,166]]
     const labels=['Pump','Oil filter','Oil tank']
     const boxes=rows.map(({key,label,tone},i)=>{
-      const status=stopped?'Paused':label
-      return `<g class="loop-part ${stopped?'nd':tone}" data-part="${key}" transform="translate(${positions[i].join(' ')})">
+      const status=unavailable?'Paused':label
+      return `<g class="loop-part ${unavailable?'nd':tone}" data-part="${key}" transform="translate(${positions[i].join(' ')})">
         <rect x="-57" y="-46" width="114" height="92" rx="12" fill="var(--sf)" stroke="currentColor" stroke-width="1.5"/>
         <rect x="-56" y="-45" width="112" height="90" rx="11" fill="currentColor" opacity=".07"/>
         <g transform="translate(0 -19)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${icons[key]}</g>
@@ -302,13 +308,13 @@ window.Hydraulics = (() => {
     const pipe=pipes.map((d,i)=>`<g class="oil-line line-${i}"><path d="${d}" stroke="var(--sf)" stroke-width="15"/>
       <path d="${d}" stroke="currentColor" stroke-width="12"/><path class="oil-stream" d="${d}" stroke="#fff" stroke-opacity=".56" stroke-width="3" stroke-dasharray="5 23"/>
       <path d="${arrows[i]}" stroke="currentColor" stroke-width="6"/><path d="${arrows[i]}" stroke="#fff" stroke-width="2.5"/></g>`).join('')
-    const info=stopped?'Flow paused':Number.isFinite(flow)?+flow.toFixed(1)+' L/min':'Flow unavailable'
-    const loop=`<div class="oil-loop${moving?' flowing':''}"><svg viewBox="0 0 372 214" text-anchor="middle" role="img" aria-label="Pump to filter to oil tank and back. ${info}. ${rows.map((r,i)=>labels[i]+' '+(stopped?'paused':r.label)).join('. ')}">
+    const info=parked?'Parked':stopped?'Flow paused':Number.isFinite(flow)?+flow.toFixed(1)+' L/min':'Flow unavailable'
+    const loop=`<div class="oil-loop${moving?' flowing':''}"><svg viewBox="0 0 372 214" text-anchor="middle" role="img" aria-label="Pump to filter to oil tank and back. ${info}. ${rows.map((r,i)=>labels[i]+' '+(unavailable?'paused':r.label)).join('. ')}">
       <g fill="none" stroke-linejoin="round" stroke-linecap="round">${pipe}</g>${boxes}
       <text x="186" y="30" fill="var(--mut)" font-size="13" font-weight="600">${info}</text></svg>
       ${moving?'<button type="button" class="flow-toggle" aria-label="Pause flow animation" aria-pressed="'+!!paused+'"></button>':''}</div>`
     if(demo)return loop
-    const cap=Math.max(1,...rows.map(x=>Math.max(x.time?.range?.[1]??0,x.time?.mid??0)))
+    const cap=Math.min(horizon,Math.max(1,...rows.map(x=>Math.max(x.time?.range?.[1]??0,x.time?.mid??0))))
     const step=10**Math.max(0,Math.floor(Math.log10(cap))-1)
     const end=Math.ceil(cap/step)*step
     const pc=n=>(100*n/end).toFixed(3)+'%'
@@ -316,17 +322,17 @@ window.Hydraulics = (() => {
     const ready=rows.some(x=>x.time)
     const tracks=rows.map(({key,tone,time},i)=>{
       const [low,high]=time?.range||[]
-      const range=time?.range?number(low)+'–'+number(high)+' h':''
-      const marker=time?`<i class="life-line" style="width:${pc(time.mid)}"></i>
-        ${range?`<i class="life-interval" style="left:${pc(low)};width:${pc(high-low)}"></i>`:''}
+      const range=time?.rangeText
+      const marker=time&&!time.beyond?`<i class="life-line" style="width:${pc(time.mid)}"></i>
+        ${range?`<i class="life-interval" style="left:${pc(low)};width:${pc(Math.min(high,end)-low)}"></i>`:''}
         <i class="life-point" style="left:${pc(time.mid)}"></i>`:''
-      const mid=!time?'—':!time.mid&&archived?'Due then':fmt(time.mid)
+      const mid=!time?'—':tone==='act'?(archived?'Due then':'Inspect now'):time.short
       return `<div class="life-row ${tone}" data-part="${key}">
         <span>${['Pump','Filter','Oil'][i]}</span><div class="life-track" aria-hidden="true">${marker}</div>
         <div class="life-value"><b>${mid}</b>${range?`<small>${range}</small>`:''}</div></div>`
     }).join('')
     return loop+`<div class="life-chart"><div class="life-heading"><h3>Estimated remaining life</h3>
-      <small>${ready?'Operating hours · Dot shows the estimate · Band shows the range':stopped?'No current forecast':'Waiting for a forecast'}</small></div>
+      <small>${ready?(rows.some(x=>x.time?.beyond)?bandHelp:'Operating hours · Dot shows the estimate · Band shows the range'):stopped?'No current forecast':'Waiting for a forecast'}</small></div>
       ${tracks}${ready?`<div class="life-row"><div class="life-axis"><span>${archived?'At reading':'Now'}</span><span>${number(end)} h</span></div></div>`:''}</div>`
   }
   function combinedPlot(svg,tip,channels,history,future,marker){

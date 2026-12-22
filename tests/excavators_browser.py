@@ -71,6 +71,8 @@ def exercise(page, url):
     login('jason@sem.example')
     expect(find('#ex-list a')).to_have_count(4)
     expect(find('#ex-list .hydraulic-parts>span')).to_have_count(12)
+    expect(find('#ex-list .oil-loop')).to_have_count(4)
+    expect(find('#ex-list .loop-part')).to_have_count(12)
     expect(find('#ex-list')).not_to_contain_text('Aravalli')
     page.click('#ex-list a[href="#m-sem-0010"]')
     expect(find('#ex-work')).to_contain_text('Foundation')

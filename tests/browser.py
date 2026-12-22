@@ -95,6 +95,12 @@ with sync_playwright() as p:
  page.goto(origin+'/#today')
  page.wait_for_selector('#tc .hydraulic-focus')
  assert page.locator('#tc .hydraulic-readings dt').count()==7
+ loop=page.locator('#tc [data-go="m-hicore-node-2"] .oil-loop')
+ assert loop.locator('.loop-part.plan[data-part=pump]').count()==1
+ assert loop.locator('.loop-part.ok').count()==2
+ dashboard_loop=loop.locator('svg').get_attribute('aria-label')
+ loop.locator('button').click()
+ assert loop.locator('button').get_attribute('aria-pressed')=='true' and page.url.endswith('#today')
  assert page.locator('#tc .card-health .ring').first.locator('text').all_text_contents()==['50','Score / 100']
  assert 'Signs of pump wear' in page.inner_text('#tc')
  assert 'Elevated risk of pump failure within 250 operating hours' in page.inner_text('#tc')
@@ -109,7 +115,8 @@ with sync_playwright() as p:
  assert page.locator('#rig-cards .ring').count()==3
  assert page.locator('#machine-summary .ring').count()==1
  assert page.locator('.life-point').count()==3
- assert page.locator('.flowing .loop-part').count()==3
+ assert page.locator('#event-outlook .flowing .loop-part').count()==3
+ assert page.locator('#event-outlook .oil-loop svg').get_attribute('aria-label')==dashboard_loop
  assert page.locator('#hc .signal').count()==7
  assert page.locator('#hc .signal path[stroke-dasharray]').count()==7
  assert page.locator('#hc .signal').evaluate_all('els=>new Set(els.map(e=>getComputedStyle(e).color)).size')==7
@@ -187,6 +194,18 @@ with sync_playwright() as p:
  page.evaluate('async()=>{await update();await update()}')
  assert tab.evaluate("e=>e===document.activeElement && e.getAttribute('aria-pressed')==='true'")
  clean()
+ page.click('[data-view="pump:pred"]')
+ long_life={k:dict(status='healthy',rul_h=h,rul={'q10':lo,'q90':hi},probabilities={'8':0,'50':0,'250':0,'1000':0})
+            for k,h,lo,hi in [('pump',7521,6056,9099),('filter',563,334,856),('oil',1668,1214,2120)]}
+ long_forecast=dict(trained,components=long_life,status='healthy',events={},patterns={})
+ page.evaluate('d=>show(d,true)',dict(bundle,live=dict(row,vibration_rms_mms=1.7),prediction=long_forecast))
+ estimates=['Out of range','560 h','Out of range']
+ assert page.locator('#cards .pf-hours').all_text_contents()==estimates
+ assert page.locator('#hydraulic-summary .life-value b').all_text_contents()==estimates
+ assert page.locator('#hydraulic-summary .life-point').count()==1
+ assert '330–860 h' in page.inner_text('#cards') and '7,521' not in page.inner_text('main')
+ assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+ page.click('[data-view="pump:why"]')
  # A sensor fault must not turn an earlier valid row into a "latest" reading.
  page.evaluate('d=>show(d,true)',dict(bundle,live=dict(row,can_fault=True)))
  assert not page.locator('#cards .pf-reading').count()
@@ -237,6 +256,14 @@ with sync_playwright() as p:
  page.select_option('#si','')
  page.click('#tk [data-f="act"]')
  assert 'SEM-0003' in page.inner_text('#tc') and 'SEM-0005' not in page.inner_text('#tc')
+ assert page.locator('#tc [data-go="m-sem-0003"] .loop-part.act[data-part=pump]').count()==1
+ page.click('#tc [data-go="m-sem-0003"] .machine-title a')
+ page.wait_for_selector('#event-outlook .loop-part.act[data-part=pump]')
+ assert page.locator('#event-outlook .hydraulic-values strong').count()==7
+ assert '90 L/min' in page.inner_text('#event-outlook')
+ page.goto(origin+'/#today')
+ page.wait_for_selector('#tc .card-loop')
+ if not page.is_visible('#reset-cards'): page.click('#tk [data-f="act"]')
  page.click('#reset-cards')
  page.select_option('#si','mum')
  assert page.locator('#tc .machine-card').count()==1

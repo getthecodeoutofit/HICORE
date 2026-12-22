@@ -9,18 +9,64 @@
   sim.eventLabel = e => e && Object.hasOwn(bands,e.state) ? Hydraulics.eventState(e.state,true)+(e.state==='indicated'?'':' · '+e.hours+' h') : '—';
   const eventBox=$('event-outlook');
   Hydraulics.bindFlow(eventBox);
+  function hydraulics(m,components) {
+    const node=!!m.bundle||/^hicore-node-[1-5]$/.test(m.id);
+    const archived=Rig.savedForecast(m.bundle);
+    const row=archived?.row||m.bundle?.live;
+    const forecast=m.demo?m.outlook:archived?.p||m.bundle?.outlook;
+    const sample=m.src==='sample'?HC.sampleReadings(m):null;
+    const flow=node?row?.flow_lpm:sample?.flow[0]??m.readings?.oil_flow_lpm;
+    const level=node?row?.oil_level_pct:sample?.level[0]??m.readings?.oil_level_pct;
+    const parked=m.demo&&sim.state==='ready'&&m.activity?.phase==='Parked'&&m.st!=='nd'&&!m.sensor;
+    const paused=!archived&&(m.st==='nd'||!!m.sensor||!Number.isFinite(flow)||flow<=0||
+      (m.demo&&(m.activity?.phase==='Parked'||sim.state!=='ready'))||
+      (node&&(!m.bundle?.online||m.bundle.mismatch||!row?.pump_on||row.sensor_ok!==127||row.issues?.length||row.can_fault)));
+    const events=!paused&&forecast?.events;
+    const parts=node?Rig.overviewParts(m,archived):components.map(({c,st})=>({key:c.key,rank:['ok','plan','act'].indexOf(st)}));
+    if(paused)for(const part of parts)part.time=null;
+    return {node,archived,forecast,paused,events,parts,flow,level:paused&&!parked?null:level,sample,parked,stopped:paused||!!archived};
+  }
+  const pausedCards=new Set();
+  sim.cardLoop=(m,components,key)=>{
+    const state=hydraulics(m,components);
+    const paused=pausedCards.has(m.key);
+    const loop=Hydraulics.hydraulicOverview({...state,demo:true,paused});
+    return `<div class="card-loop${paused?' flow-paused':''}" data-loop="${key}">${loop}</div>`;
+  };
+  document.addEventListener('click',e=>{
+    const button=e.target.closest('.card-loop .flow-toggle');
+    if(!button)return;
+    const id=button.closest('.card-loop').dataset.loop,paused=!pausedCards.has(id);
+    if(paused)pausedCards.add(id);else pausedCards.delete(id);
+    for(const box of document.querySelectorAll('.card-loop')){
+      if(box.dataset.loop!==id)continue;
+      box.classList.toggle('flow-paused',paused);
+      box.querySelector('.flow-toggle')?.setAttribute('aria-pressed',String(paused));
+    }
+  });
   sim.eventPanel = (m,components) => {
     const box=eventBox;
-    box.hidden=!m.demo&&!m.bundle&&!/^hicore-node-[1-5]$/.test(m.id);
-    if (box.hidden) return;
-    const archived=Rig.savedForecast(m.bundle);
-    const forecast=m.demo?m.outlook:archived?.p||m.bundle?.outlook;
-    const paused=!archived&&(m.st==='nd'||m.sensor||(m.demo?m.activity?.phase==='Parked'||sim.state==='paused':
-      !m.bundle?.online||!m.bundle.live?.pump_on||m.bundle.live.sensor_ok!==127||m.bundle.live.issues?.length||m.bundle.live.can_fault));
-    const events=!paused&&forecast?.events;
+    const state=hydraulics(m,components);
+    const {node,archived,forecast,paused,events,sample}=state;
+    box.hidden=false;
+    if(box.dataset.machine!==m.key){
+      box.classList.remove('flow-paused');
+      box.dataset.machine=m.key;
+    }
+    const loop=Hydraulics.hydraulicOverview({...state,demo:!node,paused:box.classList.contains('flow-paused')});
+    if(!node&&!m.demo){
+      const data=sample?Object.fromEntries(HC.CH.map(([key,,,,field])=>[field,sample[key][0]])):m.readings;
+      const values=document.createElement('div');
+      values.className='hydraulic-values';
+      HC.renderReadings(values,HC.CH,m.st==='nd'||m.sensor?{}:data||{});
+      const caption=m.sensor?'Check sensor':m.st==='nd'?'No current readings':sample?'Fleet record':'Latest readings';
+      Hydraulics.updateCards(box,`<div class="ex-head"><h2>Hydraulic readings</h2><span class="forecast-time">${caption}</span></div>
+        <div class="hydraulic-overview demo-loop record-loop">${loop}${values.outerHTML}</div>`);
+      return;
+    }
     let caption=events?'Operating hours':'Collecting readings';
     if(archived)caption='Last saved forecast · '+new Date(archived.p.observed_ms).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'});
-    else if(paused)caption='Forecast paused';
+    else if(paused)caption=state.parked?'Parked · last operating assessment':'Forecast paused';
     else if(events&&!m.demo&&Number.isFinite(forecast.observed_ms))caption='Forecast at '+stamp.format(forecast.observed_ms)+' IST';
     const title='<div class="ex-head"><h2>Hydraulic forecasts</h2><span class="forecast-time">'+caption+'</span></div>';
     const cards=Object.entries(sim.events).map(([key,label])=>{
@@ -35,12 +81,6 @@
       paused?m.sensor?'Check the sensor connection before relying on forecasts.':m.activity?.phase==='Parked'||m.bundle?.live?.pump_on===false?'Forecasts resume when the machine is operating.':'Waiting for current operating data.':
       !events?(m.bundle?Hydraulics.collecting(m.bundle.prediction)+'.':'Allow about 90 seconds of valid readings with warm hydraulics under load.'):
       'Operating hours count only while the machine runs. Urgent warnings take priority over estimates. Field accuracy is unverified.';
-    const parts=m.demo?components.map(({c,st})=>({key:c.key,rank:['ok','plan','act'].indexOf(st)})):Rig.overviewParts(m,archived);
-    if(paused)for(const part of parts)part.time=null;
-    const row=m.bundle?.live;
-    const loop=Hydraulics.hydraulicOverview({parts,events,flow:m.demo?m.readings.oil_flow_lpm:row?.flow_lpm,
-      level:m.demo?m.readings.oil_level_pct:archived?.row.oil_level_pct??row?.oil_level_pct,stopped:!!(paused||archived),
-      archived:!!archived,demo:!!m.demo,paused:box.classList.contains('flow-paused')});
     const layout=m.demo?' demo-loop':'';
     const markup=title+'<div class="hydraulic-overview'+layout+'">'+loop+'<div class="event-bands">'+cards.join('')+'</div></div><p class="mut sm">'+note+'</p>';
     Hydraulics.updateCards(box,markup);

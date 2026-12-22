@@ -79,6 +79,18 @@
 .hydraulic-overview .event-bands small{font-size:12px}
 .oil-loop{position:relative;width:min(100%,414px);justify-self:center;grid-row:1/3}
 .demo-loop .oil-loop{grid-row:auto;max-width:292px}
+.card-loop{display:grid;place-items:center;min-width:0;cursor:default;container-type:inline-size}
+.card-loop .oil-loop{grid-row:auto;max-width:292px}
+.hydraulic-unit .card-loop{margin:0 0 12px}
+.card-loop .oil-loop text{font-size:15px}
+.card-loop .loop-part text:first-of-type{font-size:17px}
+.record-loop .hydraulic-values{grid-template-columns:repeat(4,minmax(0,1fr));margin:0}
+@container (max-width:960px){
+ .record-loop .hydraulic-values{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@container (max-width:510px){
+ .record-loop .hydraulic-values{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 .oil-loop svg{width:100%;display:block}
 :is(.life-row,.loop-part).ok{color:var(--okt)}
 :is(.life-row,.loop-part).plan{color:var(--plant)}

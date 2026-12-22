@@ -42,8 +42,9 @@ window.Rig = (() => {
     const x=focus(m)
     if(x?.rank===2)return x.name+' needs inspection now.'
     if(!x?.time)return ''
+    if(x.time.beyond)return x.rank?Hydraulics.actionFor(x.key,false)+'.':'Continue routine checks. No service time estimated within 1,000 operating hours.'
     const {when,range}=x.time
-    const bounds=range?' (between '+range.join(' and ')+(/hours?$/.test(when)?'':' hours')+')':''
+    const bounds=range?' (between '+range[0]+' and '+(range[1]>1000?'over 1,000':range[1])+(/hours?$/.test(when)?'':' hours')+')':''
     return x.rank?x.name+' needs service '+when+bounds+'.':'Next service expected '+when+'.'
   }
   const healthBand=window.Hydraulics.healthBand
@@ -166,7 +167,7 @@ window.Rig = (() => {
     const related=x&&channels[x.key].includes(channel)
     const own=parts(m).find(part=>channels[part.key].includes(channel))
     const service=future.length&&own?.time?.range
-    const note=[own?.time&&own.name+' estimated remaining '+own.time.short,desc+' · '+count+(count===1?' reading':' readings'),mode,breaks&&'Gaps in history',
+    const note=[own?.time&&!own.time.beyond&&own.name+' estimated remaining '+own.time.short,desc+' · '+count+(count===1?' reading':' readings'),mode,breaks&&'Gaps in history',
       b.online&&latest&&'Updated '+clock(latest.t)].filter(Boolean).join(' · ')
     const limits=config.thresholds[k]
     const qualified=channel!==5||b.history.at(-1)?.pump_on!==false&&!(b.history.at(-1)?.oil_temp_c<40&&value<config.profile.bypass)
@@ -395,7 +396,7 @@ window.Rig = (() => {
     else sensorPlot(m,p,spec.fields[channel],units[channel])
     const cards=$('rig-cards')
     const hybrid=display?.trained&&/^hicore-7-xgb-lstm-/.test(display.model_version)
-    $('pf-context').textContent=hybrid?(archived?'At last assessment · '+Hydraulics.bandHelp:''):
+    $('pf-context').textContent=hybrid?(archived?'At last assessment · ':'')+'The score reflects near-term risk. Service estimates still need field validation.':
       !b.online?'No current forecast. Check the connection.':m.sensor?'Verify the sensor connection before using predictions.':
       !p?.trained?Hydraulics.collecting(b.prediction)+'.':'Service outlook'
     const open=new Set([...cards.querySelectorAll('details[open]')].map(d=>d.dataset.part))
@@ -447,8 +448,8 @@ window.Rig = (() => {
       const title=document.createElement('h3'),text=document.createElement('p')
       title.textContent=name+' '
       title.insertAdjacentHTML('beforeend',chip(['ok','plan','act'][rank]||'nd'))
-      text.textContent=!time?'Forecast not ready yet':
-        (rank?'Needs service ':'Next service expected ')+time.when+(time.range?' ('+time.range.join('–')+' h)':'')+'.'
+      text.textContent=!time?'Forecast not ready yet':time.beyond?Hydraulics.bandHelp:
+        (rank?'Needs service ':'Next service expected ')+time.when+(time.rangeText?' ('+time.rangeText+')':'')+'.'
       el.append(title)
       el.append(text)
       if(rank>0){

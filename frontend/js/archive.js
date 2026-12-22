@@ -192,9 +192,9 @@
     const gap=delay<60000?metric(delay/1000)+' s':delay<3600000?Math.floor(delay/60000)+' min':
       Math.floor(delay/3600000)+' h '+Math.floor(delay%3600000/60000)+' min'
     container.replaceChildren(node('p',stamp(p.observed_ms)+' · '+gap+' earlier','ar-stamp'),list)
-    const h=p.components?.[part]?.rul_h
-    if(part&&Number.isFinite(h)&&h>=0){
-      const value=h===0?'Due then':h<1?'<1 operating h':Math.round(h).toLocaleString('en-IN')+' operating h'
+    const estimate=Hydraulics.serviceTime(p,p.components?.[part])
+    if(part&&estimate){
+      const value=estimate.mid===0?'Due then':estimate.short
       container.append(node('p',Hydraulics.names[part]+' service estimate · '+value,'ar-estimate'))
     }
   }
@@ -359,9 +359,10 @@
     }
     const available=d.trained&&!/^persistence/i.test(d.model_version||'')
     row.append(node('span',available?'Available':'Last reading only','ar-type'))
-    lifeValues(d).forEach((v,i)=>{
+    lives.forEach((part,i)=>{
       const cell=node('span',null,'ar-life')
-      cell.append(node('small',lifeLabels[i]),metric(v)+(Number.isFinite(v)?' h':''))
+      const estimate=available&&Hydraulics.serviceTime(d,d.components?.[part])
+      cell.append(node('small',lifeLabels[i]),estimate?.mid===0?'Due then':estimate?.short||'—')
       row.append(cell)
     })
     row.append(node('span',null,'ar-arrow'))

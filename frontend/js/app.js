@@ -571,8 +571,9 @@
       outlook = 'Low risk across pump, filter and oil';
     }
     let service = '';
-    if (detail) service = Hydraulics.actionFor(part.key, now) + (!now && part.time ? ' · Est. ' + part.time.short + ' left' : '');
+    if (detail) service = Hydraulics.actionFor(part.key, now) + (!now && part.time && !part.time.beyond ? ' · Est. ' + part.time.short + ' left' : '');
     else if (now) service = 'Inspect now';
+    else if (part?.time?.beyond) service = isFault(m) ? Hydraulics.actionFor(part.key, false) : 'Continue routine checks';
     else if (part?.time && !underLoadNeeded(m)) service = part.name + (part.time.mid > 0 ? ' · Est. ' + part.time.short + ' remaining' : ' · Service due now');
     else if (m.svc && !booked) service = 'Service by ' + win(m).split(' – ').pop();
     return `<div class="hydraulic-focus">${cardHealth(m)}<div class="hydraulic-copy">
@@ -604,7 +605,8 @@
   }
 
   function hydraulicReadings(m, signal) {
-    if (m.sensor || m.bundle?.mismatch || m.st === 'nd' || (m.demo && EX.state === 'paused')) return '';
+    const loop = EX.cardLoop(m, m.bundle ? [] : compData(m), esc(m.key));
+    if (m.sensor || m.bundle?.mismatch || m.st === 'nd' || (m.demo && EX.state === 'paused')) return loop;
     const channels = m.bundle ? HC.rigChannels : channelsFor(m);
     const sample = m.src === 'sample' ? readingsOf(m) : null;
     const values = channels.map(([key, name, unit, dp, field]) => {
@@ -615,12 +617,12 @@
       return [label, Number.isFinite(v) ? num(v, dp) + ' ' + displayUnit : '—'];
     });
     const count = values.filter(([,v]) => v !== '—').length;
-    if (!count) return '';
+    if (!count) return loop;
     const keyReading = !underLoadNeeded(m) && signal && values[channels.findIndex(([, name]) => name === signal.name)];
     const summary = keyReading && keyReading[1] !== '—'
       ? `<span>${esc(keyReading[0])}</span><strong>${esc(keyReading[1])}</strong>`
       : `<span>Hydraulic readings · ${count}</span>`;
-    return `<details class="hydraulic-readings" data-readings="${esc(m.key)}">
+    return loop + `<details class="hydraulic-readings" data-readings="${esc(m.key)}">
       <summary>${summary}</summary>
       ${underLoadNeeded(m) ? '<p>Forecasts resume when the hydraulics are under load.</p>' : ''}
       <dl>${values.map(([label, v]) => `<div><dt>${esc(label)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
@@ -667,7 +669,7 @@
     const age = offline ? lastReport(m) : m.src === 'sample' ? 'Fleet record' : ago(m.last);
     const owner = !driver && !offline;
     const issue = offline ? (signal?.issue ? 'Last · ' + signal.issue : '') : driver ? machineIssue(m, signal) : '';
-    const timing = owner || offline || m.sensor ? '' : part?.time ? part.name + ' · ' + (part.time.mid > 0 ? part.time.short + ' remaining' : 'due now') :
+    const timing = owner || offline || m.sensor ? '' : part?.time && !part.time.beyond ? part.name + ' · ' + (part.time.mid > 0 ? part.time.short + ' remaining' : 'due now') :
       m.svc && m.svc.kind !== 'now' ? 'Service · ' + win(m) : '';
     const booking = visit ? [j.who, fd(pd(j.due)), j.conf ? 'Confirmed' : 'To confirm'].join(' · ') : '';
     const id = driver ? esc(machineName(m.id)) : `<a href="#m-${esc(m.key)}">${esc(machineName(m.id))}</a>`;
