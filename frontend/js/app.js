@@ -1663,7 +1663,7 @@
 
   const VIEWS = {
     customer: ['home', 'today', 'sites', 'alerts', 'service', 'costs', 'history', 'savings', 'units', 'data'],
-    admin: ['customers', 'lab', 'home', 'today', 'sites', 'alerts', 'service', 'mechs', 'costs', 'history', 'savings', 'units', 'data'],
+    admin: ['customers', 'lab', 'rig3d', 'home', 'today', 'sites', 'alerts', 'service', 'mechs', 'costs', 'history', 'savings', 'units', 'data'],
     driver: ['shift', 'data'],
     mechanic: ['jobs', 'cal', 'data']
   };
@@ -1692,9 +1692,24 @@
   }
   wideNav.addEventListener('change', fitNav);
   let lastKey = '', enterT = 0;
+  let testRig, loadingRig;
+  function rig3DView() {
+    if (testRig) return testRig.update(S.live);
+    if (loadingRig) return;
+    loadingRig = import('./test-rig.js').then(({ mount }) => {
+      if (U()?.role !== 'admin' || !document.querySelector('[data-v="rig3d"].on')) return;
+      testRig = mount($('tr-root'));
+      testRig.update(S.live);
+    }).catch(() => {
+      $('tr-root').textContent = 'Could not open the test rig. Refresh to retry.';
+    }).finally(() => { loadingRig = null; });
+  }
   function route() {
     const u = U();
     document.body.classList.toggle('out', !u);
+    if (testRig && (u?.role !== 'admin' || location.hash !== '#rig3d')) {
+      testRig.dispose(); testRig = null;
+    }
     if (!u) {
       document.querySelectorAll('.view').forEach(sct => sct.classList.toggle('on', sct.dataset.v === 'login'));
       loginView(); lastKey = 'login'; document.title = 'Sign in · HICORE'; return;
@@ -1768,6 +1783,7 @@
     if (name !== 'machine') cur = null;
     if (name === 'customers') customersView();
     else if (name === 'lab') labView();
+    else if (name === 'rig3d' && u.role === 'admin') rig3DView();
     else if (name === 'home') homeView();
     else if (name === 'costs') costsView();
     else if (name === 'today') today();
