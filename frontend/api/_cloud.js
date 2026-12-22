@@ -15,26 +15,29 @@ export const forgetToken = () => { cachedToken = null; };
 const sha = d => createHash('sha256').update(d).digest('hex');
 const hmac = (k, d) => createHmac('sha256', k).update(d).digest();
 
-async function awsCreds(oidc) {
-  const q = new URLSearchParams({ Action: 'AssumeRoleWithWebIdentity', Version: '2011-06-15', RoleArn: process.env.AWS_ROLE_ARN,
+export async function awsCreds(oidc, role = process.env.AWS_ROLE_ARN) {
+  const q = new URLSearchParams({ Action: 'AssumeRoleWithWebIdentity', Version: '2011-06-15', RoleArn: role,
     RoleSessionName: 'hicore-preview', WebIdentityToken: oidc, DurationSeconds: '900' });
   const r = await fetch(`https://sts.${REGION}.amazonaws.com/`, { method:'POST', body:q, headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(5000) });
   if (!r.ok) throw new Error('sts ' + r.status);
   return (await r.json()).AssumeRoleWithWebIdentityResponse.AssumeRoleWithWebIdentityResult.Credentials;
 }
 
-// AWS Signature Version 4 for one JSON call to SSM (Systems Manager).
-async function ssmGet(c) {
-  const host = `ssm.${REGION}.amazonaws.com`, body = JSON.stringify({ Name: TOKEN_PARAM, WithDecryption: true });
+export async function awsJson(c, service, target, input, version = '1.1') {
+  const host = `${service}.${REGION}.amazonaws.com`, body = JSON.stringify(input);
   const amz = new Date().toISOString().replace(/[-:]|\.\d{3}/g, ''), day = amz.slice(0, 8);
-  const h = { 'content-type': 'application/x-amz-json-1.1', host, 'x-amz-date': amz, 'x-amz-security-token': c.SessionToken, 'x-amz-target': 'AmazonSSM.GetParameter' };
+  const h = { 'content-type': 'application/x-amz-json-' + version, host, 'x-amz-date': amz, 'x-amz-security-token': c.SessionToken, 'x-amz-target': target };
   const names = Object.keys(h).sort(), signed = names.join(';');
   const canon = ['POST', '/', '', names.map(n => `${n}:${h[n]}\n`).join(''), signed, sha(body)].join('\n');
-  const scope = `${day}/${REGION}/ssm/aws4_request`;
-  const key = hmac(hmac(hmac(hmac('AWS4' + c.SecretAccessKey, day), REGION), 'ssm'), 'aws4_request');
+  const scope = `${day}/${REGION}/${service}/aws4_request`;
+  const key = hmac(hmac(hmac(hmac('AWS4' + c.SecretAccessKey, day), REGION), service), 'aws4_request');
   const sig = createHmac('sha256', key).update(['AWS4-HMAC-SHA256', amz, scope, sha(canon)].join('\n')).digest('hex');
-  const r = await fetch(`https://${host}/`, { method: 'POST', body, signal: AbortSignal.timeout(5000),
+  return fetch(`https://${host}/`, { method: 'POST', body, signal: AbortSignal.timeout(5000),
     headers: { ...Object.fromEntries(Object.entries(h).filter(([k]) => k !== 'host')), Authorization: `AWS4-HMAC-SHA256 Credential=${c.AccessKeyId}/${scope}, SignedHeaders=${signed}, Signature=${sig}` } });
+}
+
+async function ssmGet(c) {
+  const r = await awsJson(c, 'ssm', 'AmazonSSM.GetParameter', { Name: TOKEN_PARAM, WithDecryption: true });
   if (!r.ok) throw new Error('ssm ' + r.status);   // (fetch sends the same host header itself)
   return (await r.json()).Parameter.Value;
 }
