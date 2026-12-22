@@ -210,16 +210,17 @@ ul.adj{margin:8px 0 0;padding-left:1.2em}ul.adj li{margin:6px 0}
 .rw .v{font-weight:600;font-size:14px;text-align:right}
 ol.do{margin:8px 0 0;padding-left:1.3em}ol.do li{margin:6px 0}
 details.fold{margin-top:16px;border:1px solid var(--cb);background:var(--sf);border-radius:14px;padding:0 16px}
-details.fold summary{cursor:pointer;min-height:48px;display:flex;align-items:center;gap:12px;font-weight:600;list-style:none}
-details.fold summary::-webkit-details-marker{display:none}
-details.fold summary::after{content:"";margin-left:auto;width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg) translate(-2px,-2px);opacity:.6;flex:none}
-details.fold[open] summary::after{transform:rotate(-135deg) translate(-2px,-2px)}
+details.fold>summary{cursor:pointer;min-height:48px;display:flex;align-items:center;gap:12px;font-weight:600;list-style:none}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary::after{content:"";margin-left:auto;width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg) translate(-2px,-2px);opacity:.6;flex:none}
+details.fold[open]>summary::after{transform:rotate(-135deg) translate(-2px,-2px)}
 details.fold>div{padding-bottom:16px}details.fold>div>p:first-child{margin-top:0}
 details.fold .g2{margin-top:12px}
 #mwhen+details.fold,#mdo+details.fold{margin-top:28px}
 .site details.fold{margin-top:0;border:0;border-top:1px solid var(--line);border-radius:0;padding:0;background:none}.site details.fold summary{min-height:44px;font-size:14px;color:var(--mut)}
 .site details.fold>div{padding-bottom:4px}
-#fall{margin-top:28px}#fall>summary,#offline-summary{font:700 1.35em/1.2 var(--fd)}
+#fall{margin-top:28px}#fall>summary,#offline-summary,#ex-count{font:700 1.35em/1.2 var(--fd)}
+#ex-count{flex:1;padding-block:6px}#ex-map{white-space:nowrap}
 #offline-list:not([hidden])+#fall{margin-top:12px}
 
 /* Alerts */
@@ -278,7 +279,7 @@ tr[data-go]{transition:background-color .15s}
 }
 .tabs a{transition:color .15s,border-color .25s var(--ease)}
 .hd{transition:box-shadow .25s}.hd.sh{box-shadow:0 2px 14px rgba(0,0,0,.28)}
-details.fold summary::after{transition:transform .22s var(--ease)}
+details.fold>summary::after{transition:transform .22s var(--ease)}
 details.fold[open]>div{animation:rise .28s var(--ease)}
 .toast:not([hidden]){animation:toastin .25s var(--ease)}
 /* Entering a page: content rises in, cards one after another; the health line draws itself, then the forecast fades in. */

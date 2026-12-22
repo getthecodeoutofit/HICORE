@@ -148,10 +148,10 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
    <div class="cards" id="tc"></div>
   </div>
  </div>
- <section id="ex-fleet" class="cbx" hidden aria-label="Excavators">
-  <div class="th"><h2 id="ex-count"></h2><a href="#home" id="ex-map">Open globe</a></div>
+ <details class="fold" id="ex-fleet" hidden>
+  <summary aria-labelledby="ex-count"><span id="ex-count"></span><a href="#home" id="ex-map">Open globe</a></summary>
   <div id="ex-list"></div>
- </section>
+ </details>
  <details class="fold" id="offline-list" hidden>
   <summary id="offline-summary">Without current readings</summary>
   <div class="quiet-grid" id="offline-cards"></div>
