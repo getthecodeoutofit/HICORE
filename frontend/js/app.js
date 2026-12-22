@@ -36,14 +36,14 @@
   /* A small line drawing of an excavator, shown beside machine IDs in lists. */
   const EXC = '<span class="exc" aria-hidden="true"><svg viewBox="0 0 32 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="16.5" width="16" height="4.5" rx="2.25"/><path d="M4 16.5V11.5h12.5v5"/><path d="M5.5 11.5V7.5h4.5l1.8 4"/><path d="M15 11.5 21 4.5l6 3.5"/><path d="m27 8 1.8 5.2h-4.6Z"/></svg></span>';
   /* Health as a ring: the filled arc is the health out of 100, coloured by condition. */
-  const ring = (v, st, sz, percent = false) => {
+  const ring = (v, st, sz, caption = false) => {
     const r = (sz - 8) / 2, c = 2 * Math.PI * r, off = v == null ? c : c * (1 - Math.max(0, Math.min(100, v)) / 100);
-    const value = v == null ? '—' : percent ? v + '%' : v;
-    const fontSize = percent ? 24 : Math.round(sz * (sz > 50 ? .27 : .32));
-    return `<svg class="ring" width="${sz}" height="${sz}" viewBox="0 0 ${sz} ${sz}" role="img" aria-label="Health ${v == null ? 'unknown' : v + ' out of 100'}"><circle cx="${sz / 2}" cy="${sz / 2}" r="${r}" class="rt"/>` +
-      (v == null || (percent && v === 0) ? '' : `<circle cx="${sz / 2}" cy="${sz / 2}" r="${r}" class="rv" stroke="var(--${st})" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" style="--c:${c.toFixed(1)};--o:${off.toFixed(1)}" transform="rotate(-90 ${sz / 2} ${sz / 2})"/>`) +
-      `<text x="50%" y="${percent ? '43%' : '50%'}" dy=".35em" text-anchor="middle" style="font-size:${fontSize}px">${value}</text>` +
-      (percent ? '<text class="ring-caption" x="50%" y="71%" text-anchor="middle">Health</text>' : '') + '</svg>';
+    const value = v == null ? '—' : v;
+    const fontSize = caption ? 24 : Math.round(sz * (sz > 50 ? .27 : .32));
+    return `<svg class="ring" width="${sz}" height="${sz}" viewBox="0 0 ${sz} ${sz}" role="img" aria-label="Health score ${v == null ? 'unknown' : v + ' out of 100'}"><circle cx="${sz / 2}" cy="${sz / 2}" r="${r}" class="rt"/>` +
+      (v == null || (caption && v === 0) ? '' : `<circle cx="${sz / 2}" cy="${sz / 2}" r="${r}" class="rv" stroke="var(--${st})" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" style="--c:${c.toFixed(1)};--o:${off.toFixed(1)}" transform="rotate(-90 ${sz / 2} ${sz / 2})"/>`) +
+      `<text x="50%" y="${caption ? '43%' : '50%'}" dy=".35em" text-anchor="middle" style="font-size:${fontSize}px">${value}</text>` +
+      (caption ? '<text class="ring-caption" x="50%" y="71%" text-anchor="middle">Score / 100</text>' : '') + '</svg>';
   };
   const pct = v => v == null ? '—' : v < 0.01 ? '<1%' : v > 0.99 ? '>99%' : Math.round(v * 100) + '%';
   const { machineName } = HC;
@@ -134,6 +134,11 @@
   const liveSince = new Map();
   // Keep the first observation of an ongoing incident across subsequent cloud assessments.
   const diagnosis = m => Hydraulics.brief(m,API.now());
+  function alertMessage(m) {
+    const detail = diagnosis(m);
+    if (detail) return [detail.summary, Hydraulics.actionFor(detail.key, m.st === 'act')].join(' · ');
+    return [Rig.outlook(m) || Rig.summary(m), m.st === 'act' ? 'Arrange an urgent inspection.' : 'Plan an inspection.'].join(' · ');
+  }
   const snapshot = j => j.diagnosis ? '<div class="work-evidence"><b>At booking · Suggested checks</b><div>'+esc(j.diagnosis)+'</div><button class="btn" type="button" data-brief="'+esc(j.id)+'">Save mechanic brief</button></div>' : '';
   function trackAlert(m) {
     const old = liveSince.get(m.id);
@@ -174,7 +179,7 @@
       const fx = m.f && HC.F[m.f];
       list.push(Object.assign({ id, m: m.id, st: m.st, f: m.f, s: 'new', live: !m.demo,
         t: new Date(liveSince.get(m.id)?.at || API.now()),
-        msg: m.demo ? m.demo.name + ' · ' + demoIssue(m) : m.bundle ? [diagnosis(m)?.summary || Rig.outlook(m) || Rig.summary(m), m.st === 'act' ? 'Arrange an urgent inspection.' : 'Plan an inspection.'].filter(Boolean).join(' · ') : (m.st === 'act' ? 'Inspect: ' : 'Plan a service: ') + (fx ? fx.short.toLowerCase() : 'see machine page') }, S.alertState[id] || {}));
+        msg: m.demo ? m.demo.name + ' · ' + demoIssue(m) : m.bundle ? alertMessage(m) : (m.st === 'act' ? 'Inspect: ' : 'Plan a service: ') + (fx ? fx.short.toLowerCase() : 'see machine page') }, S.alertState[id] || {}));
     }
     return list.filter(a => vis.has(a.m)).sort((a, b) => b.t - a.t);
   }
@@ -530,6 +535,12 @@
     return `<span class="card-health">${ring(m.h, m.st, 86, true)}</span>`;
   }
 
+  function ownerDetail(m, part) {
+    const b = m.bundle;
+    if (!b?.online || !part || m.sensor || !isFault(m) || !b.currentForecast?.trained || !b.currentForecast.events || !b.outlook) return null;
+    return Hydraulics.diagnostic(b.currentForecast, b.live, part.key);
+  }
+
   // Keep the forecast horizon separate from the service deadline.
   function ownerFocus(m, signal, part, booked) {
     if (m.sensor || m.bundle?.mismatch) return `<div class="machine-state">${esc(machineIssue(m, signal))}</div>`;
@@ -540,7 +551,11 @@
     const now = m.st === 'act' || m.svc?.kind === 'now';
     let title = isFault(m) && target && !signal?.issue ? 'Check the ' + target : machineIssue(m, signal);
     let outlook = '';
-    if (event) {
+    const detail = ownerDetail(m, part);
+    if (detail) {
+      title = detail.title;
+      outlook = detail.forecast || detail.reason;
+    } else if (event) {
       title = event.state === 'indicated' ? 'Signs of ' + event.name.toLowerCase() : event.name + ' risk';
       outlook = event.state === 'indicated' ? 'Indicated by current readings' :
         (event.state === 'watch' ? 'Watch over the next ' : 'Next ') + event.hours + ' operating hours';
@@ -554,7 +569,8 @@
       outlook = 'Low risk across pump, filter and oil';
     }
     let service = '';
-    if (now) service = 'Inspect now';
+    if (detail) service = Hydraulics.actionFor(part.key, now) + (!now && part.time ? ' · Est. ' + part.time.short + ' left' : '');
+    else if (now) service = 'Inspect now';
     else if (part?.time && !underLoadNeeded(m)) service = part.name + (part.time.mid > 0 ? ' · Est. ' + part.time.short + ' remaining' : ' · Service due now');
     else if (m.svc && !booked) service = 'Service by ' + win(m).split(' – ').pop();
     return `<div class="hydraulic-focus">${cardHealth(m)}<div class="hydraulic-copy">
@@ -592,7 +608,7 @@
     const values = channels.map(([key, name, unit, dp, field]) => {
       const v = sample ? sample[key]?.[0] : m.readings?.[field];
       const label = {rise:'Pump pressure difference', dp:'Filter pressure drop',
-        part:field === 'oil_cleanliness_iso4um' ? 'Oil quality (turbidity)' : name}[key] || name;
+        part:field === 'oil_cleanliness_iso4um' ? 'Oil contamination' : name}[key] || name;
       const displayUnit = field === 'oil_cleanliness_iso4um' ? 'ISO (est.)' : unit;
       return [label, Number.isFinite(v) ? num(v, dp) + ' ' + displayUnit : '—'];
     });
@@ -869,14 +885,22 @@
       big = m.sensor ? 'Check the sensor readings.' : isFault(m) ? Rig.outlook(m) || Rig.summary(m) : 'All normal.';
       sub = m.sensor ? 'Service forecast paused until the readings are reliable.' :
         part?.time ? isFault(m) ? 'Estimates use operating hours.' : Rig.outlook(m) : 'Live status only. Service forecast not ready yet.';
-      if (m.st === 'act') sub = 'Arrange an inspection now. ' + sub;
+      const detail = ownerDetail(m, part);
+      if (detail) {
+        big = detail.title + '. ' + Hydraulics.actionFor(part.key, m.st === 'act') + '.';
+        sub = [detail.reason, detail.forecast].filter(Boolean).map(s => s + '.').join(' ') || sub;
+      } else if (m.st === 'act') sub = 'Arrange an inspection now. ' + sub;
+      if (!m.sensor && m.st === 'ok' && !part?.time) {
+        big = underLoadNeeded(m) ? 'Waiting for the pump to run.' : 'No current warning.';
+        sub = 'Service forecast paused until the machine sends enough readings under load.';
+      }
     }
     if (m.bundle?.mismatch) { big = 'Readings paused.'; sub = 'Contact HICORE support.'; }
     if (m.demo && m.st === 'nd') { big = 'Updates paused.'; sub = m.reason; why = ''; }
     const was = m.hi && m.hi.length >= 15 ? m.hi[m.hi.length - 15] : null;
     const prices = part?.rank > 0 && HC.COST[part.key];
-    const figs = node ? `<dl class="figs"><div><dt>Health out of 100</dt><dd class="rg">${ring(m.h, m.h == null ? 'nd' : m.st, 78)}</dd></div><div><dt>Time to service</dt><dd>${m.st === 'act' ? 'Inspect now' : part?.time?.short || '—'}</dd></div>
-      ${prices ? `<div><dt>Fix now</dt><dd>${inr(prices.e(S.rates))}</dd><p>If it breaks: ${inr(prices.b(S.rates))}</p></div>` :
+    const figs = node ? `<dl class="figs"><div><dt>Condition score / 100</dt><dd class="rg">${ring(m.h, m.h == null ? 'nd' : m.st, 78)}</dd></div><div><dt>${m.st === 'act' ? 'Inspection' : 'Est. life left'}</dt><dd>${m.st === 'act' ? 'Due now' : part?.time?.short || '—'}</dd></div>
+      ${prices ? `<div><dt>Fix now (est.)</dt><dd>${inr(prices.e(S.rates))}</dd><p>If it breaks: ${inr(prices.b(S.rates))}</p></div>` :
         `<div><dt>Last reading</dt><dd>${m.last == null ? '—' : esc(ago(m.last))}</dd></div>`}</dl>` :
       `<dl class="figs"><div><dt>Health out of 100</dt><dd class="rg">${ring(m.h, m.st === 'nd' ? 'nd' : m.st, 78)}</dd><p>${m.h == null ? 'no assessment yet' : was == null ? 'latest assessment' : was - m.h > 5 ? `down from ${was} two weeks ago` : 'steady over two weeks'}</p></div>
       <div><dt>${m.svc ? 'Service' : 'Next service'}</dt><dd>${m.svc ? (m.svc.kind === 'now' ? 'Now' : m.svc.kind === 'days' ? `${m.svc.lo}–${m.svc.hi}<small> days</small>` : `${m.svc.lo}–${m.svc.hi}<small> h</small>`) : m.st === 'ok' ? 'Routine' : '—'}</dd><p>${m.svc ? esc(m.svc.kind === 'days' ? win(m) : winSub(m)) : m.st === 'ok' ? 'no extra work' : 'no service window yet'}</p></div>
@@ -1003,7 +1027,7 @@
   }
   function componentFrame(c, st, h, view, body, past = false) {
     const status = past ? `<span class="chip ${st}">${IC[st]}${({act:'Urgent',plan:'Service advised',ok:'Healthy'})[st]}</span>` : chip(st);
-    const gauge = `<div class="ccr">${ring(h, h == null ? 'nd' : st, 50)}<div><h3>${esc(c.name)}</h3><span class="pf-health">Health out of 100</span></div></div>`;
+    const gauge = `<div class="ccr">${ring(h, h == null ? 'nd' : st, 50)}<div><h3>${esc(c.name)}</h3><span class="pf-health">${cur?.bundle ? 'Condition score / 100' : 'Health out of 100'}</span></div></div>`;
     return `<article class="cc ${st}"><div class="cch">${gauge}${status}</div>
       <div class="seg2" role="group" aria-label="${esc(c.name)} view"><button type="button" data-cv="${c.key}:pred" aria-pressed="${view === 'pred'}">${'<svg class="bi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 17 9 11.5l4 4 7.5-8"/><path d="M15 7.5h5.5V13"/></svg>'}Prediction</button><button type="button" data-cv="${c.key}:why" aria-pressed="${view === 'why'}">${'<svg class="bi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg>'}Why?</button></div>
       <div class="ccb">${body}</div></article>`;
@@ -1706,7 +1730,7 @@
     if(!risks.length)return;
     const first=risks[0];
     box.classList.toggle('urgent',first.a.st==='act');
-    const label=machineName(first.a.m)+' · '+first.d.title+(risks.length>1?' · +'+(risks.length-1)+' more':'');
+    const label=machineName(first.a.m)+' · '+first.d.title+' · '+(first.a.st==='act'?'Inspect now':'Plan an inspection')+(risks.length>1?' · +'+(risks.length-1)+' more':'');
     if(text.textContent!==label)text.textContent=label;
   }
   function render() {

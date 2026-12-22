@@ -5,21 +5,30 @@ window.Hydraulics = (() => {
   const label={healthy:'Healthy',warning:'Plan service',critical:'Act now'}
   const hours=[8,50,250,1000]
   const valid=n=>Number.isFinite(n)&&n>=0
-  const fmt=n=>n===0?'Due now':n<.01?'&lt;0.01 h':n.toLocaleString('en-IN',{maximumFractionDigits:2})+' h'
+  function fmt(n){
+    if(n===0)return 'Due now'
+    if(n>=24)return Math.round(n).toLocaleString('en-IN')+' h'
+    const mins=Math.round(n*60),h=Math.floor(mins/60)
+    return mins<1?'Under 1 min':[h&&h+' h',mins%60&&mins%60+' min'].filter(Boolean).join(' ')
+  }
   function scoreLabel(score){
-    return '<span class="pf-health">Health <strong>'+(valid(score)?score:'—')+'</strong> / 100</span>'
+    return '<span class="pf-health">Condition score <strong>'+(valid(score)?score:'—')+'</strong> / 100</span>'
   }
   function scores(c){
     const pc=v=>!valid(v)||v>1?'—':v===0?'0%':v===1?'100%':v<.01?'&lt;1%':v>.99?'&gt;99%':Math.round(v*100)+'%'
-    return '<div class="pf-caption">Service risk by operating hour</div><dl class="pf-risk">'+
+    return '<div class="pf-caption">Estimated risk of needing service within</div><dl class="pf-risk">'+
       hours.map(h=>'<div class="pf-tile"><dt>'+h.toLocaleString('en-IN')+' h</dt><dd>'+pc(c?.probabilities?.[h])+'</dd></div>').join('')+'</dl>'
   }
-  function render(time,c,rank,past=false){
+  function actionFor(key,urgent){
+    return urgent?({pump:'Inspect the pump now',filter:'Inspect the filter now',oil:'Check the oil now'})[key]||'Inspect now':
+      ({pump:'Plan a pump inspection',filter:'Plan a filter inspection',oil:'Arrange an oil test'})[key]||'Plan an inspection'
+  }
+  function render(time,c,rank,past=false,key){
     const remaining=past&&time.mid===0?'Due at reading':fmt(time.mid)
     const range=time.range?time.range.map(n=>n.toLocaleString('en-IN')).join('–')+' h':'—'
-    const action=past?'':rank===2?'Inspect now, regardless of hours left':rank===1?'Plan an inspection':'Routine checks'
+    const action=past?'':rank>0?actionFor(key,rank===2):'Continue routine checks'
     return '<div class="pf-card"><dl class="pf-estimates">'+
-      '<div class="pf-tile"><dt>Est. remaining</dt><dd class="pf-hours">'+remaining+'</dd></div>'+
+      '<div class="pf-tile"><dt>Est. life left</dt><dd class="pf-hours">'+remaining+'</dd></div>'+
       '<div class="pf-tile"><dt>Estimated range</dt><dd>'+range+'</dd></div></dl>'+
       scores(c)+(action?'<div class="pf-action'+(rank===2?' urgent':'')+'">'+action+'</div>':'')+'</div>'
   }
@@ -38,16 +47,18 @@ window.Hydraulics = (() => {
   }
   const eventNames={pump_wear:'Pump wear',pump_failure:'Pump failure',filter_clogging:'Filter clogging',
     filter_failure:'Filter failure',oil_degradation:'Hydraulic oil quality decline'}
-  const stateNames={low:'Low risk',watch:'Watch',elevated:'Elevated risk',indicated:'Indicated now'}
-  const eventState=(state,past)=>past&&state==='indicated'?'Indicated':stateNames[state]
+  const stateNames={low:'Low risk',watch:'Watch',elevated:'Elevated risk',indicated:'Signs now'}
+  const eventState=(state,past)=>past&&state==='indicated'?'Signs recorded':stateNames[state]
+  const eventTiming=(state,h,past)=>state==='indicated'?(past?'At last assessment':'Latest readings'):
+    (past?'Following ':'Next ')+h+' operating h'
   const signals={
     pump:['pump_dp_bar','flow_lpm','vibration_rms_mms'],
     filter:['filter_dp_bar','flow_lpm','oil_cleanliness_iso4um'],
     oil:['oil_temp_c','oil_level_pct','oil_cleanliness_iso4um']
   }
   const measurements={
-    pump_dp_bar:['Pump pressure differential','bar',2],flow_lpm:['Oil flow','L/min',1],
-    vibration_rms_mms:['Pump vibration','mm/s',2],filter_dp_bar:['Filter pressure differential','bar',2],
+    pump_dp_bar:['Pump pressure difference','bar',2],flow_lpm:['Oil flow','L/min',1],
+    vibration_rms_mms:['Pump vibration','mm/s',2],filter_dp_bar:['Filter pressure drop','bar',2],
     oil_cleanliness_iso4um:['Oil contamination','ISO (est.)',1],oil_temp_c:['Oil temperature','°C',1],
     oil_level_pct:['Hydraulic oil level','%',1]
   }
@@ -93,7 +104,7 @@ window.Hydraulics = (() => {
   const checks = {
     vibration_rms_mms:['Pump vibration','mm/s','Verify the sensor mount, then check pump bearings and coupling alignment.'],
     pump_vol_eff_index:['Flow vs expected','×','Check inlet restriction and pump leakage at comparable load.'],
-    filter_dp_bar:['Filter pressure drop','bar','Verify filter ΔP at matched flow and temperature. Check the element and bypass valve.'],
+    filter_dp_bar:['Filter pressure drop','bar','Compare the pressure drop at similar flow and temperature. Check the filter and bypass valve.'],
     oil_level_pct:['Oil level','%','Verify level and sensor calibration. Look for leaks.'],
     oil_temp_c:['Oil temperature','°C','Verify the temperature probe and cooler airflow.'],
     oil_cleanliness_iso4um:['Contamination','ISO est.','Confirm with an oil sample. Check the breather and filter.']
@@ -102,7 +113,15 @@ window.Hydraulics = (() => {
   const fallback={pump:'vibration_rms_mms',filter:'filter_dp_bar',oil:'oil_cleanliness_iso4um'}
   const num=v=>Number.isFinite(v)?String(+v.toFixed(2)):'—'
   const safe=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
-  function diagnostic(p,row,key){
+  function patternText(e,past){
+    const subject={vibration_rms_mms:'High pump vibration',pump_vol_eff_index:'Low flow for the pump pressure',
+      filter_dp_bar:'High pressure drop across the filter',oil_level_pct:'Low oil level',
+      oil_temp_c:'High oil temperature',oil_cleanliness_iso4um:'High oil contamination'}[e.field]
+    const span=e.episodes>1?e.episodes+' times in '+num(e.window_s)+' s':
+      e.longest_s>0?'for '+num(e.longest_s)+' s':e.hits===1?'on one reading':'on repeated readings'
+    return subject+' '+span+(e.active?'':past?' · back in range at that reading':' · now back in range')
+  }
+  function diagnostic(p,row,key,past=false){
     if(!p||!row||!targets[key])return null
     const hits=(Array.isArray(p.patterns?.[key])?p.patterns[key]:[]).filter(e=>Object.hasOwn(checks,e.field)&&
       [e.current,e.limit,e.extreme,e.hits,e.episodes,e.longest_s,e.total_s,e.window_s].every(Number.isFinite))
@@ -114,30 +133,34 @@ window.Hydraulics = (() => {
     const field=primary?.field||fallback[key]
     const [name,unit,step]=checks[field]
     const state=event&&p.events[event]
-    const title=state?(eventNames[event]+(state.state==='elevated'?' risk · next '+num(state.hours)+' operating h':' pattern now')):
-      primary?name+' · '+({recurring:'recurring',sustained:'sustained',above_limit:'limit crossed',cleared:'back in range'}[primary.kind]||'check reading'):names[key]+' · service risk'
+    const current=targets[key].find(id=>p.trained&&p.events?.[id]?.state==='indicated')
+    const future=targets[key].find(id=>p.trained&&p.events?.[id]?.state==='elevated'&&Number.isFinite(p.events[id].hours)&&p.events[id].hours>0)
+    const title=current==='oil_degradation'?'Signs of oil degradation':current?'Signs of '+eventNames[current].toLowerCase():
+      primary?name+(primary.active?' outside normal range':' back in range'):
+      future?eventNames[future]+' risk':names[key]+' needs attention'
+    const forecast=future?'Elevated risk of '+eventNames[future].toLowerCase()+
+      (past?' in the following ':' within ')+num(p.events[future].hours)+' operating hours':''
+    const reason=primary?patternText(primary,past):''
     const evidence=hits.map(e=>{
       const [label,u]=checks[e.field]
-      const dir=['oil_level_pct','pump_vol_eff_index'].includes(e.field)?'low':'peak'
-      const count=e.window_s===0?'First observation':e.episodes+' '+(e.episodes===1?'episode':'episodes')+' in '+num(e.window_s)+' s'
-      const detail=e.episodes===1&&e.longest_s>0?'observed for '+num(e.longest_s)+' s':e.longest_s>0?'longest '+num(e.longest_s)+' s · total '+num(e.total_s)+' s':e.hits===1?'one reading':'separate readings'
-      return {label,reading:dir+' '+num(e.extreme)+' '+u+' · limit '+num(e.limit)+' '+u,
-        pattern:count+' · '+detail+(e.active?'':' · now in range')}
+      const dir=['oil_level_pct','pump_vol_eff_index'].includes(e.field)?'lowest':'peak'
+      return {label,reading:dir+' '+num(e.extreme)+' '+u+' · warning at '+num(e.limit)+' '+u,
+        pattern:patternText(e,past)}
     })
-    if(!evidence.length)evidence.push({label:name,reading:num(row[field])+' '+unit,pattern:'Model estimate · no recent limit crossing'})
+    if(!evidence.length)evidence.push({label:name,reading:num(row[field])+' '+unit,pattern:'Forecast based on the readings together. No recent limit crossing recorded.'})
     const generated=row.filter_dp_source==='random'||row.pump_dp_source==='random'
     const replay=row.fw_version==='wroom-v6-replay'
     const origin=replay?'Reference sequence':generated?'Generated pressure · '+[row.filter_dp_source==='random'?'filter':'',row.pump_dp_source==='random'?'pump':''].filter(Boolean).join(' and '):row.fw_version?.startsWith('wroom-v6-')?'Pressure from controls':''
     const confirm=primary&&!primary.persistent&&!risk&&!event
     const first=confirm?'Check for another crossing under similar load.':step
-    return {key,title,evidence,first,origin,priority:(component?.status==='critical'?8:0)+(event?.includes('failure')?4:event?3:primary?.persistent?2:risk?1:0),
+    return {key,title,forecast,reason,evidence,first,origin,priority:(component?.status==='critical'?8:0)+(event?.includes('failure')?4:event?3:primary?.persistent?2:risk?1:0),
       token:key+'-'+(event||field)+'-'+(state?.state||(primary?.persistent?'pattern':'limit'))+'-'+component?.status,
       notify:!!event||hits.some(e=>e.persistent)||component?.status==='critical'||(risk&&p.trained&&!primary)}
   }
-  function guidance(p,row,key){
-    const x=diagnostic(p,row,key)
+  function guidance(p,row,key,past=false){
+    const x=diagnostic(p,row,key,past)
     if(!x)return ''
-    return '<section class="pf-inspect"><strong>'+safe(x.title)+'</strong>'+
+    return '<section class="pf-inspect"><strong>'+safe([x.title,x.forecast].filter(Boolean).join(' · '))+'</strong>'+
       x.evidence.map(e=>'<div><b>'+safe(e.label)+'</b> · '+safe(e.reading)+'<br>'+safe(e.pattern)+'</div>').join('')+
       '<div><b>First check</b> · '+safe(x.first)+'</div>'+(x.origin?'<small>'+safe(x.origin)+'</small>':'')+'</section>'
   }
@@ -150,12 +173,12 @@ window.Hydraulics = (() => {
     const results=keys.map(k=>diagnostic(p,r,k)).filter(Boolean).sort((a,b)=>b.priority-a.priority)
     if(!results.length)return
     const top=results[0],at=new Date(p.observed_ms).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'medium'})+' IST'
-    const sections=results.map(x=>[x.title,...x.evidence.map(e=>e.label+' · '+e.reading+' · '+e.pattern),'First check · '+x.first].join('\n'))
+    const sections=results.map(x=>[x.title,x.forecast,...x.evidence.map(e=>e.label+' · '+e.reading+' · '+e.pattern),'First check · '+x.first].filter(Boolean).join('\n'))
     const text=[at,top.origin,...sections].filter(Boolean).join('\n')
-    return {title:top.title,summary:[top.title,top.evidence[0].pattern,top.origin].filter(Boolean).join(' · '),notify:results.some(x=>x.notify),
+    return {title:top.title,summary:[top.title,top.reason,top.forecast,top.origin].filter(Boolean).join(' · '),key:top.key,notify:results.some(x=>x.notify),
       token:results.filter(x=>x.notify).map(x=>x.token).sort().join('|'),text,observed:p.observed_ms}
   }
-  const bandHelp='Estimates in operating hours'
+  const bandHelp='Estimates use hours the machine runs'
   const pending=message=>'<div class="pf-pending">'+message+'</div>'
   // The component order is fixed. Keep tabs, focus and unchanged readings
   // mounted across polls. Only replace a subtree when its structure changes.
@@ -198,8 +221,9 @@ window.Hydraulics = (() => {
     const mid=c?.rul_h??c?.rul?.q50,lo=c?.rul?.q10,hi=c?.rul?.q90
     if(!Number.isFinite(mid)||mid<0)return null
     const range=Number.isFinite(lo)&&Number.isFinite(hi)&&lo>=0&&lo<=mid&&mid<=hi&&Math.round(lo)<Math.round(hi)?[Math.round(lo),Math.round(hi)]:null
-    const n=Math.round(mid),hours=n=>n+(n===1?' hour':' hours')
-    return {mid,range,short:n?n+' h':mid?'<1 h':'Now',when:n?'in about '+hours(n):mid?'in under an hour':'now'}
+    const n=Math.round(mid),short=mid?fmt(mid):'Now'
+    const estimate=short.endsWith('min')?short:n.toLocaleString('en-IN')+(n===1?' hour':' hours')
+    return {mid,range,short,when:!mid?'now':short==='Under 1 min'?'in under a minute':'in about '+estimate}
   }
   function projectedReadings(p,latest,fields){
     return (!latest||!p?.trained||!Array.isArray(p.curve)?[]:p.curve)
@@ -296,13 +320,13 @@ window.Hydraulics = (() => {
       const marker=time?`<i class="life-line" style="width:${pc(time.mid)}"></i>
         ${range?`<i class="life-interval" style="left:${pc(low)};width:${pc(high-low)}"></i>`:''}
         <i class="life-point" style="left:${pc(time.mid)}"></i>`:''
-      const mid=!time?'—':!time.mid?archived?'Due then':'Due now':time.mid<1?'&lt;1 h':number(time.mid)+' h'
+      const mid=!time?'—':!time.mid&&archived?'Due then':fmt(time.mid)
       return `<div class="life-row ${tone}" data-part="${key}">
         <span>${['Pump','Filter','Oil'][i]}</span><div class="life-track" aria-hidden="true">${marker}</div>
         <div class="life-value"><b>${mid}</b>${range?`<small>${range}</small>`:''}</div></div>`
     }).join('')
     return loop+`<div class="life-chart"><div class="life-heading"><h3>Estimated remaining life</h3>
-      <small>${ready?'Operating hours · Dot = median · Band = estimated range':stopped?'No current forecast':'Waiting for a forecast'}</small></div>
+      <small>${ready?'Operating hours · Dot shows the estimate · Band shows the range':stopped?'No current forecast':'Waiting for a forecast'}</small></div>
       ${tracks}${ready?`<div class="life-row"><div class="life-axis"><span>${archived?'At reading':'Now'}</span><span>${number(end)} h</span></div></div>`:''}</div>`
   }
   function combinedPlot(svg,tip,channels,history,future,marker){
@@ -400,5 +424,5 @@ window.Hydraulics = (() => {
       if(Number.isInteger(i)){e.preventDefault();inspect(i)}
     }
   }
-  return {collecting,bindFlow,serviceTime,projectedReadings,combinedPlot,partRank,hydraulicOverview,guidance,brief,keys,names,label,render,valid,scoreLabel,pending,healthBand,why,bandHelp,eventNames,stateNames,eventState,updateCards}
+  return {collecting,bindFlow,serviceTime,projectedReadings,combinedPlot,partRank,hydraulicOverview,guidance,brief,keys,names,label,render,valid,scoreLabel,pending,healthBand,why,bandHelp,eventNames,stateNames,eventState,eventTiming,diagnostic,actionFor,updateCards}
 })()

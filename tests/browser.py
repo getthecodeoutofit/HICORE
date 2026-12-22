@@ -74,12 +74,15 @@ with sync_playwright() as p:
  page.set_default_timeout(6000)
  origin='http://127.0.0.1:'+str(server.server_port)
  row=fixture['live']
+ row['vibration_rms_mms']=4.21
  now=row['ts_epoch_ms']
  trained=dict(prediction,model_version='hicore-7-xgb-lstm-check',observed_ms=now,
    stream=row['source']+'/'+row['fw_version'],thresholds_hash=row['thresholds_hash'],
    components={key:dict(status='warning' if key=='pump' else 'healthy',rul_h=100,
       probabilities={'8':0,'50':0,'250':0,'1000':1}) for key in ['pump','filter','oil']},
-   events=fixture['hydraulic_outlook']['events'])
+   events={**fixture['hydraulic_outlook']['events'],'pump_wear':{'state':'indicated','hours':250}},
+   patterns={'pump':[dict(field='vibration_rms_mms',current=row['vibration_rms_mms'],limit=4.5,
+      extreme=5.8,hits=7,episodes=1,longest_s=30,total_s=30,window_s=90,active=False,persistent=True)]})
  bundle=dict(fixture,history=[row],prediction=trained)
  def owner_data(route):
   url=route.request.url
@@ -92,7 +95,10 @@ with sync_playwright() as p:
  page.goto(origin+'/#today')
  page.wait_for_selector('#tc .hydraulic-focus')
  assert page.locator('#tc .hydraulic-readings dt').count()==7
- assert page.locator('#tc .card-health .ring text').first.text_content()=='50%'
+ assert page.locator('#tc .card-health .ring').first.locator('text').all_text_contents()==['50','Score / 100']
+ assert 'Signs of pump wear' in page.inner_text('#tc')
+ assert 'Elevated risk of pump failure within 250 operating hours' in page.inner_text('#tc')
+ assert 'Plan a pump inspection' in page.inner_text('#tc')
  assert not page.locator('.owner-board .machine-trend').count()
  clean()
  page.goto(origin+'/#m-hicore-node-2')
@@ -115,6 +121,11 @@ with sync_playwright() as p:
  def top(selector):return page.locator(selector).bounding_box()['y']
  assert top('#event-outlook')<top('#machine-summary')<top('#rig-cards')<top('#rig-values')
  assert page.locator('#rig-cards .ring text').all_text_contents()==['50','100','100']
+ assert 'Condition score / 100' in page.inner_text('#machine-summary')
+ assert 'High pump vibration for 30 s · now back in range' in page.inner_text('#machine-summary')
+ assert 'Signs now' in page.inner_text('#event-outlook .indicated')
+ assert 'A breakdown could cost' in page.inner_text('#rig-cards')
+ assert 'Plan a pump inspection' in page.inner_text('#rig-cards')
  for key in ['pump','filter','oil']:
   page.click('[data-cv="'+key+':why"]')
  assert page.locator('#rig-cards .pf-reading').count()==9
@@ -130,6 +141,7 @@ with sync_playwright() as p:
    now+=1000
    row.update(ts_epoch_ms=now,vibration_rms_mms=4.21+i)
    trained.update(observed_ms=now)
+   trained['patterns']['pump'][0].update(current=row['vibration_rms_mms'],active=i==1)
    trained['components']['pump']['rul_h']=95-i
    page.eval_on_selector('#rf','b=>b.click()')
    page.wait_for_function("!document.getElementById('rf').disabled")
@@ -143,6 +155,8 @@ with sync_playwright() as p:
  page.reload()
  page.wait_for_selector('#rig-cards .pf-risk')
  assert 'Last saved forecast' in page.inner_text('#event-outlook')
+ assert 'Signs recorded' in page.inner_text('#event-outlook .indicated')
+ assert not page.locator('#rig-cards .pf-action, #rig-cards .pf-footer small').count()
  assert not page.locator('.oil-loop.flowing').count()
  assert page.locator('.loop-part.nd').count()==3
  assert page.locator('.life-point').count()==3
@@ -150,6 +164,8 @@ with sync_playwright() as p:
  page.click('#hydraulic-link')
  page.wait_for_selector('#cards .pf-risk')
  assert 'Last saved forecast' in page.inner_text('#status')
+ assert 'Signs recorded' in page.inner_text('#events .event:has-text("Pump wear")')
+ assert not page.locator('#cards .pf-action').count()
  assert page.locator('#plot .signal').count()==7
  assert page.locator('#hydraulic-summary .loop-part.nd').count()==3
  assert page.locator('#hydraulic-summary .life-point').count()==3

@@ -28,13 +28,13 @@
       const ok=e&&Object.hasOwn(bands,e.state)&&Number.isFinite(e.hours);
       const state=ok?e.state:'pending';
       const risk=!ok?paused?'Paused':'Pending':Hydraulics.eventState(state,!!archived);
-      const when=!ok?'Awaiting assessment':state==='indicated'?(archived?'At last assessment':'Current pattern'):'Next '+e.hours+' operating h';
+      const when=!ok?'Awaiting assessment':Hydraulics.eventTiming(state,e.hours,!!archived);
       return `<div class="${state}"><span>${label}</span><b>${risk}</b><small>${when}</small></div>`;
     });
-    const note=archived?'These estimates apply to the saved reading. Current readings are unavailable.':
+    const note=archived?'This forecast describes the last reading. Reconnect the machine to check its current condition.':
       paused?m.sensor?'Check the sensor connection before relying on forecasts.':m.activity?.phase==='Parked'||m.bundle?.live?.pump_on===false?'Forecasts resume when the machine is operating.':'Waiting for current operating data.':
       !events?(m.bundle?Hydraulics.collecting(m.bundle.prediction)+'.':'Allow about 90 seconds of valid readings with warm hydraulics under load.'):
-      'Field accuracy has not been established. Confirm warnings with an inspection.';
+      'Operating hours count only while the machine runs. Urgent warnings take priority over estimates. Field accuracy is unverified.';
     const parts=m.demo?components.map(({c,st})=>({key:c.key,rank:['ok','plan','act'].indexOf(st)})):Rig.overviewParts(m,archived);
     if(paused)for(const part of parts)part.time=null;
     const row=m.bundle?.live;

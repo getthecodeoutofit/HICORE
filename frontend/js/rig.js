@@ -43,8 +43,8 @@ window.Rig = (() => {
     if(x?.rank===2)return x.name+' needs inspection now.'
     if(!x?.time)return ''
     const {when,range}=x.time
-    return x.rank?x.name+' needs service '+when+(range?' (between '+range.join(' and ')+')':'')+'.':
-      'Next service expected '+when+'.'
+    const bounds=range?' (between '+range.join(' and ')+(/hours?$/.test(when)?'':' hours')+')':''
+    return x.rank?x.name+' needs service '+when+bounds+'.':'Next service expected '+when+'.'
   }
   const healthBand=window.Hydraulics.healthBand
   // Keep archived records separate from the live assessment and all booking rules.
@@ -143,8 +143,8 @@ window.Rig = (() => {
     const future=Hydraulics.projectedReadings(b.online&&last?.pump_on?p:null,latest,spec.fields)
     const count=history.some(r=>Object.values(r.v).some(Number.isFinite))
     const note=[!count?'Waiting for valid readings.':!b.online&&'Last recorded readings.',
-      count&&'Each line uses its own range. Select a parameter for its scale.',
-      future.length&&'Dashed lines show estimates at the labelled operating hours.'].filter(Boolean).join(' ')
+      count&&'Each line has its own scale. Compare changes over time. Select a reading for its values.',
+      future.length&&'Solid lines show readings. Dashed lines show estimates at future operating hours.'].filter(Boolean).join(' ')
     showPlot({multi:true,history,future,marker:b.online?'Latest':'Last',title:'All seven readings',note,count})
   }
   function sensorPlot(m,p,k,unit){
@@ -160,7 +160,7 @@ window.Rig = (() => {
     const label=names[channel]
     const title=value==null?label+' · '+(count?'Latest reading unavailable':'No readings yet'):
       (b.online?label+' now: ':'Last '+label.toLowerCase()+': ')+reading(value,unit)
-    const mode=future.length?'Dashed forecast at comparable load. Shading shows the estimated range. Horizons are spaced by category.':''
+    const mode=future.length?'Dashes estimate future readings at similar load. Shading shows the range. Time steps vary.':''
     const breaks=history.some((r,i)=>i>0&&(r.t-history[i-1].t>120000||r.v==null))
     const x=focus(m)
     const related=x&&channels[x.key].includes(channel)
@@ -356,7 +356,7 @@ window.Rig = (() => {
     if(index==null)return null
     const k=keys[index],unit=units[index],name=names[index]
     const issue=flag!=null&&['warning','critical'].includes(last.status)
-      ? ({0:'Oil running hot',2:'High oil contamination',3:'Oil level low',4:'Pump vibration high',5:'High filter differential'})[index]
+      ? ({0:'Oil running hot',2:'High oil contamination',3:'Oil level low',4:'Pump vibration high',5:'High pressure drop across the filter'})[index]
       : parts.length?parts.map(key=>partName[key]).join(' / ')+' alert':''
     const amount=Number(last[k].toFixed(2))
     return {issue,name,amount,unit,value:reading(amount,unit)}
@@ -396,7 +396,7 @@ window.Rig = (() => {
     const cards=$('rig-cards')
     const hybrid=display?.trained&&/^hicore-7-xgb-lstm-/.test(display.model_version)
     $('pf-context').textContent=hybrid?(archived?'At last assessment · '+Hydraulics.bandHelp:''):
-      !b.online?'Forecasts paused until readings resume.':m.sensor?'Verify the sensor connection before using predictions.':
+      !b.online?'No current forecast. Check the connection.':m.sensor?'Verify the sensor connection before using predictions.':
       !p?.trained?Hydraulics.collecting(b.prediction)+'.':'Service outlook'
     const open=new Set([...cards.querySelectorAll('details[open]')].map(d=>d.dataset.part))
     const focused=cards.contains(document.activeElement)&&document.activeElement.closest('details')?.dataset.part
@@ -406,7 +406,7 @@ window.Rig = (() => {
       if(!display?.trained||(hybrid&&(!time||rank<0))){
         const waiting=!b.online?'No current readings':m.sensor?'Check the sensor first':!last?.pump_on?'Waiting for flow':
           last.oil_temp_c<40?'Waiting for oil ≥ 40 °C':last.flow_lpm<60?'Waiting for flow ≥ 60 L/min':
-          last.pump_dp_bar<80?'Waiting for pump ΔP ≥ 80 bar':b.prediction?.reason==='Unchanging readings'?'Readings unchanged':Hydraulics.collecting(b.prediction)
+          last.pump_dp_bar<80?'Waiting for pump pressure of at least 80 bar':b.prediction?.reason==='Unchanging readings'?'Readings unchanged':Hydraulics.collecting(b.prediction)
         const canCompare=b.online&&!m.sensor&&last?.sensor_ok===127&&!last.can_fault&&!last.issues?.length
         const why=canCompare?Hydraulics.why(key,last,config)+Hydraulics.guidance(display,last,key):Hydraulics.pending(waiting)
         const slot=document.createElement('template')
@@ -416,7 +416,7 @@ window.Rig = (() => {
       }
       if(hybrid){
         const idx={pump:4,filter:5,oil:2}[key]
-        const why=Hydraulics.why(key,archived?.row||last,config,!!archived)+Hydraulics.guidance(display,archived?.row||last,key)
+        const why=Hydraulics.why(key,archived?.row||last,config,!!archived)+Hydraulics.guidance(display,archived?.row||last,key,!!archived)
         const button=document.createElement('button')
         button.type='button'
         button.className='pf-choose'
@@ -424,7 +424,7 @@ window.Rig = (() => {
         button.textContent='View trend'
         button.setAttribute('aria-label','View '+names[idx].toLowerCase()+' trend')
         const slot=document.createElement('template')
-        const forecast=Hydraulics.render(time,c,rank,!!archived)
+        const forecast=Hydraulics.render(time,c,rank,!!archived,key)
         const score=healthBand(rank,{[key]:c})
         slot.innerHTML=componentCard(key,['ok','plan','act'][rank],score,forecast,why,!!archived)
         const card=slot.content.firstElementChild
@@ -434,7 +434,9 @@ window.Rig = (() => {
         footer.append(button)
         if(rank>0&&!archived){
           const amount=document.createElement('small')
-          amount.textContent='Failure cost ₹'+HC.COST[key].b(rates).toLocaleString('en-IN')
+          const price=HC.COST[key],extra=price.b(rates)-price.e(rates)
+          amount.textContent=extra>0?'A breakdown could cost ₹'+extra.toLocaleString('en-IN')+' more':
+            'Est. breakdown cost ₹'+price.b(rates).toLocaleString('en-IN')
           footer.append(amount)
         }
         fragment.append(card)
@@ -446,7 +448,7 @@ window.Rig = (() => {
       title.textContent=name+' '
       title.insertAdjacentHTML('beforeend',chip(['ok','plan','act'][rank]||'nd'))
       text.textContent=!time?'Forecast not ready yet':
-        (rank?'Needs service ':'Next service expected ')+time.when+(time.range?' ('+time.range.join('–')+')':'')+'.'
+        (rank?'Needs service ':'Next service expected ')+time.when+(time.range?' ('+time.range.join('–')+' h)':'')+'.'
       el.append(title)
       el.append(text)
       if(rank>0){
@@ -459,7 +461,7 @@ window.Rig = (() => {
         const details=document.createElement('details'),caption=document.createElement('summary'),values=document.createElement('small')
         details.dataset.part=m.id+'-'+key
         details.open=open.has(details.dataset.part)
-        caption.textContent='Cloud model risk by operating hour'
+        caption.textContent='Estimated service risk over time'
         values.textContent=probs.map(([h,v])=>'Within '+hours(Number(h))+': '+pct(v)).join(' · ')
         details.append(caption,values)
         el.append(details)

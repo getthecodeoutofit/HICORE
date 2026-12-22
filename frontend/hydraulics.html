@@ -111,7 +111,7 @@ function graph(){
    const rows=current.history.map(r=>({t:r.ts_epoch_ms,v:r}))
    const future=Hydraulics.projectedReadings(current.prediction,rows.at(-1),fields)
    Hydraulics.combinedPlot(svg,$('signal-tip'),channels,rows,future,current.past?'Saved':current.reading?'Now':'Last')
-   $('readout').textContent=!rows.length?'No valid readings.':'Each line uses its own range.'+(future.length?' Dashed lines show estimates at the labelled operating hours.':'')
+   $('readout').textContent=!rows.length?'No valid readings.':'Each line has its own scale. Compare changes over time.'+(future.length?' Solid lines show readings. Dashed lines show estimates at future operating hours.':'')
    return
  }
  $('signal-tip').hidden=true
@@ -143,7 +143,7 @@ function graph(){
  }
  svg.innerHTML=html
  svg.setAttribute('aria-label',labels[index]+' in '+u+' · '+f.map(p=>p.hours+' h '+fmt(p[k][1])).join(', '))
- $('readout').textContent=labels[index]+' ('+u+') · '+(f.length?'Blue shows prior readings. Green shows the estimate and interval at each horizon. Spacing is categorical.':'Awaiting a current prediction.')
+ $('readout').textContent=labels[index]+' ('+u+') · '+(f.length?'The solid line shows readings. Dashes show estimates and shading shows the range. Time steps vary.':'Awaiting a current prediction.')
 }
 function renderCards(){
  const h=Hydraulics,p=current.prediction,asset=$('asset').value
@@ -158,8 +158,8 @@ function renderCards(){
    parts.push({key:k,rank,time,reading:h.partRank(k,current.reading,profile)})
    const why=views.get(asset+k)===true
    const body=why
-     ? (current.reading?h.why(k,current.reading,profile,current.past)+h.guidance(p,current.reading,k):h.pending('No valid readings'))
-     : (ready?h.render(time,c,rank,current.past):h.pending('Estimate unavailable'))
+     ? (current.reading?h.why(k,current.reading,profile,current.past)+h.guidance(p,current.reading,k,current.past):h.pending('No valid readings'))
+     : (ready?h.render(time,c,rank,current.past,k):h.pending('Estimate unavailable'))
    return '<section class="card" style="--signal:var(--'+(ready?colour(c.status):'mut')+')"><h3>'+h.names[k]+' <span>'+(ready?status:'Pending')+'</span></h3>'+
      '<div class="pf-health"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="none" stroke="var(--line)" stroke-width="4"/>'+
      (score?'<circle cx="20" cy="20" r="17" transform="rotate(-90 20 20)" fill="none" stroke="var(--signal)" stroke-width="4" pathLength="100" stroke-dasharray="'+score+' 100"/>':'')+
@@ -174,7 +174,7 @@ function renderCards(){
    const e=p?.events?.[k]
    const state=e&&Object.hasOwn(accents,e.state)&&Hydraulics.valid(e.hours)?e.state:null
    const label=Hydraulics.eventState(state,current.past)||'Pending',col=accents[state]||'mut'
-   return '<div class="event" style="--accent:var(--'+col+')">'+name+'<strong>'+label+'</strong><small>'+(state==='indicated'?(current.past?'At last assessment':'Current pattern'):state?'Next '+e.hours+' operating h':'Waiting for data')+'</small></div>'
+   return '<div class="event" style="--accent:var(--'+col+')">'+name+'<strong>'+label+'</strong><small>'+(state?h.eventTiming(state,e.hours,current.past):'Waiting for data')+'</small></div>'
  }).join('')
  h.updateCards(box,'<div class="hydraulic-overview">'+overview+'<div class="event-bands" id="events">'+events+'</div></div>')
 }
