@@ -43,7 +43,7 @@
     return `<svg class="ring" width="${sz}" height="${sz}" viewBox="0 0 ${sz} ${sz}" role="img" aria-label="Health score ${v == null ? 'unknown' : v + ' out of 100'}"><circle cx="${sz / 2}" cy="${sz / 2}" r="${r}" class="rt"/>` +
       (v == null || (caption && v === 0) ? '' : `<circle cx="${sz / 2}" cy="${sz / 2}" r="${r}" class="rv" stroke="var(--${st})" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" style="--c:${c.toFixed(1)};--o:${off.toFixed(1)}" transform="rotate(-90 ${sz / 2} ${sz / 2})"/>`) +
       `<text x="50%" y="${caption ? '43%' : '50%'}" dy=".35em" text-anchor="middle" style="font-size:${fontSize}px">${value}</text>` +
-      (caption ? '<text class="ring-caption" x="50%" y="71%" text-anchor="middle">Score / 100</text>' : '') + '</svg>';
+      (caption ? '<text class="ring-caption" x="50%" y="68%" text-anchor="middle" textLength="51" lengthAdjust="spacingAndGlyphs">Score / 100</text>' : '') + '</svg>';
   };
   const pct = v => v == null ? '—' : v < 0.01 ? '<1%' : v > 0.99 ? '>99%' : Math.round(v * 100) + '%';
   const { machineName } = HC;
