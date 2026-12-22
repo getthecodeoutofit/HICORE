@@ -681,6 +681,7 @@
       <div class="machine-meta">${esc(place)} · ${esc(age)}</div>
       ${owner ? ownerFocus(m, signal, part, visit) + hydraulicReadings(m, m.bundle ? signal : fleetReading(m)) :
         (issue ? `<div class="machine-state">${esc(issue)}</div>` : '') + cardMetrics(m, signal)}
+      ${offline && !driver ? hydraulicReadings(m) : ''}
       ${booking ? `<div class="machine-next">${esc(booking)}${bookingWarning(j, endDay(m))}</div>` :
         timing ? `<div class="machine-next">${esc(timing)}</div>` : ''}
       ${action}</article>`;
@@ -707,6 +708,7 @@
       return `<article class="quiet-unit" data-go="m-${esc(m.key)}"><div class="machine-title"><h3><a href="#m-${esc(m.key)}">${esc(machineName(m.id))}</a></h3>${chip('nd')}</div>
         <div class="machine-meta">${esc(site(m).short)} · ${esc(lastReport(m))}</div>
         ${cardMetrics(m, signal)}
+        ${hydraulicReadings(m)}
         <div class="acts">${actBtns(m)}${!m.linkOff ? `<a class="btn" href="#m-${esc(m.key)}">${Rig.savedForecast(m.bundle) ? 'View last forecast' : 'View machine'}</a>` : ''}</div></article>`;
     }).join(''));
   }
