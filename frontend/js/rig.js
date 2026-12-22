@@ -82,28 +82,31 @@ window.Rig = (() => {
       p?.thresholds_hash===config.thresholds_hash && p?.profile_hash===config.profile_hash &&
       p?.asset_id===id && p?.stream===l.source+'/'+l.fw_version &&
       p?.observed_ms<=l.ts_epoch_ms && l.ts_epoch_ms-p.observed_ms<=15000
+    const now=HC.api.now()
+    const timely=ts=>Number.isSafeInteger(ts)&&ts<=now+5000&&now-ts<=30000
     const candidate=hybrid ? aligned&&p.trained&&p.events ? {events:p.events,version:p.model_version,synthetic_training:true,observed_ms:p.observed_ms}:null :
       p?.model_version==='seven-warmup'?null:Object.hasOwn(b,'hydraulic_outlook')?b.hydraulic_outlook:saved?.outlook
-    const outlook=candidate && l && l.pump_on && l.sensor_ok===127 && !l.can_fault && !l.issues?.length &&
+    const outlook=candidate && timely(candidate.observed_ms) && l && l.pump_on && l.sensor_ok===127 && !l.can_fault && !l.issues?.length &&
       candidate.observed_ms<=l.ts_epoch_ms &&
       l.ts_epoch_ms-candidate.observed_ms<=15000 ? candidate : null
     cache.set(id,{history,live:l,prediction:p,outlook})
-    const now=HC.api.now()
     const recent=ts=>Number.isFinite(ts)&&ts<=now+5000&&now-ts<=120000
     const online=!mismatch && recent(l?.ts_epoch_ms)
-    const currentForecast=online && ((!hybrid&&p?.model_version!=='seven-warmup')||aligned) && recent(p?.observed_ms) && p.profile_hash===config.profile_hash &&
-      (!p.asset_id||p.asset_id===id) && (!p.trained||!/^persistence/i.test(p.model_version||'')) ? p : null
+    const assessment=online && timely(p?.observed_ms) && p.profile_hash===config.profile_hash &&
+      (!p.asset_id||p.asset_id===id) && (hybrid||p.model_version==='seven-warmup'?aligned:
+        !/^persistence/i.test(p.model_version||'')&&p.observed_ms<=l.ts_epoch_ms&&l.ts_epoch_ms-p.observed_ms<=15000) ? p : null
+    const currentForecast=assessment?.trained===true?assessment:null
     const bundle={...b,live:l,prediction:p,history,mismatch,currentForecast,online,outlook:online?outlook:null}
     const result={machine_id:id,condition:'nodata',bundle,last_reading_at:l?.timestamp||history.at(-1)?.timestamp}
     if(!online)return result
-    const comps=currentForecast?.components||{}
+    const comps=assessment?.components||{}
     const scores=Object.fromEntries(Object.entries(comps).filter(([k,c])=>currentForecast?.trained&&partName[k]&&c&&validRisk(risk(c))).map(([k,c])=>[k,risk(c)]))
     const part=Object.keys(scores).sort((a,b)=>scores[b]-scores[a])[0]
     const readings=readingsFor(l)
     const issues=(l.issues||[]).filter(x=>/^(flat|invalid|spike):/.test(x))
     const invalid=spec.fields.filter((k,i)=>Number.isInteger(l.sensor_ok)&&!(l.sensor_ok & (1<<i)) || issues.some(x=>x.endsWith(':'+k)))
     const sensorIssue=invalid.length||l.can_fault
-    const rank=Math.max(states.indexOf(l.status),sensorIssue?-1:states.indexOf(currentForecast?.status),
+    const rank=Math.max(states.indexOf(l.status),sensorIssue?-1:states.indexOf(assessment?.status),
       ...Object.values(comps).map(c=>sensorIssue?-1:states.indexOf(c?.status)),
       !sensorIssue&&(l.fault_flag||scores[part]>=.5)?1:-1)
     if(sensorIssue)result.sensor_fault={
@@ -340,9 +343,9 @@ window.Rig = (() => {
     const b=m.bundle, last=b?.live||b?.history.at(-1)
     if(!last||b.mismatch||last.can_fault||m.sensor||last.issues?.length)return null
     const keys=spec.fields
-    const p=b.online?b.currentForecast:b.prediction
+    const p=b.online?b.currentForecast:savedForecast(b)?.p
     const compatible=p?.profile_hash===config.profile_hash&&(!p.asset_id||p.asset_id===m.id)&&
-      p.observed_ms<=last.ts_epoch_ms&&last.ts_epoch_ms-p.observed_ms<=120000
+      p.observed_ms<=last.ts_epoch_ms&&last.ts_epoch_ms-p.observed_ms<=15000&&(!p.stream||p.stream===last.source+'/'+last.fw_version)
     const parts=compatible?Object.keys(channels).filter(k=>states.indexOf(p.components?.[k]?.status)>0)
       .sort((a,c)=>states.indexOf(p.components[c].status)-states.indexOf(p.components[a].status)):[]
     const focusKey=focus(m)?.key||parts[0]

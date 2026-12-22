@@ -362,7 +362,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  <label class="check" for="o-excavators"><input type="checkbox" id="o-excavators"> Show assigned excavators on the dashboard and globe</label>
  <label class="check" for="o-sample"><input type="checkbox" id="o-sample"> Show additional fleet records</label>
  <label class="row" for="o-poll">Refresh every <select id="o-poll"><option value="5">5 seconds</option><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select></label>
- <button class="btn" id="rs" type="button">Reset local alerts, jobs and costs</button>
+ <button class="btn" id="rs" type="button">Reset local alerts and refresh jobs and costs</button>
  <details class="fold"><summary>About machine IDs</summary><div>
   <p>Each machine has one ID (identifier) that never changes: your customer code and a number, for example <b>SEM-0007</b>. Numbers follow the order HICORE units were fitted, and are never reused.</p>
   <p>Moving a machine to another site, or replacing its HICORE unit, doesn’t change its ID.</p>
@@ -393,6 +393,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 <script src="js/rig.js"></script>
 <script src="js/api.js"></script>
 <script src="js/excavators.js"></script>
+<script src="js/maintenance.js"></script>
 <script src="js/app.js"></script>
 <script src="js/archive.js"></script>
 </body>
