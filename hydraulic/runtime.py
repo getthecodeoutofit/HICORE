@@ -1,5 +1,6 @@
 """Portable inference for AWS Lambda and local playback. Requires only NumPy."""
 from hydraulic.signals import *
+from hydraulic.context import recent,patterns
 from config.core import costs, T, levels
 from pathlib import Path
 from functools import lru_cache
@@ -9,6 +10,7 @@ import json,gzip,math,bisect
 def model(folder):
     path=Path(folder)
     m=json.loads((path/'meta.json').read_text())
+    if m.get('window_seconds')!=30:raise ValueError('Require weights trained for 30 seconds')
     if (m['fields'],m['features'],m['profile'],m['thresholds'],m['horizons'])!=(F,NAMES,HASH,TH,TIMES):raise ValueError('Incompatible trained profile')
     with np.load(path/'lstm.npz',allow_pickle=False) as arrays:w=dict(arrays)
     with gzip.open(path/'trees.json.gz','rt') as f:trees=json.load(f)
@@ -59,18 +61,21 @@ def forward(folder,x,mask):
 def window(batch):
     last=batch[-1]
     end=last['observed_ms']
-    slots=[None]*WINDOW
-    for b in reversed(batch):
-        if b['asset_id']!=last['asset_id'] or b.get('profile_hash')!=HASH or b.get('stream')!=last.get('stream'):break
-        for row in reversed(b.get('window7',[])):
-            ms,valid,*values=row
-            if not 0<=end-ms<=92000:continue
-            if not valid or len(values)!=7:return None,'Sensor or operating gap'
-            i=18-round((end-ms)/5000)
-            if 0<=i<WINDOW and (slots[i] is None or abs(end-ms-(18-i)*5000)<abs(end-slots[i][0]-(18-i)*5000)):slots[i]=row
+    slots=[None]*7
+    for row in recent(batch):
+        ms,valid,*values=row
+        offset=end-ms
+        if offset>32000:break
+        if offset>30000 and slots[0] is not None:break
+        if not valid or len(values)!=7:return None,'Sensor or operating gap'
+        i=6-round(offset/5000)
+        if 0<=i<7 and (slots[i] is None or abs(offset-(6-i)*5000)<abs(end-slots[i][0]-(6-i)*5000)):
+            slots[i]=row
     present=[r for r in slots if r]
-    if len(present)<16 or not slots[-1] or slots[-1][0]!=end or end-present[0][0]<80000 or any(b[0]-a[0]>15500 for a,b in zip(present,present[1:])):
-        return None,'Collecting a 90-second window'
+    if (not slots[0] or not slots[-1] or slots[-1][0]!=end or
+        not 28000<=end-present[0][0]<=32000 or len(present)<6 or
+        any(b[0]-a[0]>11500 for a,b in zip(present,present[1:]))):
+        return None,'Collecting a 30-second window'
     x=np.array([r[2:] if r else [0]*7 for r in slots],dtype='f')
     mask=np.array([bool(r) for r in slots])
     if not np.isfinite(x).all() or (x[mask]<LIMITS[:,0]).any() or (x[mask]>LIMITS[:,1]).any():return None,'Out-of-profile readings'
@@ -91,6 +96,7 @@ def infer(batch,folder):
     obs,reason=window(batch)
     res=dict(asset_id=last['asset_id'],profile_hash=HASH,thresholds_hash=TH,ts_epoch_ms=ms,observed_ms=ms,stream=last.get('stream',''),
         synthetic_training=True,field_validated=False,model_version='seven-warmup',trained=False,curve=[],events={},components={})
+    res.update(window_s=30,patterns=patterns(batch))
     for k in PARTS:
         res['components'][k]=dict(status=levels[severity(last,k)],rul_h=None,rul=dict(q10=None,q50=None,q90=None),probabilities={},probability=None,cost=costs(k)[2])
     if reason:res['reason']=reason
@@ -122,5 +128,11 @@ def infer(batch,folder):
                 k=3+i*7+j;lo,hi=m['offsets'][k]
                 point[name]=np.clip([y[k]+min(0,lo),y[k],y[k]+max(0,hi)],*LIMITS[j]).round(5).tolist()
             res['curve'].append(point)
+    for part,signals in res['patterns'].items():
+        # A recurring warning can remain actionable during a brief recovery.
+        # Do not turn a single excursion into a failure prediction.
+        c=res['components'][part]
+        if any(e['persistent'] for e in signals) and c['status']=='healthy':
+            c['status']='warning'
     res['status']=levels[max(levels.index(v['status']) for v in res['components'].values())]
     return res

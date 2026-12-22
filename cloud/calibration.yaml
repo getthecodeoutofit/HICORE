@@ -1,0 +1,85 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: HICORE isolated baseline and forecast comparison, no alert publishers
+Parameters:
+  Image:
+    Type: String
+    AllowedPattern: '.+@sha256:[0-9a-f]{64}'
+  Features:
+    Type: String
+  FeatureStream:
+    Type: String
+Resources:
+  Trial:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: asset_id, AttributeType: S}
+        - {AttributeName: ts_epoch_ms, AttributeType: N}
+      KeySchema:
+        - {AttributeName: asset_id, KeyType: HASH}
+        - {AttributeName: ts_epoch_ms, KeyType: RANGE}
+      TimeToLiveSpecification: {AttributeName: expires, Enabled: true}
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}
+      RetentionInDays: 14
+  TrialRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ReadFeaturesWriteTrial
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: dynamodb:Query
+                Resource: !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Features}
+              - Effect: Allow
+                Action: [dynamodb:DescribeStream, dynamodb:GetRecords, dynamodb:GetShardIterator, dynamodb:ListStreams]
+                Resource: !Ref FeatureStream
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem]
+                Resource: !GetAtt Trial.Arn
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt Logs.Arn
+  Compare:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Ref AWS::StackName
+      Role: !GetAtt TrialRole.Arn
+      Architectures: [x86_64]
+      PackageType: Image
+      Code: {ImageUri: !Ref Image}
+      ImageConfig:
+        Command: [cloud.lambdas.calibration.handler]
+      MemorySize: 1024
+      Timeout: 45
+      Environment:
+        Variables:
+          Features: !Ref Features
+          Trial: !Ref Trial
+          OPENBLAS_NUM_THREADS: '1'
+  FromFeatures:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !Ref FeatureStream
+      FunctionName: !Ref Compare
+      StartingPosition: LATEST
+      BatchSize: 50
+      MaximumBatchingWindowInSeconds: 2
+      MaximumRetryAttempts: 3
+      MaximumRecordAgeInSeconds: 600
+Outputs:
+  ComparisonTable:
+    Value: !Ref Trial
+  Function:
+    Value: !Ref Compare

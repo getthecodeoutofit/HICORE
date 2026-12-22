@@ -50,9 +50,9 @@ class Tests(unittest.TestCase):
   from cloud.lambdas import app
   from ml import infer
   old=infer.root;infer.root=Path('build/no-trained-model');self.addCleanup(setattr,infer,'root',old)
-  a='hicore-node-2';rig=Rig(a,cases[1]);ms=int(time.time()*1000)-30000
+  a='hicore-node-2';rig=Rig(a,cases[1]);ms=int(time.time()*1000)//300000*300000-300000
   for i in range(31):
-   e=dict(rig.row(1800+i*10,ms+1000*i,i),topic_asset=a,received=ms+1000*i)
+   e=dict(rig.row(1650+i,ms+1000*i,i),topic_asset=a,received=ms+1000*i)
    self.assertEqual(app.ingest(e,None),'stored')
   self.assertEqual(app.ingest(e,None),'duplicate')
   for field,value in [(R[1],None),(R[2],1024),('asset_id','different')]:
