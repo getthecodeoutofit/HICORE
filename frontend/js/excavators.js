@@ -7,17 +7,21 @@
   sim.events = Hydraulics.eventNames;
   const bands = Hydraulics.stateNames;
   sim.eventLabel = e => e && Object.hasOwn(bands,e.state) ? Hydraulics.eventState(e.state,true)+(e.state==='indicated'?'':' · '+e.hours+' h') : '—';
-  sim.eventPanel = m => {
-    const box=$('event-outlook');
-    box.hidden=!m.demo && !m.bundle;
+  const eventBox=$('event-outlook');
+  Hydraulics.bindFlow(eventBox);
+  sim.eventPanel = (m,components) => {
+    const box=eventBox;
+    box.hidden=!m.demo&&!m.bundle&&!/^hicore-node-[1-5]$/.test(m.id);
     if (box.hidden) return;
     const archived=Rig.savedForecast(m.bundle);
-    const forecast=m.demo?m.outlook:archived?.p||m.bundle.outlook;
-    const paused=!archived&&(m.st==='nd'||m.sensor||m.bundle?.live?.pump_on===false||m.activity?.phase==='Parked'||(m.demo&&sim.state==='paused'));
+    const forecast=m.demo?m.outlook:archived?.p||m.bundle?.outlook;
+    const paused=!archived&&(m.st==='nd'||m.sensor||(m.demo?m.activity?.phase==='Parked'||sim.state==='paused':
+      !m.bundle?.online||!m.bundle.live?.pump_on||m.bundle.live.sensor_ok!==127||m.bundle.live.issues?.length||m.bundle.live.can_fault));
     const events=!paused&&forecast?.events;
-    const at=archived?.p.observed_ms;
-    const caption=archived?'Last saved forecast · '+new Date(at).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'}):
-      paused?'Forecast paused':events?'Operating hours':'Collecting readings';
+    let caption=events?'Operating hours':'Collecting readings';
+    if(archived)caption='Last saved forecast · '+new Date(archived.p.observed_ms).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'});
+    else if(paused)caption='Forecast paused';
+    else if(events&&!m.demo&&Number.isFinite(forecast.observed_ms))caption='Forecast at '+stamp.format(forecast.observed_ms)+' IST';
     const title='<div class="ex-head"><h2>Hydraulic forecasts</h2><span class="forecast-time">'+caption+'</span></div>';
     const cards=Object.entries(sim.events).map(([key,label])=>{
       const e=events?.[key];
@@ -29,9 +33,17 @@
     });
     const note=archived?'These estimates apply to the saved reading. Current readings are unavailable.':
       paused?m.sensor?'Check the sensor connection before relying on forecasts.':m.activity?.phase==='Parked'||m.bundle?.live?.pump_on===false?'Forecasts resume when the machine is operating.':'Waiting for current operating data.':
-      !events?(m.bundle?'Allow 30 seconds under warm load plus processing time.':'Allow about 90 seconds of valid readings with warm hydraulics under load.'):
+      !events?(m.bundle?Hydraulics.collecting(m.bundle.prediction)+'.':'Allow about 90 seconds of valid readings with warm hydraulics under load.'):
       'Field accuracy has not been established. Confirm warnings with an inspection.';
-    box.innerHTML=title+'<div class="event-bands">'+cards.join('')+'</div><p class="mut sm">'+note+'</p>';
+    const parts=m.demo?components.map(({c,st})=>({key:c.key,rank:['ok','plan','act'].indexOf(st)})):Rig.overviewParts(m,archived);
+    if(paused)for(const part of parts)part.time=null;
+    const row=m.bundle?.live;
+    const loop=Hydraulics.hydraulicOverview({parts,events,flow:m.demo?m.readings.oil_flow_lpm:row?.flow_lpm,
+      level:m.demo?m.readings.oil_level_pct:archived?.row.oil_level_pct??row?.oil_level_pct,stopped:!!(paused||archived),
+      archived:!!archived,demo:!!m.demo,paused:box.classList.contains('flow-paused')});
+    const layout=m.demo?' demo-loop':'';
+    const markup=title+'<div class="hydraulic-overview'+layout+'">'+loop+'<div class="event-bands">'+cards.join('')+'</div></div><p class="mut sm">'+note+'</p>';
+    Hydraulics.updateCards(box,markup);
   };
   sim.params = (kind, id) => {
     const q = new URLSearchParams({kind,source:'demo'});
@@ -102,17 +114,28 @@
       .map(([label,value])=>'<dt>'+label+'</dt><dd>'+esc(value)+'</dd>').join('');
   };
   // Both feeds use the same seven labels, with source-specific units and fields.
-  HC.renderReadings = (box,channels,values) => {
-    box.innerHTML=channels.map(([,name,unit,dp,field])=>{
+  HC.renderReadings = (box,channels,values,combined=false) => {
+    box.innerHTML=channels.map(([,name,unit,dp,field],i)=>{
       const v=values[field];
-      return `<div><span>${name}</span><strong>${Number.isFinite(v)?Number(v.toFixed(dp)):'—'} <small>${unit}</small></strong></div>`;
+      const color=combined?' class="signal-key signal-'+i+'"':'';
+      return `<div${color}><span>${name}</span><strong>${Number.isFinite(v)?Number(v.toFixed(dp)):'—'} <small>${unit}</small></strong></div>`;
     }).join('');
   };
+  $('ex-channel').add(new Option('All readings','all'));
   HC.demoChannels.forEach(([,label,unit],i)=>$('ex-channel').add(new Option(label+' · '+unit,String(i+1))));
   function plot() {
     if (!current) return;
-    const field=HC.demoChannels[Number($('ex-channel').value)-1][4];
+    const box=$('ex-plot'),combined=$('ex-channel').value==='all';
     const {traceFields,trace}=current.activity;
+    HC.renderReadings($('ex-values'),HC.demoChannels,current.readings,combined);
+    box.classList.toggle('combined',combined);
+    if(combined){
+      if(!box.querySelector('.tip'))box.innerHTML='<div class="sm mut">Each line uses its own low and high. Select a parameter for its scale.</div><svg role="img"></svg><div class="tip" hidden></div>';
+      const history=trace.map(([t,...v])=>({t,v:Object.fromEntries(traceFields.map((k,i)=>[k,v[i]]))}));
+      Hydraulics.combinedPlot(box.querySelector('svg'),box.querySelector('.tip'),HC.demoChannels,history,[],'Latest');
+      return;
+    }
+    const field=HC.demoChannels[Number($('ex-channel').value)-1][4];
     const channel=traceFields.indexOf(field)+1;
     const values=trace.map(p=>p[channel]);
     const max=Math.max(0.1,...values);
@@ -127,19 +150,21 @@
       <div class="ex-axis">${[0,12,24,36].map(i=>'<span>'+stamp.format(trace[i][0])+'</span>').join('')}</div>`;
   }
   $('ex-channel').onchange=plot;
+  if(window.ResizeObserver)new ResizeObserver(()=>{
+    if(current&&$('ex-channel').value==='all')plot();
+  }).observe($('ex-plot'));
   sim.panel = (m, mechanic, esc) => {
     const a=m.demo;
     $('ex-panel').hidden=!a;
     if(!a){ current=null; return; }
-    const x=m.activity,r=m.readings,s=a.site;
+    const x=m.activity,s=a.site;
     $('ex-work').textContent=a.task+' · '+x.phase;
     $('ex-time').textContent=stamp.format(Date.parse(m.assessedAt))+' IST · '+(sim.state==='paused'?'Updates paused':'5-second readings');
     for(const id of ['ex-locate','ex-records']) $(id).hidden=mechanic;
     $('ex-locate').dataset.locate=m.id;
     $('ex-records').dataset.records=m.id;
-    HC.renderReadings($('ex-values'),HC.demoChannels,r);
     $('ex-place').innerHTML=`<b>${esc(s.name)} · ${esc(a.zone)}</b><span>${esc(s.address)} · ${sim.coords(s)}</span>`;
-    if(current?.id!==m.id) $('ex-channel').value='1';
+    if(current?.id!==m.id) $('ex-channel').value='all';
     current=m;
     plot();
   };

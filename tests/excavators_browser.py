@@ -70,7 +70,7 @@ def exercise(page, url):
     logout()
     login('jason@sem.example')
     expect(find('#ex-list a')).to_have_count(4)
-    expect(find('#ex-list .fleet-metric')).to_have_count(8)
+    expect(find('#ex-list .hydraulic-parts>span')).to_have_count(12)
     expect(find('#ex-list')).not_to_contain_text('Aravalli')
     page.click('#ex-list a[href="#m-sem-0010"]')
     expect(find('#ex-work')).to_contain_text('Foundation')
@@ -82,7 +82,10 @@ def exercise(page, url):
     labels=['Oil flow','Oil temperature','Filter pressure differential','Pump pressure differential','Hydraulic oil level','Pump vibration','Oil contamination']
     assert find('#ex-values span').all_text_contents()==labels
     assert find('#mtd tbody tr').count()==7
-    assert [x.split(' · ')[0] for x in find('#ex-channel option').all_text_contents()]==labels
+    assert [x.split(' · ')[0] for x in find('#ex-channel option').all_text_contents()]==['All readings']+labels
+    expect(find('#ex-plot .signal')).to_have_count(7)
+    expect(find('#mcomp .ccr .ring')).to_have_count(3)
+    expect(find('#event-outlook .loop-part')).to_have_count(3)
     for term in ['engine speed','fuel','hydraulic load','pump efficiency','case drain flow']:
         assert term not in find('.view.on').inner_text().lower()
     for channel in range(1,8):

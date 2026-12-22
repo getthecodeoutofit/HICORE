@@ -875,9 +875,9 @@
     if (m.demo && m.st === 'nd') { big = 'Updates paused.'; sub = m.reason; why = ''; }
     const was = m.hi && m.hi.length >= 15 ? m.hi[m.hi.length - 15] : null;
     const prices = part?.rank > 0 && HC.COST[part.key];
-    const figs = node ? `<dl class="figs">${m.h == null ? '' : `<div><dt>Health out of 100</dt><dd class="rg">${ring(m.h, m.st, 78)}</dd></div>`}<div><dt>Time to service</dt><dd>${m.st === 'act' ? 'Inspect now' : part?.time?.short || '—'}</dd></div>
+    const figs = node ? `<dl class="figs"><div><dt>Health out of 100</dt><dd class="rg">${ring(m.h, m.h == null ? 'nd' : m.st, 78)}</dd></div><div><dt>Time to service</dt><dd>${m.st === 'act' ? 'Inspect now' : part?.time?.short || '—'}</dd></div>
       ${prices ? `<div><dt>Fix now</dt><dd>${inr(prices.e(S.rates))}</dd><p>If it breaks: ${inr(prices.b(S.rates))}</p></div>` :
-        `${m.h == null ? `<div><dt>Status</dt><dd>${m.sensor ? 'Check sensor' : m.bundle?.mismatch ? 'Paused' : SN[m.st]}</dd></div>` : ''}<div><dt>Last reading</dt><dd>${m.last == null ? '—' : esc(ago(m.last))}</dd></div>`}</dl>` :
+        `<div><dt>Last reading</dt><dd>${m.last == null ? '—' : esc(ago(m.last))}</dd></div>`}</dl>` :
       `<dl class="figs"><div><dt>Health out of 100</dt><dd class="rg">${ring(m.h, m.st === 'nd' ? 'nd' : m.st, 78)}</dd><p>${m.h == null ? 'no assessment yet' : was == null ? 'latest assessment' : was - m.h > 5 ? `down from ${was} two weeks ago` : 'steady over two weeks'}</p></div>
       <div><dt>${m.svc ? 'Service' : 'Next service'}</dt><dd>${m.svc ? (m.svc.kind === 'now' ? 'Now' : m.svc.kind === 'days' ? `${m.svc.lo}–${m.svc.hi}<small> days</small>` : `${m.svc.lo}–${m.svc.hi}<small> h</small>`) : m.st === 'ok' ? 'Routine' : '—'}</dd><p>${m.svc ? esc(m.svc.kind === 'days' ? win(m) : winSub(m)) : m.st === 'ok' ? 'no extra work' : 'no service window yet'}</p></div>
       <div><dt>${cs ? 'Fix now' : 'Cost'}</dt><dd>${cs ? inr(cs.e(S.rates)) : '₹0'}</dd><p>${cs ? `If it breaks: ${inr(cs.b(S.rates))}` : 'nothing due'}</p></div></dl>`;
@@ -885,9 +885,10 @@
     $('machine-heading').innerHTML = `<div class="mhd"><div><p class="mut sm" style="margin:0">${esc(custOf(m).name)}${node ? '' : ' · ' + esc(m.type)} · ${esc(st.name)}</p><h1>${m.demo ? esc(m.demo.name) + ' · ' : ''}${esc(machineName(m.id))} ${srcTag(m)}</h1></div>${chip(m.st)}</div>`;
     $('machine-summary').innerHTML = `<div class="verdict ${m.st}"><div><p class="big">${esc(big)}</p><p>${esc(sub)}</p><div class="acts">${actBtns(m, true)}</div></div>${figs}</div>${dq}`;
     EX.panel(m, mechanic, esc);
-    EX.eventPanel(m);
+    const components = m.bundle ? [] : compData(m);
+    EX.eventPanel(m, components);
     $('standard-components').hidden = !!m.bundle;
-    Hydraulics.updateCards($('mcomp'), m.bundle ? '' : compData(m).map(x => compCard(m, x, compWhy(m))).join(''));
+    Hydraulics.updateCards($('mcomp'), components.map(x => compCard(m, x, compWhy(m))).join(''));
 
     /* Health trend: 30 days for sample machines; whatever daily history the cloud has sent for cloud machines. */
     if (!m.bundle && m.hi) {
@@ -998,14 +999,12 @@
   function cloudComponent(key, st, h, prediction, why, past = false) {
     const c = HC.COMP.find(item => item.key === key);
     const view = cv[cur.id+':'+key] || 'pred';
-    return componentFrame(c, st, h, view, view === 'pred' ? prediction : why, past, true);
+    return componentFrame(c, st, h, view, view === 'pred' ? prediction : why, past);
   }
-  function componentFrame(c, st, h, view, body, past = false, compact = false) {
+  function componentFrame(c, st, h, view, body, past = false) {
     const status = past ? `<span class="chip ${st}">${IC[st]}${({act:'Urgent',plan:'Service advised',ok:'Healthy'})[st]}</span>` : chip(st);
-    const title = compact ? `<div><h3>${esc(c.name)}</h3>${Hydraulics.scoreLabel(h)}</div>` : `<h3>${esc(c.name)}</h3>`;
-    const gauge = compact ? '' : `<div class="ccr">${ring(h, st, 104)}<span class="mut sm">Health out of 100</span></div>`;
-    return `<article class="cc ${st}"><div class="cch">${title}${status}</div>
-      ${gauge}
+    const gauge = `<div class="ccr">${ring(h, h == null ? 'nd' : st, 50)}<div><h3>${esc(c.name)}</h3><span class="pf-health">Health out of 100</span></div></div>`;
+    return `<article class="cc ${st}"><div class="cch">${gauge}${status}</div>
       <div class="seg2" role="group" aria-label="${esc(c.name)} view"><button type="button" data-cv="${c.key}:pred" aria-pressed="${view === 'pred'}">${'<svg class="bi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 17 9 11.5l4 4 7.5-8"/><path d="M15 7.5h5.5V13"/></svg>'}Prediction</button><button type="button" data-cv="${c.key}:why" aria-pressed="${view === 'why'}">${'<svg class="bi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg>'}Why?</button></div>
       <div class="ccb">${body}</div></article>`;
   }

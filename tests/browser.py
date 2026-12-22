@@ -22,12 +22,15 @@ with sync_playwright() as p:
  page.goto('http://127.0.0.1:'+str(server.server_port)+'/#m-hicore-node-2')
  page.wait_for_timeout(1600)
  print(errors,page.locator('#cht').inner_text(),page.locator('#rig-alert').inner_text())
- assert not errors and page.locator('#hc polygon').count()==0 and page.locator('#rig-cards .cc').count()==3 and page.locator('#rig-cards .pf-health strong').all_text_contents()==['—']*3
- assert 'Forecast not ready yet' in page.inner_text('#rig-cards')
+ assert not errors and page.locator('#hc polygon').count()==0 and page.locator('#rig-cards .cc').count()==3 and page.locator('#rig-cards .ring text').all_text_contents()==['—']*3
+ assert page.locator('#rig-cards .pf-pending').count()==3
+ assert page.locator('.life-point').count()==0
+ assert page.locator('#hc .signal').count()==7
+ assert page.locator('#hc .signal path[stroke-dasharray]').count()==0
  assert 'If it breaks' not in page.inner_text('#rig-cards')
  labels=['Oil flow','Oil temperature','Filter pressure differential','Pump pressure differential','Hydraulic oil level','Pump vibration','Oil contamination']
  assert page.is_visible('#rig-sensor')
- assert page.locator('#rig-sensor option').all_text_contents()==labels
+ assert page.locator('#rig-sensor option').all_text_contents()==['All readings']+labels
  assert page.locator('#rig-values span').all_text_contents()==labels
  assert page.locator('#rig-asset option').all_text_contents()==['Excavator '+str(i) for i in range(1,6)]
  assert 'Excavator 2' in page.inner_text('#mh') and 'hicore-node-' not in page.inner_text('.view.on')
@@ -42,6 +45,10 @@ with sync_playwright() as p:
  prediction.update(trained=True,model_version='test',status='warning')
  prediction['components']['pump'].update(status='warning',probabilities={'8':.42,'50':1},rul_h=9,rul={'q10':5,'q90':14})
  page.reload()
+ page.wait_for_selector('#hc .signal',timeout=5000)
+ assert page.locator('.life-row[data-part=pump] .life-value b').inner_text()=='9 h'
+ assert page.locator('.loop-part[data-part=pump].plan').count()==1
+ page.select_option('#rig-sensor',label='Pump vibration')
  page.wait_for_selector('#hc polygon',timeout=5000)
  assert 'Pump needs service in about 9 hours (between 5 and 14).' in page.inner_text('#mh')
  assert 'Pump vibration' in page.inner_text('#cht')
@@ -83,19 +90,31 @@ with sync_playwright() as p:
   assert not re.search(r'(?i)\b(demo|sample|test rigs?|lab|simulat\w*|synthetic|parts ok)\b',page.inner_text('body'))
   assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
  page.goto(origin+'/#today')
- page.wait_for_selector('#tc .fleet-metrics')
- assert page.locator('#tc .fleet-metric').count()==2
- assert '50 / 100' in page.inner_text('#tc')
- assert not page.locator('.owner-board svg[role=img],.owner-board .machine-trend').count()
+ page.wait_for_selector('#tc .hydraulic-focus')
+ assert page.locator('#tc .hydraulic-readings dt').count()==7
+ assert page.locator('#tc .card-health .ring text').first.text_content()=='50%'
+ assert not page.locator('.owner-board .machine-trend').count()
  clean()
  page.goto(origin+'/#m-hicore-node-2')
  page.wait_for_selector('#rig-cards .pf-risk')
  assert page.locator('#rig-cards .pf-risk .pf-tile').count()==12
  assert page.locator('#rig-cards .pf-estimates .pf-tile').count()==6
- assert not page.locator('#rig-cards .ccb svg, #rig-cards .ring').count()
+ assert not page.locator('#rig-cards .ccb svg').count()
+ assert page.locator('#rig-cards .ring').count()==3
+ assert page.locator('#machine-summary .ring').count()==1
+ assert page.locator('.life-point').count()==3
+ assert page.locator('.flowing .loop-part').count()==3
+ assert page.locator('#hc .signal').count()==7
+ assert page.locator('#hc .signal path[stroke-dasharray]').count()==7
+ assert page.locator('#hc .signal').evaluate_all('els=>new Set(els.map(e=>getComputedStyle(e).color)).size')==7
+ page.focus('#hc')
+ page.keyboard.press('Home')
+ assert page.locator('#tip .signal-value').count()==7
+ page.keyboard.press('Escape')
+ assert not page.is_visible('#tip')
  def top(selector):return page.locator(selector).bounding_box()['y']
  assert top('#event-outlook')<top('#machine-summary')<top('#rig-cards')<top('#rig-values')
- assert page.locator('#rig-cards .pf-health strong').all_text_contents()==['50','100','100']
+ assert page.locator('#rig-cards .ring text').all_text_contents()==['50','100','100']
  for key in ['pump','filter','oil']:
   page.click('[data-cv="'+key+':why"]')
  assert page.locator('#rig-cards .pf-reading').count()==9
@@ -124,10 +143,20 @@ with sync_playwright() as p:
  page.reload()
  page.wait_for_selector('#rig-cards .pf-risk')
  assert 'Last saved forecast' in page.inner_text('#event-outlook')
+ assert not page.locator('.oil-loop.flowing').count()
+ assert page.locator('.loop-part.nd').count()==3
+ assert page.locator('.life-point').count()==3
  assert 'Offline' in page.inner_text('#mh') and page.locator('#hc polygon').count()==0
  page.click('#hydraulic-link')
  page.wait_for_selector('#cards .pf-risk')
  assert 'Last saved forecast' in page.inner_text('#status')
+ assert page.locator('#plot .signal').count()==7
+ assert page.locator('#hydraulic-summary .loop-part.nd').count()==3
+ assert page.locator('#hydraulic-summary .life-point').count()==3
+ page.click('#signals button:first-child')
+ assert not page.locator('#plot .signal').count()
+ page.click('#all-signals')
+ assert page.locator('#plot .signal').count()==7
  assert top('#events')<top('#cards')<top('#signals')
  page.click('[data-view="pump:why"]')
  assert 'Recorded' in page.inner_text('#cards') and page.locator('#cards .pf-reading').count()==3
@@ -142,7 +171,7 @@ with sync_playwright() as p:
  trained['stream']='other/device'
  page.goto(origin+'/#m-hicore-node-2')
  page.wait_for_selector('#rig-cards .cc')
- assert page.locator('#rig-cards .pf-health strong').all_text_contents()==['—']*3
+ assert page.locator('#rig-cards .ring text').all_text_contents()==['—']*3
  assert 'Last saved forecast' not in page.inner_text('#event-outlook')
  assert not errors,errors
  page.close()
@@ -170,10 +199,11 @@ with sync_playwright() as p:
   page.wait_for_function("!document.getElementById('rf').disabled")
  sign_in('jason@sem.example','today')
  page.wait_for_selector('#tc [data-go="m-hicore-node-2"]')
- assert 'Pump wearing out' in page.inner_text('#tc') and 'Return filter clogging' in page.inner_text('#tc')
+ assert 'Check the pump' in page.inner_text('#tc') and 'Check the oil filter' in page.inner_text('#tc')
  assert '9 h' in page.inner_text('#tc [data-go="m-hicore-node-2"]')
- assert page.locator('#tc .fleet-metric').count()>=4
- assert not page.locator('#tc .machine-trend, #tc .ring, .owner-board .owner-spark').count()
+ assert page.locator('#tc .hydraulic-readings dt').count()>=7
+ assert page.locator('#tc .card-health .ring').count()>=1
+ assert not page.locator('#tc .machine-trend, .owner-board .owner-spark').count()
  assert not page.locator('#offline-list .machine-score').count()
  assert 'hicore-node-' not in page.inner_text('.view.on')
  page.select_option('#si','lab')

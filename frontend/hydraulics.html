@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hydraulic forecasts · HICORE</title>
+<script>
+try{const t=localStorage.getItem('hicore-theme');if(t==='light'||t==='auto'&&matchMedia('(prefers-color-scheme:light)').matches)document.documentElement.dataset.theme='light'}catch{}
+</script>
 <style>
 :root{color-scheme:dark;--bg:#0c121c;--p:#141e2e;--ink:#edf4fc;--mut:#a5b5ca;--line:#2b3b50;--ok:#61d5b2;--act:#ff958d;--plan:#f8c875;--blue:#9ac8ff}
 *{box-sizing:border-box}body{background:var(--bg);color:var(--ink);font:15px/1.46 system-ui,sans-serif;margin:0;font-variant-numeric:tabular-nums}main{max-width:1260px;margin:auto;padding:22px 28px 36px}
@@ -29,6 +32,25 @@ select{color:var(--ink);background:var(--p);border:1px solid #44546a;padding:9px
 .switch button{cursor:pointer;flex:1;padding:9px 2px;border:0;color:var(--mut);background:transparent;font-weight:600;border-radius:7px}
 .switch button[aria-pressed=true]{background:var(--line);color:var(--ink)}
 @media(max-width:560px){.event:last-child{grid-column:1/-1}#cards{grid-template-columns:1fr}}
+:root{--sf:var(--p);--nd:var(--mut);--ndt:var(--mut);--okt:var(--ok);--actt:var(--act);--plant:var(--plan);--lk:var(--blue)}
+:root[data-theme=light]{color-scheme:light;--bg:#fafaf8;--p:#fff;--ink:#1a1d21;--mut:#5d636b;--line:#e4e2dc;--ok:#0d6e47;--act:#a3281c;--plan:#8a5800;--blue:#1b5fc1;--planb:#fbf1df}
+[data-theme=light] #signals button{background:var(--bg)}
+[data-theme=light] #signals button[aria-pressed=true]{background:#edf3ff}
+#hydraulic-summary{container-type:inline-size}
+#hydraulic-summary .hydraulic-overview{border:0;padding:0;margin:0}
+#hydraulic-summary #events{margin:0}
+#cards .card{padding:14px}
+#cards .switch{margin:9px 0}
+#cards .pf-card{gap:6px}
+#cards .pf-tile{min-height:0;padding-block:6px}
+#cards .pf-health{display:flex;gap:8px;align-items:center}
+#cards .pf-health svg{width:36px;height:36px;flex:none}
+#cards .pf-health .pf-health{margin:0;gap:4px}
+#signal-box{position:relative}
+#signal-tip{position:absolute;transform:translateX(-50%);pointer-events:none;border-radius:8px}
+#all-signals{font-size:13px;padding:6px 10px;border-radius:8px;cursor:pointer;border:1px solid var(--line);color:var(--ink);background:var(--bg)}
+#all-signals[aria-pressed=true]{border-color:var(--blue);color:var(--blue)}
+#signals button{overflow-wrap:anywhere}
 </style>
 <link rel="stylesheet" href="js/forecast-cards.css">
 </head>
@@ -40,11 +62,12 @@ select{color:var(--ink);background:var(--p);border:1px solid #44546a;padding:9px
 <label id="selectTime" hidden>Reading time<select id="when"></select></label></div>
 <p class="caption" id="status">Loading observations…</p>
 <div id="alerts" hidden></div>
-<section class="box" aria-label="Hydraulic risks"><div id="events"></div></section>
+<section class="box" aria-label="Hydraulic risks" id="hydraulic-summary"></section>
 <h2>Pump, filter and hydraulic oil</h2>
 <p class="small" id="band-help"></p><div id="cards"></div>
-<section class="box"><h2>Sensor forecasts</h2><p class="small">Choose a signal to inspect its readings and four future estimates.</p>
-<div id="signals"></div><svg id="plot" role="img" aria-label="Sensor readings"></svg><p id="readout"></p></section>
+<section class="box"><div class="row"><h2>Sensor forecasts</h2><button type="button" id="all-signals" aria-pressed="true">All readings</button></div>
+<p class="small">Select a reading for its scale and estimated range.</p>
+<div id="signals"></div><div id="signal-box"><svg id="plot" role="img" aria-label="Sensor readings"></svg><div id="signal-tip" hidden></div></div><p id="readout"></p></section>
 <footer class="small">Estimates assume a similar workload and no repairs. Field accuracy has not been established. Confirm warnings with an inspection and verify oil quality through analysis.</footer>
 </main>
 <script src="js/service-forecast.js"></script>
@@ -57,7 +80,10 @@ const units=['L/min','°C','bar','bar','%','mm/s','ISO est.']
 const outcomes=Hydraulics.eventNames
 const accents={low:'ok',watch:'plan',elevated:'plan',indicated:'act'}
 const options=recorded?Object.keys(recorded):['1','2','3','4','5']
-let index=5,current=null,revision=0
+const channels=fields.map((k,i)=>[k,labels[i],units[i],[1,1,2,2,1,2,1][i],k])
+Hydraulics.bindFlow($('hydraulic-summary'))
+let index=-1,current=null,revision=0
+$('all-signals').onclick=()=>{index=-1;graph()}
 $('mode').textContent=recorded?'Recorded readings':'Hydraulic monitoring'
 $('band-help').textContent=Hydraulics.bandHelp
 const views=new Map()
@@ -79,6 +105,19 @@ function colour(s){return s==='critical'?'act':s==='warning'?'plan':'ok'}
 function graph(){
  if(!current)return
  const k=fields[index],u=units[index],svg=$('plot')
+ $('all-signals').setAttribute('aria-pressed',String(index===-1))
+ ;[...$('signals').children].forEach((e,i)=>e.setAttribute('aria-pressed',String(index===i)))
+ if(index===-1){
+   const rows=current.history.map(r=>({t:r.ts_epoch_ms,v:r}))
+   const future=Hydraulics.projectedReadings(current.prediction,rows.at(-1),fields)
+   Hydraulics.combinedPlot(svg,$('signal-tip'),channels,rows,future,current.past?'Saved':current.reading?'Now':'Last')
+   $('readout').textContent=!rows.length?'No valid readings.':'Each line uses its own range.'+(future.length?' Dashed lines show estimates at the labelled operating hours.':'')
+   return
+ }
+ $('signal-tip').hidden=true
+ svg.onpointermove=svg.onpointerdown=svg.onpointerleave=svg.onblur=svg.onkeydown=null
+ svg.removeAttribute('tabindex')
+ svg.style.removeProperty('height')
  const hist=current.history.map(r=>r[k]).filter(Number.isFinite)
  const f=(current.prediction?.curve||[]).filter(p=>[8,50,250,1000].includes(p.hours)&&p[k]?.length===3&&p[k].every(Number.isFinite))
  const W=Math.max(250,svg.clientWidth),H=svg.clientHeight,top=26,bottom=H-32,left=42,right=W-22
@@ -105,27 +144,39 @@ function graph(){
  svg.innerHTML=html
  svg.setAttribute('aria-label',labels[index]+' in '+u+' · '+f.map(p=>p.hours+' h '+fmt(p[k][1])).join(', '))
  $('readout').textContent=labels[index]+' ('+u+') · '+(f.length?'Blue shows prior readings. Green shows the estimate and interval at each horizon. Spacing is categorical.':'Awaiting a current prediction.')
- ;[...$('signals').children].forEach((e,i)=>e.setAttribute('aria-pressed',String(index===i)))
 }
 function renderCards(){
  const h=Hydraulics,p=current.prediction,asset=$('asset').value
+ const parts=[]
  h.updateCards($('cards'),h.keys.map(k=>{
    const c=p?.components?.[k]
    const rank=['healthy','warning','critical'].indexOf(c?.status)
-   const ready=rank>=0&&h.valid(c?.rul_h)
+   const time=h.serviceTime(p,c)
+   const ready=rank>=0&&!!time
    const score=ready?h.healthBand(rank,{[k]:c}):null
    const status=current.past?['Healthy','Service advised','Urgent'][rank]:h.label[c?.status]
-   const lo=c?.rul?.q10,hi=c?.rul?.q90
-   const range=ready&&h.valid(lo)&&h.valid(hi)&&lo<=c.rul_h&&c.rul_h<=hi&&Math.round(lo)<Math.round(hi)?[Math.round(lo),Math.round(hi)]:null
+   parts.push({key:k,rank,time,reading:h.partRank(k,current.reading,profile)})
    const why=views.get(asset+k)===true
    const body=why
      ? (current.reading?h.why(k,current.reading,profile,current.past)+h.guidance(p,current.reading,k):h.pending('No valid readings'))
-     : (ready?h.render({mid:c.rul_h,range},c,rank,current.past):h.pending('Estimate unavailable'))
+     : (ready?h.render(time,c,rank,current.past):h.pending('Estimate unavailable'))
    return '<section class="card" style="--signal:var(--'+(ready?colour(c.status):'mut')+')"><h3>'+h.names[k]+' <span>'+(ready?status:'Pending')+'</span></h3>'+
-     h.scoreLabel(score)+
+     '<div class="pf-health"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="none" stroke="var(--line)" stroke-width="4"/>'+
+     (score?'<circle cx="20" cy="20" r="17" transform="rotate(-90 20 20)" fill="none" stroke="var(--signal)" stroke-width="4" pathLength="100" stroke-dasharray="'+score+' 100"/>':'')+
+     '</svg>'+h.scoreLabel(score)+'</div>'+
      '<div class="switch" role="group" aria-label="'+h.names[k]+' view"><button data-view="'+k+':pred" aria-pressed="'+!why+'">Prediction</button>'+
      '<button data-view="'+k+':why" aria-pressed="'+why+'">Why?</button></div>'+body+'</section>'
  }).join(''))
+ const box=$('hydraulic-summary'),r=current.reading
+ const overview=h.hydraulicOverview({parts,events:p?.events,flow:r?.flow_lpm,level:r?.oil_level_pct,
+    stopped:current.past||!r?.pump_on,archived:current.past,paused:box.classList.contains('flow-paused')})
+ const events=Object.entries(outcomes).map(([k,name])=>{
+   const e=p?.events?.[k]
+   const state=e&&Object.hasOwn(accents,e.state)&&Hydraulics.valid(e.hours)?e.state:null
+   const label=Hydraulics.eventState(state,current.past)||'Pending',col=accents[state]||'mut'
+   return '<div class="event" style="--accent:var(--'+col+')">'+name+'<strong>'+label+'</strong><small>'+(state==='indicated'?(current.past?'At last assessment':'Current pattern'):state?'Next '+e.hours+' operating h':'Waiting for data')+'</small></div>'
+ }).join('')
+ h.updateCards(box,'<div class="hydraulic-overview">'+overview+'<div class="event-bands" id="events">'+events+'</div></div>')
 }
 $('cards').onclick=e=>{
  const key=e.target.dataset.view
@@ -145,20 +196,16 @@ function show(d,fresh,past=false){
  $('subtitle').textContent='Excavator '+$('asset').value
  $('mode').textContent=recorded?'Recorded readings':past?'Forecast history':'Hydraulic monitoring'
  $('alerts').hidden=!!valid&&!past
- $('alerts').textContent=!fresh?'Predictions paused. Check the connection or select Last saved forecast.':'Waiting for a valid 30-second window of operating data.'
+ $('alerts').textContent=!fresh?'Predictions paused. Check the connection or select Last saved forecast.':Hydraulics.collecting(p)+'.'
  if(past){
   $('status').textContent=valid?'Last saved forecast · '+new Date(p.observed_ms).toLocaleString():'No matched forecast available in recent history.'
   $('alerts').textContent=valid?($('view').value==='live'?'Offline. Showing the last saved assessment until readings resume.':'All estimates and alerts apply to the saved reading. Switch to Live for current status.'):''
  }
  renderCards()
- $('events').innerHTML=Object.entries(outcomes).map(([k,name])=>{
-   const e=valid?p.events?.[k]:null
-   const state=e&&Object.hasOwn(accents,e.state)&&Hydraulics.valid(e.hours)?e.state:null
-   const label=Hydraulics.eventState(state,current.past)||'Pending',col=accents[state]||'mut'
-   return '<div class="event" style="--accent:var(--'+col+')">'+name+'<strong>'+label+'</strong><small>'+(state==='indicated'?(current.past?'At last assessment':'Current pattern'):state?'Next '+e.hours+' operating h':'Waiting for data')+'</small></div>'
- }).join('')
  $('signals').replaceChildren(...fields.map((k,i)=>{
-   const b=document.createElement('button');b.innerHTML=labels[i]+'<strong>'+fmt(current.history.at(-1)?.[k])+' '+units[i]+'</strong>'
+   const b=document.createElement('button')
+   b.className='signal-key signal-'+i
+   b.innerHTML='<span>'+labels[i]+'</span><strong>'+fmt(current.reading?.[k])+' '+units[i]+'</strong>'
    b.onclick=()=>{index=i;graph()};return b
  }))
  graph()
@@ -194,7 +241,7 @@ async function update(){
   show(d,age>=-5000&&age<=120000)
  }catch{if(rev===revision)show({},false,$('view').value==='last')}
 }
-$('asset').onchange=()=>{index=({3:2,5:6})[$('asset').value]??5;if(!recorded)show({},false,$('view').value==='last');update()}
+$('asset').onchange=()=>{index=-1;if(!recorded)show({},false,$('view').value==='last');update()}
 $('when').onchange=update
 $('view').onchange=()=>{show({},false,$('view').value==='last');update()}
 window.addEventListener('resize',graph)
