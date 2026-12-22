@@ -403,7 +403,9 @@
     const j = jobOf(m), al = onPage && alerts().find(a => a.m === m.id && a.s === 'new');
     let b = '';
     const mech = (U() || {}).role === 'mechanic';
-    if (m.st === 'nd' && !m.linkOff && !mech) b += `<a class="btn" href="#units">Check the unit</a>`;
+    if (m.st === 'nd' && !m.linkOff && !mech) b += onPage
+      ? '<button class="btn" type="button" data-check-unit aria-controls="mcx">Check the unit</button>'
+      : `<a class="btn" href="#m-${esc(m.key)}">Check the unit</a>`;
     else if (j && j.s === 'sched') b += `<a class="btn" href="#m-${esc(m.key)}" data-svc="1">${esc(j.who.split(' ')[0])}, ${fd(pd(j.due))}${j.conf ? '' : ' (to confirm)'}</a>`;
     else if ((m.st === 'act' || m.st === 'plan') && (m.f || (m.bundle && Rig.focus(m))) && !mech) b += `<button class="btn pri" type="button" data-bk="${esc(m.key)}">Book a mechanic</button>`;
     if (onPage && al) b += `<button class="btn" type="button" data-ack="${esc(al.id)}">Mark as seen</button>`;
@@ -1093,7 +1095,7 @@
       let b = '';
       if (a.s === 'new') b += `<button class="btn" type="button" data-ack="${esc(a.id)}">Mark as seen</button>`;
       if (a.s !== 'closed' && !a.job && a.f && m && !jobOf(m)) b += `<button class="btn pri" type="button" data-bk="${esc(key)}">Book a mechanic</button>`;
-      if (a.st === 'nd' && a.s !== 'closed') b += `<a class="btn" href="#units">Check the unit</a>`;
+      if (a.st === 'nd' && a.s !== 'closed') b += `<a class="btn" href="#m-${esc(key)}">Check the unit</a>`;
       if (a.st === 'sc' && a.s !== 'closed') b += `<a class="btn" href="#m-${esc(key)}">See the sensor</a>`;
       return `<div class="al">${a.t ? `<time datetime="${a.t.toISOString()}">${a.live && a.st === 'nd' ? 'Last reading · ' : ''}${fd(a.t)}, ${ft(a.t)}</time>` : '<span>Awaiting data</span>'}<div><p style="margin:0 0 4px">${chip(a.st)} <a href="#m-${esc(key)}"><b>${esc(machineName(a.m))}</b></a> <span class="sm mut">${m ? esc(site(m).short) + ((U() || {}).role === 'admin' ? ' · ' + esc(custOf(m).name) : '') : ''}</span>${a.pat ? ' <span class="pill pt">Fleet pattern</span>' : ''}</p><p class="msg">${esc(a.msg)}</p><p class="sm mut" style="margin:0"><span class="pill">${SL[a.s] || a.s}</span>${j ? ` ${esc(j.id)}: ${j.s === 'done' ? 'done ' + fd(pd(j.done)) + ' by ' + esc(j.who) : j.s === 'sched' ? esc(j.who) + ', ' + fd(pd(j.due)) : 'waiting to be booked'}` : ''}</p></div><div class="acts">${b}</div></div>`;
     }).join('') || '<p class="mut">No alerts here.</p>';
@@ -1879,6 +1881,13 @@
     const sl = e.target.closest('a[data-svc]'); if (sl) setTimeout(() => { const x = $('svc-h'); if (x) x.scrollIntoView({ block: 'start' }); }, 80);
     const lu = e.target.closest('[data-lu]'); if (lu) { $('le').value = lu.dataset.lu; $('lp').value = HC.auth.DEMO_PASSWORD; $('lerr').hidden = true; $('lf').querySelector('button[type=submit]').focus(); return; }
     const t = e.target.closest('button,[data-go]'); if (!t) return;
+    if (t.hasAttribute('data-check-unit')) {
+      const details = $('mcx').closest('details');
+      details.open = true;
+      details.querySelector('summary').focus({ preventScroll: true });
+      details.scrollIntoView({ block: 'start' });
+      return;
+    }
     if (t.dataset.brief) {
       const j=S.jobs.find(job=>job.id===t.dataset.brief);
       const m=j && byId(j.m);

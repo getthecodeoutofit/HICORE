@@ -161,6 +161,13 @@ with sync_playwright() as p:
  assert page.locator('.loop-part.nd').count()==3
  assert page.locator('.life-point').count()==3
  assert 'Offline' in page.inner_text('#mh') and page.locator('#hc polygon').count()==0
+ page.goto(origin+'/#alerts')
+ alert=page.locator('#al .al').filter(has_text='Excavator 2')
+ alert.get_by_role('link', name='Check the unit').click()
+ page.wait_for_url(origin+'/#m-hicore-node-2')
+ assert 'Excavator 2' in page.inner_text('#machine-heading')
+ page.locator('#machine-summary').get_by_role('button', name='Check the unit').click()
+ assert page.is_visible('#mcx') and 'Excavator 2' in page.inner_text('#mcx')
  page.click('#hydraulic-link')
  page.wait_for_selector('#cards .pf-risk')
  assert 'Last saved forecast' in page.inner_text('#status')
