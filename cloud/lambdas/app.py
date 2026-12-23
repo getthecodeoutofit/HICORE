@@ -99,10 +99,15 @@ def predict(e,ctx):
   if not scored:continue
   last,result=scored
   ts=result['ts_epoch_ms']
-  # Physical equipment receives measured warnings only during synthetic validation.
-  bench=a==assets[0]
-  alert=dict(profile_hash=HASH,status=last.get('measured_status','warning') if bench else result['status'],
-             components={} if bench else result['components'],ts_epoch_ms=ts)
+  # Calibrated advisories cannot downgrade measured alerts on any node.
+  severity = ['healthy','warning','critical']
+  measured = last.get('measured_status','warning')
+  sensor = result.get('evidence',{}).get('kind') == 'sensor_check'
+  status = max(measured,result['status'],'warning' if sensor else 'healthy',key=severity.index)
+  alert=dict(profile_hash=HASH,status=status,components=result['components'],ts_epoch_ms=ts,
+             evidence=dict(measured=measured,forecast=result['status'],sensor_check=sensor,
+                           field_validated=False))
+  if 'health_score' in result:alert['health_score']=result['health_score']
   boto3.client('iot-data',endpoint_url='https://'+env['Endpoint']).publish(topic='hicore/'+a+'/alerts',qos=1,payload=json.dumps(alert).encode())
 def latest(a):
  x=table('Pred').get_item(Key=dict(asset_id=a,ts_epoch_ms=0)).get('Item')

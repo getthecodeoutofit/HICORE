@@ -21,13 +21,13 @@ window.Rig = (() => {
     const p=m.sensor?null:m.bundle?.currentForecast
     return ['pump','filter','oil'].map(key=>{
       const c=p?.components?.[key]
-      const rank=Math.max(states.indexOf(c?.status),p?.trained&&c&&validRisk(risk(c))&&risk(c)>=.5?1:-1)
+      const rank=c?.evidence?.conflict?-1:Math.max(states.indexOf(c?.status),p?.trained&&!c?.evidence&&c&&validRisk(risk(c))&&risk(c)>=.5?1:-1)
       return {key,c,name:partName[key],rank,time:serviceTime(p,c)}
     })
   }
   function overviewParts(m,archived){
     const row=archived?.row||m.bundle?.live
-    const valid=row?.pump_on&&row.sensor_ok===127&&!row.can_fault&&!row.issues?.length
+    const valid=!m.sensor&&row?.pump_on&&row.sensor_ok===127&&!row.can_fault&&!row.issues?.length
     return parts(archived?{bundle:{currentForecast:archived.p}}:m).map(part=>({
       ...part,reading:valid?Hydraulics.partRank(part.key,row,config):-1
     }))
@@ -41,7 +41,8 @@ window.Rig = (() => {
   function outlook(m){
     const x=focus(m)
     if(x?.rank===2)return x.name+' needs inspection now.'
-    if(!x?.time)return ''
+    if(!x?.time)return x?.rank>0?Hydraulics.actionFor(x.key,false)+'.':''
+    if(x.time.noDeadline)return (x.rank?Hydraulics.actionFor(x.key,false)+'. ':x.name+' · ')+'Estimated part life '+x.time.short+'.'
     const {when,rangeText}=x.time
     const bounds=rangeText?' ('+rangeText+')':''
     return x.rank?x.name+' needs service '+when+bounds+'.':'Next service expected '+when+'.'
@@ -54,7 +55,7 @@ window.Rig = (() => {
       p.asset_id!==b.asset_id||p.profile_hash!==config.profile_hash||p.thresholds_hash!==config.thresholds_hash||
       !Number.isSafeInteger(p.observed_ms)||p.observed_ms>HC.api.now()||!p.events)return null
     const row=b.history.find(r=>r.ts_epoch_ms===p.observed_ms&&r.asset_id===b.asset_id)
-    if(!row?.pump_on||row.can_fault||row.sensor_ok!==127||row.issues?.length||
+    if(!row?.pump_on||window.Hydraulics.readingIssue(row,config)||row.can_fault||row.sensor_ok!==127||row.issues?.length||
       row.profile_hash!==p.profile_hash||row.thresholds_hash!==p.thresholds_hash||
       row.source+'/'+row.fw_version!==p.stream||!spec.fields.every(k=>Number.isFinite(row[k])))return null
     const components=p.components||{}
@@ -77,7 +78,8 @@ window.Rig = (() => {
     }
     const history=[...rows.values()].sort((a,b)=>a.ts_epoch_ms-b.ts_epoch_ms).slice(-90)
     const hybrid=/^hicore-7-xgb-lstm-/.test(p?.model_version||'')
-    const aligned=l?.pump_on && l?.sensor_ok===127 && !l?.can_fault && !l?.issues?.length &&
+    const issue=window.Hydraulics.readingIssue(l,config)
+    const aligned=!issue && l?.pump_on && l?.sensor_ok===127 && !l?.can_fault && !l?.issues?.length &&
       p?.thresholds_hash===config.thresholds_hash && p?.profile_hash===config.profile_hash &&
       p?.asset_id===id && p?.stream===l.source+'/'+l.fw_version &&
       p?.observed_ms<=l.ts_epoch_ms && l.ts_epoch_ms-p.observed_ms<=15000
@@ -104,11 +106,12 @@ window.Rig = (() => {
     const readings=readingsFor(l)
     const issues=(l.issues||[]).filter(x=>/^(flat|invalid|spike):/.test(x))
     const invalid=spec.fields.filter((k,i)=>Number.isInteger(l.sensor_ok)&&!(l.sensor_ok & (1<<i)) || issues.some(x=>x.endsWith(':'+k)))
-    const sensorIssue=invalid.length||l.can_fault
+    const sensorIssue=issue||invalid.length||l.can_fault
     const rank=Math.max(states.indexOf(l.status),sensorIssue?-1:states.indexOf(assessment?.status),
       ...Object.values(comps).map(c=>sensorIssue?-1:states.indexOf(c?.status)),
-      !sensorIssue&&(l.fault_flag||scores[part]>=.5)?1:-1)
-    if(sensorIssue)result.sensor_fault={
+      !sensorIssue&&(l.fault_flag||(!currentForecast?.components?.[part]?.evidence&&scores[part]>=.5))?1:-1)
+    if(issue)result.sensor_fault={sensor:'Pressure and flow',value:issue,reason:issue}
+    else if(sensorIssue)result.sensor_fault={
       sensor:[...(l.can_fault?['CAN']:[]),...invalid.map(k=>names[spec.fields.indexOf(k)])].join(', '),
       value:issues.join(', ')||'Check connection',reason:'Verify the connection and readings. Some values may be held from earlier readings.'}
     const condition=['ok','plan','act'][rank]||'nodata'
@@ -122,6 +125,7 @@ window.Rig = (() => {
     if(m.bundle.mismatch)return 'Readings paused. Contact HICORE support.'
     if(!m.bundle.online)return 'Not connected'
     if(m.sensor&&m.st==='ok')return m.sensor+' · Check the sensor'
+    if(m.st==='ok'&&!m.bundle.currentForecast)return !m.bundle.live?.pump_on?'Pump stopped':window.Hydraulics.collecting(m.bundle.assessment)
     const label=m.st==='act'?'Act now':m.st==='plan'?'Plan service':m.st==='ok'?'All normal':'Waiting for readings'
     return [label,...parts(m).filter(x=>x.rank>0).map(x=>x.name)].join(' · ')
   }
@@ -413,7 +417,6 @@ window.Rig = (() => {
     if(hybrid){
       const rows=Hydraulics.lifeHistory(display,()=>{
         if(selectedAsset!==m.id||activePrediction!==display||$('rig-controls').hidden)return
-        if(!archived&&m.h!=null)m.h=healthBand(['ok','plan','act'].indexOf(m.st),display.components,display)
         redraw?.()
       })
       $('pf-context').textContent=[archived?'At last assessment':'',Hydraulics.scoreHelp,Hydraulics.lifeChange(rows)].filter(Boolean).join(' · ')
@@ -423,12 +426,13 @@ window.Rig = (() => {
     const fragment=document.createDocumentFragment()
     const modelParts=overviewParts(m,archived)
     for(const {key,c,name,rank,time,reading} of modelParts){
-      if(!display?.trained||(hybrid&&(!time||rank<0))){
-        const waiting=!b.online?'No current readings':m.sensor?'Check the sensor first':!last?.pump_on?'Waiting for flow':
+      if(!display?.trained||(hybrid&&(rank<0||c?.evidence?.conflict||(!time&&!Number.isFinite(c?.rul_h)&&rank===0)))){
+        const waiting=!b.online?'No current readings':m.sensor?m.sensorWhy||'Check the sensor first':!last?.pump_on?'Waiting for flow':
           last.oil_temp_c<40?'Waiting for oil ≥ 40 °C':last.flow_lpm<60?'Waiting for flow ≥ 60 L/min':
           last.pump_dp_bar<80?'Waiting for pump pressure of at least 80 bar':hybrid?'Awaiting consistent evidence':Hydraulics.collecting(b.assessment)
         const canCompare=b.online&&!m.sensor&&last?.sensor_ok===127&&!last.can_fault&&!last.issues?.length
-        const why=canCompare?Hydraulics.why(key,last,config)+Hydraulics.guidance(display,last,key,false,b.history):Hydraulics.pending(waiting)
+        const why=canCompare?Hydraulics.why(key,last,config)+Hydraulics.guidance(display,last,key,false,b.history):
+          m.sensor==='Pressure and flow'?Hydraulics.why(key,last,config)+Hydraulics.pending(waiting):Hydraulics.pending(waiting)
         const slot=document.createElement('template')
         slot.innerHTML=componentCard(key,canCompare&&reading>0?['ok','plan','act'][reading]:'nd',null,Hydraulics.pending(waiting),why)
         fragment.append(slot.content.firstElementChild)
@@ -468,6 +472,7 @@ window.Rig = (() => {
       title.textContent=name+' '
       title.insertAdjacentHTML('beforeend',chip(['ok','plan','act'][rank]||'nd'))
       text.textContent=!time?'Forecast not ready yet':
+        time.noDeadline?(rank?Hydraulics.actionFor(key,rank===2)+'. ':'')+'Estimated part life '+time.short+'.':
         (rank?'Needs service ':'Next service expected ')+time.when+(time.rangeText?' ('+time.rangeText+')':'')+'.'
       el.append(title)
       el.append(text)

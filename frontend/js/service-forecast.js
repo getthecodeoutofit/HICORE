@@ -18,7 +18,7 @@ window.Hydraulics = (() => {
   }
   function scores(c){
     const pc=v=>!valid(v)||v>1?'—':v<.01?'&lt;1%':v>.99?'&gt;99%':Math.round(v*100)+'%'
-    return '<div class="pf-caption">Estimated risk of needing service within</div><dl class="pf-risk">'+
+    return '<div class="pf-caption">Modelled service risk within</div><dl class="pf-risk">'+
       hours.map(h=>'<div class="pf-tile"><dt>'+h.toLocaleString('en-IN')+' h</dt><dd>'+pc(c?.probabilities?.[h])+'</dd></div>').join('')+'</dl>'
   }
   function actionFor(key,urgent){
@@ -26,36 +26,27 @@ window.Hydraulics = (() => {
       ({pump:'Plan a pump inspection',filter:'Plan a filter inspection',oil:'Arrange an oil test'})[key]||'Plan an inspection'
   }
   function render(time,c,rank,past=false,key){
-    const remaining=past&&time.mid===0?'Due then':time.short
-    const range=time.rangeText||'—'
-    const action=past?'':rank>0?actionFor(key,rank===2):'Continue routine checks'
+    const urgent=rank===2||c?.inspect_now
+    const remaining=time?.short||'—'
+    const range=time?.rangeText||'—'
+    const action=past?'':urgent?actionFor(key,true)+' · 0 h to inspection':rank>0?actionFor(key,false):'Continue routine checks'
     return '<div class="pf-card"><dl class="pf-estimates">'+
-      '<div class="pf-tile"><dt>Est. life left</dt><dd class="pf-hours">'+remaining+'</dd></div>'+
+      '<div class="pf-tile"><dt>Est. part life</dt><dd class="pf-hours">'+remaining+'</dd></div>'+
       '<div class="pf-tile"><dt>Estimated range</dt><dd>'+range+'</dd></div></dl>'+
       scores(c)+(action?'<div class="pf-action'+(rank===2?' urgent':'')+'">'+action+'</div>':'')+'</div>'
   }
-  // Presentation of the four smoothed cloud service risks. No local fault inference.
   function healthBand(rank,comps,p){
     if(rank<0)return null
+    const parts=Object.values(comps)
+    const scores=parts.map(c=>c?.health_score).filter(x=>valid(x)&&x<=100)
+    if(scores.length)return Math.round(Math.min(...scores))
+    if(p?.health_score!=null)return null
+    // Older archives have no calibrated score. Never infer wear from browser history.
     if(rank===2)return 0
-    const scores=[]
-    const rows=lifeHistory(p)
-    for(const [key,c] of Object.entries(comps)){
-      const risks=hours.map(h=>c?.probabilities?.[h])
-      if(!risks.every(v=>valid(v)&&v<=1))continue
-      const [early,soon,medium,long]=risks
-      const risk=.45*early+.30*soon+.20*medium+.05*long
-      const latest=rows.at(-1)?.v[key]
-      let prior=latest
-      // Compare only consecutive estimates in this machine's recent cloud history.
-      for(let i=rows.length-2;i>=0&&valid(latest);i--){
-        if(rows[i+1].t-rows[i].t>15000||!valid(rows[i].v[key]))break
-        prior=Math.max(prior,rows[i].v[key])
-      }
-      const retained=prior>0?latest/prior:latest===0?0:1
-      scores.push(Math.round(100*Math.min(1-risk,retained)))
-    }
-    if(scores.length)return Math.min(rank===1?50:100,...scores)
+    const estimates=parts.map(c=>hours.map(h=>c?.probabilities?.[h]))
+      .filter(r=>r.every(x=>valid(x)&&x<=1))
+      .map(([a,b,c,d])=>Math.round(100*(1-.45*a-.30*b-.20*c-.05*d)))
+    if(estimates.length)return Math.min(rank===1?50:100,...estimates)
     // Older saved forecasts may only have short-term risk bands.
     const likely=h=>Object.values(comps).some(c=>{
       const v=c?.probabilities?.[h]
@@ -71,6 +62,28 @@ window.Hydraulics = (() => {
   const eventState=(state,past)=>past&&state==='indicated'?'Signs recorded':stateNames[state]
   const eventTiming=(state,h,past)=>state==='indicated'?(past?'At last assessment':'Latest readings'):
     (past?'Following ':'Next ')+h+' operating h'
+  function eventView(p,id,past=false){
+    const e=p?.events?.[id],c=p?.components?.[id.split('_')[0]]
+    if(!e||!Object.hasOwn(stateNames,e.state)||!valid(e.hours))return null
+    if(e.state==='low'&&['warning','critical'].includes(c?.status)){
+      const urgent=c.status==='critical'
+      const score=e.by_horizon_score
+      const text=past?'Inspection advised':urgent?'Inspect now':'Plan inspection'
+      const when=e.hours+' h'+(valid(score)&&score<=1?' risk score '+Math.round(score*100)+'/100':' assessment')
+      return {state:'watch',advisory:true,text,when}
+    }
+    return {state:e.state,text:eventState(e.state,past),when:eventTiming(e.state,e.hours,past)}
+  }
+  function readingIssue(row,config){
+    if(!row||!config?.profile)return ''
+    const p=row.pump_dp_bar,q=row.flow_lpm
+    if(!valid(p)||!valid(q))return ''
+    if(p>config.profile.relief)return 'Pressure exceeds the machine profile. Check pressure, flow and units'
+    if(p===0&&q>=60)return 'Flow with zero pump pressure. Check both readings'
+    const expected=reference('flow_lpm',row,config)?.value
+    if(expected>0&&q>1.2*expected)return 'Flow exceeds the pressure profile. Check both readings and units'
+    return ''
+  }
   const signals={
     pump:['pump_dp_bar','flow_lpm','vibration_rms_mms'],
     filter:['filter_dp_bar','flow_lpm','oil_cleanliness_iso4um'],
@@ -110,9 +123,14 @@ window.Hydraulics = (() => {
         const prefix=expected?'Expected':ref.kind==='below'?'Limit &lt;':'Limit &gt;'
         comparison=prefix+' '+ref.value.toFixed(dp)+' '+unit
         if(expected){
-          if(value/ref.value<=config.thresholds?.pump_vol_eff_index?.[0])warning='Low flow'
+          if(value>1.2*ref.value)warning='Check flow'
+          else if(value/ref.value<=config.thresholds?.pump_vol_eff_index?.[0])warning='Low flow'
         }else if(ref.kind==='below'&&value>=ref.value)warning='High'
         else if(ref.kind==='above'&&value<=ref.value)warning='Low'
+      }
+      if(field==='pump_dp_bar'&&known&&value>config?.profile?.relief){
+        warning='Check pressure'
+        comparison='Profile limit '+config.profile.relief+' bar'
       }
       return '<div class="pf-tile pf-reading'+(warning?' flagged':'')+'"><dt>'+name+'</dt>'+
         '<dd><strong>'+current+'</strong>'+(comparison?'<span>'+comparison+'</span>':'')+'</dd>'+
@@ -148,6 +166,12 @@ window.Hydraulics = (() => {
     const primary=hits.find(e=>e.active&&e.persistent)||hits.find(e=>e.active)||hits[0]
     const event=targets[key].find(id=>p.trained&&['indicated','elevated'].includes(p.events?.[id]?.state))
     const component=p.components?.[key]
+    const facts=component?.evidence
+    const signalText={flow_loss:'falling flow under load',heat:'excess heat',vibration:'higher vibration',
+      contamination:'rising contamination',level_loss:'falling oil level',restriction:'higher filter resistance'}
+    const observed=(facts?.signals||[]).filter(k=>Object.hasOwn(signalText,k)).map(k=>signalText[k])
+    const duration=facts?.trend?.seconds||facts?.seconds
+    const pattern=facts?.watch&&observed.length?observed.join(' and ')+(duration>=1?' over '+Math.round(duration)+' s':''):''
     const risk=component?.status==='critical'||component?.status==='warning'
     if(!primary&&!event&&!risk)return null
     const field=primary?.field||fallback[key]
@@ -156,18 +180,23 @@ window.Hydraulics = (() => {
     const current=targets[key].find(id=>p.trained&&p.events?.[id]?.state==='indicated')
     const future=targets[key].find(id=>p.trained&&p.events?.[id]?.state==='elevated'&&Number.isFinite(p.events[id].hours)&&p.events[id].hours>0)
     const title=current==='oil_degradation'?'Signs of oil degradation':current?'Signs of '+eventNames[current].toLowerCase():
+      primary?.field==='pump_vol_eff_index'?'Low flow for the pump pressure':
       primary?name+(primary.active?' outside normal range':' back in range'):
+      pattern&&!future?names[key]+' condition changing':
       future?eventNames[future]+' risk':names[key]+' needs attention'
     const forecast=future?'Elevated risk of '+eventNames[future].toLowerCase()+
       (past?' in the following ':' within ')+num(p.events[future].hours)+' operating hours':''
-    const reason=primary?patternText(primary,past):''
+    const deficit=primary?.field==='pump_vol_eff_index'&&primary.extreme>=0&&primary.extreme<1?
+      'Up to '+num((1-primary.extreme)*100)+'% below expected flow':''
+    const reason=[primary&&patternText(primary,past),deficit,pattern&&pattern[0].toUpperCase()+pattern.slice(1)].filter(Boolean).join(' · ')
     const evidence=hits.map(e=>{
       const [label,u]=checks[e.field]
       const dir=['oil_level_pct','pump_vol_eff_index'].includes(e.field)?'lowest':'peak'
       return {label,reading:dir+' '+num(e.extreme)+' '+u+' · warning at '+num(e.limit)+' '+u,
         pattern:patternText(e,past)}
     })
-    if(!evidence.length)evidence.push({label:names[key],reading:'Combined readings',pattern:'No recent limit crossing recorded.'})
+    if(pattern)evidence.push({label:'Compared with normal operation',reading:pattern,pattern:'Check under a similar load.'})
+    if(!evidence.length)evidence.push({label:names[key],reading:'Combined readings',pattern:facts?.watch?'Recent change under review.':'No recent limit crossing recorded.'})
     const generated=row.filter_dp_source==='random'||row.pump_dp_source==='random'
     const replay=row.fw_version==='wroom-v6-replay'
     const origin=replay?'Reference sequence':generated?'Generated pressure · '+[row.filter_dp_source==='random'?'filter':'',row.pump_dp_source==='random'?'pump':''].filter(Boolean).join(' and '):row.fw_version?.startsWith('wroom-v6-')?'Pressure from controls':''
@@ -225,7 +254,7 @@ window.Hydraulics = (() => {
       token:results.filter(x=>x.notify).map(x=>x.token).sort().join('|'),text,observed:p.observed_ms}
   }
   const bandHelp='Operating hours · Dot shows the estimate · Band shows the range'
-  const scoreHelp='Scores reflect service risk and recent declines in estimated life. Field accuracy is unverified.'
+  const scoreHelp='Condition scores reflect sustained changes and service risk. Follow inspection warnings first. Field accuracy is unverified.'
   const pending=message=>'<div class="pf-pending">'+safe(message)+'</div>'
   // The component order is fixed. Keep tabs, focus and unchanged readings
   // mounted across polls. Only replace a subtree when its structure changes.
@@ -267,11 +296,15 @@ window.Hydraulics = (() => {
     if(!p?.trained)return null
     const mid=c?.rul_h??c?.rul?.q50,lo=c?.rul?.q10,hi=c?.rul?.q90
     if(!Number.isFinite(mid)||mid<0)return null
-    const range=valid(lo)&&valid(hi)&&lo<=mid&&mid<=hi&&hi>lo?[lo,hi]:null
+    const key=keys.find(k=>p.components?.[k]===c)
+    if(c?.evidence?.conflict)return null
+    const noDeadline=!!c?.inspect_now||c?.status==='critical'||['inspect','withheld'].includes(c?.evidence?.timing)||
+      mid>hours.at(-1)||(c?.status==='warning'&&mid>(key==='filter'?50:250))
+    const range=valid(lo)&&valid(hi)&&lo<=mid&&mid<=hi&&hi>lo&&hourNumber(lo)!==hourNumber(hi)?[lo,hi]:null
     const rangeText=range?hourNumber(lo)+'–'+hourNumber(hi)+' h':''
-    const n=roundHours(mid),short=mid?fmt(mid):'Now'
+    const n=roundHours(mid),short=mid?fmt(mid):'0 h'
     const estimate=short.endsWith('min')?short:n.toLocaleString('en-IN')+(n===1?' hour':' hours')
-    return {mid,range,rangeText,short,when:!mid?'now':short==='Under 1 min'?'in under a minute':'in about '+estimate}
+    return {mid,range,rangeText,short,noDeadline,when:!mid?'now':short==='Under 1 min'?'in under a minute':'in about '+estimate}
   }
   function projectedReadings(p,latest,fields){
     return (!latest||!p?.trained||!Array.isArray(p.curve)?[]:p.curve)
@@ -432,13 +465,13 @@ window.Hydraulics = (() => {
     const pc=n=>(100*n/end).toFixed(3)+'%'
     const number=n=>Math.round(n).toLocaleString('en-IN')
     const ready=rows.some(x=>x.time)
-    const tracks=rows.map(({key,tone,time},i)=>{
+    const tracks=rows.map(({key,tone,time,rank},i)=>{
       const [low,high]=time?.range||[]
       const range=time?.rangeText
       const marker=time?`<i class="life-line" style="width:${pc(time.mid)}"></i>
         ${range?`<i class="life-interval" style="left:${pc(low)};width:${pc(Math.min(high,end)-low)}"></i>`:''}
         <i class="life-point" style="left:${pc(time.mid)}"></i>`:''
-      const mid=!time?'—':archived&&time.mid===0?'Due then':time.short
+      const mid=time?.short||'—'
       return `<div class="life-row ${tone}" data-part="${key}">
         <span>${['Pump','Filter','Oil'][i]}</span><div class="life-track" aria-hidden="true">${marker}</div>
         <div class="life-value"><b>${mid}</b>${range?`<small>${range}</small>`:''}</div></div>`
@@ -547,5 +580,5 @@ window.Hydraulics = (() => {
       if(Number.isInteger(i)){e.preventDefault();inspect(i)}
     }
   }
-  return {safe,lifeChannels,lifeHistory,lifeChange,phase,scoreHelp,collecting,bindFlow,serviceTime,projectedReadings,combinedPlot,partRank,hydraulicOverview,guidance,brief,keys,names,label,render,valid,scoreLabel,pending,healthBand,why,bandHelp,eventNames,stateNames,eventState,eventTiming,diagnostic,actionFor,updateCards}
+  return {eventView,readingIssue,safe,lifeChannels,lifeHistory,lifeChange,phase,scoreHelp,collecting,bindFlow,serviceTime,projectedReadings,combinedPlot,partRank,hydraulicOverview,guidance,brief,keys,names,label,render,valid,scoreLabel,pending,healthBand,why,bandHelp,eventNames,stateNames,eventState,eventTiming,diagnostic,actionFor,updateCards}
 })()

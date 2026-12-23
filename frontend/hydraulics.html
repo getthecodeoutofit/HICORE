@@ -88,7 +88,7 @@ $('mode').textContent=recorded?'Recorded readings':'Hydraulic monitoring'
 $('band-help').textContent=Hydraulics.bandHelp
 const views=new Map()
 let profile=null
-if(!recorded)fetch('/spec.json').then(r=>r.json()).then(config=>{profile=config;if(current)renderCards()}).catch(()=>{})
+const profileReady=recorded?null:fetch('/spec.json',{signal:AbortSignal.timeout(9000)}).then(r=>r.json()).then(config=>{profile=config}).catch(()=>{})
 $('selectTime').style.display=recorded?'grid':'none'
 options.forEach(n=>$('asset').add(new Option('Excavator '+n,n)))
 const requested=new URLSearchParams(location.search).get('asset')
@@ -152,10 +152,10 @@ function renderCards(){
    const c=p?.components?.[k]
    const rank=['healthy','warning','critical'].indexOf(c?.status)
    const time=h.serviceTime(p,c)
-   const ready=rank>=0&&!!time
+   const ready=rank>=0&&p?.trained&&!c?.evidence?.conflict&&(!!time||Number.isFinite(c?.rul_h)||rank>0)
    const score=ready?h.healthBand(rank,{[k]:c},p):null
    const status=current.past?['Healthy','Service advised','Urgent'][rank]:h.label[c?.status]
-   parts.push({key:k,rank,time,reading:h.partRank(k,current.reading,profile)})
+   parts.push({key:k,rank:ready?rank:-1,time,reading:current.issue?-1:h.partRank(k,current.reading,profile)})
    const why=views.get(asset+k)===true
    const body=why
      ? (current.reading?h.why(k,current.reading,profile,current.past)+h.guidance(p,current.reading,k,current.past,current.history):h.pending('No valid readings'))
@@ -169,12 +169,11 @@ function renderCards(){
  }).join(''))
  const box=$('hydraulic-summary'),r=current.reading
  const overview=h.hydraulicOverview({parts,events:p?.events,flow:r?.flow_lpm,level:r?.oil_level_pct,
-    stopped:current.past||!r?.pump_on,archived:current.past,paused:box.classList.contains('flow-paused')})
+    stopped:current.past||!!current.issue||!r?.pump_on,archived:current.past,paused:box.classList.contains('flow-paused')})
  const events=Object.entries(outcomes).map(([k,name])=>{
-   const e=p?.events?.[k]
-   const state=e&&Object.hasOwn(accents,e.state)&&Hydraulics.valid(e.hours)?e.state:null
-   const label=Hydraulics.eventState(state,current.past)||'Pending',col=accents[state]||'mut'
-   return '<div class="event" style="--accent:var(--'+col+')">'+name+'<strong>'+label+'</strong><small>'+(state?h.eventTiming(state,e.hours,current.past):'Waiting for data')+'</small></div>'
+   const view=h.eventView(p,k,current.past),state=view?.state
+   const label=view?.text||'Pending',col=accents[state]||'mut'
+   return '<div class="event" style="--accent:var(--'+col+')">'+name+'<strong>'+label+'</strong><small>'+(state?view.when:'Waiting for data')+'</small></div>'
  }).join('')
  h.updateCards(box,'<div class="hydraulic-overview">'+overview+'<div class="event-bands" id="events">'+events+'</div></div>')
 }
@@ -188,10 +187,11 @@ $('cards').onclick=e=>{
 function show(d,fresh,past=false){
  const p=d.prediction,l=d.live
  const reading=fresh&&l?.sensor_ok===127&&!l.issues?.length&&!l.can_fault?l:null
- const valid=reading?.pump_on&&p?.trained&&/^hicore-7-xgb-lstm-/.test(p.model_version)&&
+ const issue=Hydraulics.readingIssue(reading,profile)||(reading&&p?.observed_ms===l.ts_epoch_ms&&p.evidence?.kind==='sensor_check'?'Check the pressure and flow readings.':'')
+ const valid=!issue&&reading?.pump_on&&p?.trained&&/^hicore-7-xgb-lstm-/.test(p.model_version)&&
    p.asset_id===l.asset_id&&p.profile_hash===l.profile_hash&&p.thresholds_hash===l.thresholds_hash&&p.stream===l.source+'/'+l.fw_version&&
    p.observed_ms<=l.ts_epoch_ms&&l.ts_epoch_ms-p.observed_ms<=15000
- current={past:past||!!recorded,reading,history:fresh?d.history.filter(r=>(recorded||(r.asset_id===l.asset_id&&r.source===l.source&&r.fw_version===l.fw_version&&r.profile_hash===l.profile_hash))&&r.sensor_ok===127&&!r.issues?.length&&!r.can_fault&&r.ts_epoch_ms<=l.ts_epoch_ms&&r.ts_epoch_ms>=l.ts_epoch_ms-90000):[],prediction:valid?p:null}
+ current={past:past||!!recorded,reading,issue,history:fresh?d.history.filter(r=>(recorded||(r.asset_id===l.asset_id&&r.source===l.source&&r.fw_version===l.fw_version&&r.profile_hash===l.profile_hash))&&r.sensor_ok===127&&!r.issues?.length&&!r.can_fault&&r.ts_epoch_ms<=l.ts_epoch_ms&&r.ts_epoch_ms>=l.ts_epoch_ms-90000):[],prediction:valid?p:null}
  const snapshot=current
  function updateHistory(){
   if(current!==snapshot)return
@@ -211,7 +211,7 @@ function show(d,fresh,past=false){
  const aligned=reading&&p?.asset_id===l.asset_id&&p.profile_hash===l.profile_hash&&p.thresholds_hash===l.thresholds_hash&&
    p.stream===l.source+'/'+l.fw_version&&p.observed_ms<=l.ts_epoch_ms&&l.ts_epoch_ms-p.observed_ms<=15000
  $('alerts').textContent=!fresh?'Predictions paused. Check the connection or select Last saved forecast.':
-    !reading?'Check sensor readings before relying on forecasts.':!reading.pump_on?'Waiting for the pump to run.':Hydraulics.collecting(aligned?p:null)+'.'
+    issue||(!reading?'Check sensor readings before relying on forecasts.':!reading.pump_on?'Waiting for the pump to run.':Hydraulics.collecting(aligned?p:null)+'.')
  if(past){
   $('status').textContent=valid?'Last saved forecast · '+new Date(p.observed_ms).toLocaleString():'No matched forecast available in recent history.'
   $('alerts').textContent=valid?($('view').value==='live'?'Offline. Showing the last saved assessment until readings resume.':'All estimates and alerts apply to the saved reading. Switch to Live for current status.'):''
@@ -231,13 +231,14 @@ async function update(){
  try{
   const r=await fetch('/api/data?kind=status&machine=hicore-node-'+n,{cache:'no-store',signal:AbortSignal.timeout(9000)})
   const d=await r.json()
+  await profileReady
   if(rev!==revision)return
   if(!r.ok||d.asset_id!=='hicore-node-'+n||!Array.isArray(d.history))throw Error()
   const age=(Number(r.headers.get('X-HICORE-Server-Time'))||Date.now())-d.live?.ts_epoch_ms
   const offline=!d.live||age>120000
   if($('view').value==='last'||(offline&&d.prediction?.trained)){
    const match=p=>p?.trained&&/^hicore-7-xgb-lstm-/.test(p.model_version)&&p.asset_id===d.asset_id&&
-     d.history.some(s=>s.ts_epoch_ms===p.observed_ms&&s.asset_id===p.asset_id&&s.sensor_ok===127&&!s.issues?.length&&!s.can_fault&&s.pump_on&&
+     d.history.some(s=>s.ts_epoch_ms===p.observed_ms&&s.asset_id===p.asset_id&&s.sensor_ok===127&&!s.issues?.length&&!s.can_fault&&s.pump_on&&!Hydraulics.readingIssue(s,profile)&&
        s.profile_hash===p.profile_hash&&s.thresholds_hash===p.thresholds_hash&&p.stream===s.source+'/'+s.fw_version)
    let p=d.prediction
    if(!match(p)&&$('view').value==='last'){

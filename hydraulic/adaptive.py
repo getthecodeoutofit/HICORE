@@ -37,10 +37,27 @@ def align(z, center):
     return np.column_stack((t, q, c, level, vib + .5 * load, dp, p))
 
 
+def check_pair(row):
+    # A mismatch is a reason to verify the instrumentation, never a wear label.
+    q, p = row.get('flow_lpm'), row.get('pump_dp_bar')
+    if q is None or p is None:
+        return None
+    if p > P['relief']:
+        return 'Pressure exceeds the machine profile. Check pressure, flow and units'
+    if p == 0 and q >= 60:
+        return 'Flow with zero pump pressure. Check both readings'
+    if p >= 80 and q > 1.20 * interp(p, P['expected_flow']):
+        return 'Flow exceeds the pressure profile. Check both readings and units'
+    return None
+
+
 def observations(batch):
     last = batch[-1]
     if last.get('profile_hash') != HASH or not last.get('stream'):
         return None, 'Unknown sensor profile'
+    mismatch = check_pair(last)
+    if mismatch:
+        return None, mismatch
     if not last.get('valid_input') or not last.get('pump_on'):
         return None, 'Waiting for valid running data'
     points = [list(r) for r in recent(batch) if last['observed_ms'] - r[0] <= 32000][::-1]
@@ -63,6 +80,8 @@ def observations(batch):
             data[:, j] = interp(data[:, j], A[F[j]])
         for r, vals in zip(points, data):
             r[2:] = vals.tolist()
+    if mode == 'excavator' and any(check_pair(dict(zip(F, v))) for v in data):
+        return None, 'Collecting consistent pressure and flow'
     if np.any(data[:, 0] < 40) or np.any(data[:, 1] < 60) or np.any(data[:, 6] < 80):
         return None, 'Waiting for a warm, loaded window'
     obs, reason = window([dict(last, window7=points)])
@@ -196,9 +215,42 @@ def smooth(track, ts, proposal, supported):
     return forecast
 
 
-def component(track, ts, key, result, change):
+def trends(profile, ts, change):
+    """Compare separated medians of load-corrected windows. Never count stopped time."""
+    recent_windows = profile.setdefault('recent_windows', [])
+    if not recent_windows or ts - recent_windows[-1][0] >= 30000:
+        recent_windows.append([ts, change[:6].round(4).tolist()])
+    recent_windows[:] = [r for r in recent_windows[-120:] if ts-r[0] <= 3600000]
+    found = {}
+    for count in (8, 30, 120):
+        if len(recent_windows) < count:
+            continue
+        values = np.array([v for _, v in recent_windows[-count:]])
+        early, late = np.array_split(values, 2)
+        base = np.median(early, axis=0)
+        end = np.median(late, axis=0)
+        rising = np.minimum(np.minimum(end, change[:6]), 2 * (end - base))
+        # Two deteriorating signals must still be present in the newest window.
+        for key, idx in CHANNELS.items():
+            selected = [i for i in idx if rising[i] >= 1.5]
+            if len(selected) < 2:
+                continue
+            if key == 'pump' and (1 not in selected or (4 not in selected and end[5] >= 2)):
+                continue
+            if key == 'filter' and 5 not in selected:
+                continue
+            if key == 'oil' and (2 not in selected or (3 not in selected and end[5] >= 2)):
+                continue
+            found[key] = dict(seconds=round((ts-recent_windows[-count][0])/1000),
+                              signals=[NAMES[i] for i in selected])
+    return found
+
+
+def component(track, ts, key, result, change, trend=None):
     evidence = [NAMES[i] for i in CHANNELS[key] if change[i] >= 2]
-    supported = support(key, change)
+    supported = support(key, change) or bool(trend)
+    if trend:
+        evidence = sorted(set(evidence).union(trend['signals']))
     raw = result['components'][key]
     events = {k: result['events'][k] for k, (i, _, _) in EVENTS.items() if PARTS[i] == key}
     proposal = dict(rul=raw['rul'], events=events, probabilities=raw['probabilities'])
@@ -210,13 +262,21 @@ def component(track, ts, key, result, change):
     initial = track.setdefault('initial_hours', forecast['rul']['q50'])
     lost = 1 - forecast['rul']['q50'] / max(initial, 1)
     risk = max(risk, 50 * worst, 100 * lost)
+    # Early evidence can change the score before a learned event becomes likely.
+    if supported:
+        strength = min(float(change[i]) for i in CHANNELS[key] if NAMES[i] in evidence)
+        risk = max(risk, min(50., 10 * strength))
+    if ts - track.get('at', ts) > MAX_GAP:
+        track.pop('watch_until', None)
     health = stabilize(track, ts, risk, supported, not evidence and worst < .2)
     if track['adverse_s'] >= 20:
+        track['watch_until'] = ts + 30000
         track['status'] = ('critical' if forecast['rul']['q50'] <= 8 or probabilities['8'] >= .5
                            else 'warning' if worst >= .5 or probabilities['50'] >= .5 else 'watch')
     elif track['clear_s'] >= 180:
         track['status'] = 'healthy'
-    return dict(forecast, health_score=health, evidence=evidence,
+    return dict(forecast, health_score=health, evidence=evidence, trend=trend,
+                recent_watch=ts < track.get('watch_until', 0),
                 pattern_confirmed=track['adverse_s'] >= 20,
                 status=track.get('status', 'healthy'), evidence_s=round(track['adverse_s'], 1))
 
@@ -237,18 +297,22 @@ def assess(batch, folder, previous=None, *, live=False):
         timeline = [prior] + [r[0] for r in reversed(list(recent(batch))) if r[0] > prior and r[1]]
         interrupted = timeline[-1] != ts or any(b-a > MAX_GAP for a,b in zip(timeline, timeline[1:]))
         for profile in state.get('profiles', {}).values():
-            if interrupted and 'center' not in profile:
-                profile.clear()
+            if interrupted:
+                profile.pop('recent_windows', None)
+                if 'center' not in profile:
+                    profile.clear()
     state['ts'] = ts
     obs, reason = observations(batch)
     if reason:
         for profile in state.get('profiles', {}).values():
+            profile.pop('recent_windows', None)
             if 'center' not in profile:
                 profile.clear()
             else:
                 for track in profile.get('tracks', {}).values():
                     track.update(series=[], adverse_s=0, clear_s=0, at=ts)
                     track.pop('smoothed', None)
+                    track.pop('watch_until', None)
         return state, dict(report, reason=reason)
     mode, times, values, data = obs
     z = coordinates(values)
@@ -276,12 +340,18 @@ def assess(batch, folder, previous=None, *, live=False):
         delta[4] -= .28 * np.sqrt(f2) / profile['scale'][4]
     forecast = predict_aligned(last, times, adjusted, folder)
     if not forecast:
+        profile.pop('recent_windows', None)
+        for track in profile.get('tracks', {}).values():
+            track.update(series=[], adverse_s=0, clear_s=0, at=ts)
+            track.pop('smoothed', None)
+            track.pop('watch_until', None)
         return state, dict(report, reason='Outside calibrated model range')
     report.update(ready=True, calibrated_ms=profile['calibrated_ms'], model=forecast['model_version'],
                   deviations=dict(zip(NAMES, delta.round(3).tolist())))
+    drift = trends(profile, ts, delta)
     tracks = profile.setdefault('tracks', {})
     for k in PARTS:
-        report['components'][k] = component(tracks.setdefault(k, {}), ts, k, forecast, delta)
+        report['components'][k] = component(tracks.setdefault(k, {}), ts, k, forecast, delta, drift.get(k))
     report['health_score'] = min(v['health_score'] for v in report['components'].values())
     if live:
         report['forecast'] = forecast
@@ -299,7 +369,13 @@ def live_forecast(batch, folder, previous=None):
         reason = report['reason']
         if 'accepted' in report:
             reason += ' (%d/%d)' % (report['accepted'], REQUIRED)
-        return state, infer(batch, folder, hold=reason)
+        out = infer(batch, folder, hold=reason)
+        mismatch = check_pair(last)
+        if mismatch:
+            out['evidence'] = dict(kind='sensor_check', reason=mismatch)
+            if out['status'] == 'healthy':
+                out['status'] = 'warning'
+        return state, out
 
     out = report['forecast']
     out['model_version'] += '-cal2'
@@ -308,7 +384,7 @@ def live_forecast(batch, folder, previous=None):
     out['patterns'] = measured_only['patterns']
     out['events'] = {}
     evidence = np.array([report['deviations'][k] for k in NAMES])
-    active = {k for k in PARTS if support(k, evidence)}
+    active = {k for k in PARTS if support(k, evidence) or report['components'][k]['trend']}
     for key, part in out['components'].items():
         candidate = report['components'][key]
         confirmed = candidate['pattern_confirmed']
@@ -325,15 +401,30 @@ def live_forecast(batch, folder, previous=None):
         if confirmed:
             rank = max(rank, 2 if candidate['status'] == 'critical' else
                        int(candidate['status'] == 'warning' or rul['q50'] <= 50))
+        # Keep an advisory distinct from a learned failure or a threshold crossing.
+        developing = candidate['recent_watch'] and not conflict and (not active or key in active)
+        if developing:
+            rank = max(1, rank)
         for name, event in events.items():
             if (not confirmed or conflict) and event['state'] in ('indicated', 'elevated'):
                 event = dict(event, state='watch')
             out['events'][name] = event
         if conflict:
+            part['evidence'] = dict(timing='withheld', confirmed=False, signals=[], conflict=True)
             part.update(measured_only['components'][key], inspect_now=False)
             continue
+        limit = min((v['hours'] for v in events.values()), default=250) if rank else max(P['horizons'])
+        timing = ('inspect' if rank == 2 else 'withheld' if rul['q50'] > limit or
+                  (rank and not confirmed and probs['50'] < .5) else 'estimate')
+        part['health_score'] = candidate['health_score']
+        part['evidence'] = dict(signals=candidate['evidence'], trend=candidate['trend'],
+                                seconds=candidate['evidence_s'], confirmed=confirmed, watch=developing,
+                                measured=levels[measured_rank], timing=timing)
         part.update(rul=rul, rul_h=rul['q50'], probabilities=probs,
                     probability=probs['8'], inspect_now=rank == 2, status=levels[rank])
+    # A component with conflicting evidence contributes no score.
+    out['health_score'] = min((c['health_score'] for c in out['components'].values()
+                               if 'health_score' in c), default=None)
     out['status'] = max((v['status'] for v in out['components'].values()), key=levels.index)
     # The forecast curve is displayed beside measured values. Anchor predicted
     # changes to the actual last reading rather than to the training reference.

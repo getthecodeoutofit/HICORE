@@ -463,6 +463,9 @@
     }
   }
   const cardStatus = m => m.sensor && m.st === 'ok' ? 'sc' : m.st;
+  const machineChip = m => m.bundle?.online && m.st === 'ok' && !m.sensor && !m.bundle.currentForecast
+    ? `<span class="chip nd">${IC.nd}${m.bundle.live?.pump_on ? 'Awaiting forecast' : 'Pump stopped'}</span>`
+    : chip(cardStatus(m));
   function cardCounts(ms) {
     const counts = { act: 0, plan: 0, ok: 0, nd: 0 };
     for (const m of ms) {
@@ -488,6 +491,7 @@
     if (m.bundle?.mismatch) return 'Readings paused';
     if (m.st === 'nd') return m.linkOff ? 'Not connected' : 'No current readings';
     if (m.sensor) return m.sensor + ' sensor check';
+    if (m.bundle && !isFault(m) && !m.bundle.currentForecast) return Rig.summary(m);
     if (isFault(m) && (m.demo || (m.bundle?.outlook && !signal?.issue))) return demoIssue(m);
     if (isFault(m)) return m.bundle ? signal?.issue || Rig.parts(m).filter(p => p.rank > 0).map(p => p.name).join(' / ') || 'Inspection needed' : HC.F[m.f]?.short || 'Inspection needed';
     return m.learning ? 'Learning normal levels' : 'Working normally';
@@ -504,7 +508,7 @@
   function machineEvidence(m, signal) {
     if (m.demo && m.activity.phase === 'Parked') return 'Parked · last operating assessment';
     if (m.st === 'nd' && !signal?.issue) return '';
-    if (m.sensor) return m.bundle ? 'Check the sensor connection' : m.sensorVal || 'Check the sensor connection';
+    if (m.sensor) return m.sensorWhy || m.sensorVal || 'Check the sensor connection';
     if (signal) return signal.name + ' ' + signal.value.replace(' ', '\u00a0');
     if (m.st === 'nd' || m.bundle) return '';
     const r = fleetReading(m);
@@ -554,6 +558,15 @@
     return `<span class="card-health">${ring(m.h, m.st, 86, true)}</span>`;
   }
 
+  function nodeTiming(m) {
+    if (m.st === 'nd') return '—';
+    if (m.st === 'act') return 'Inspect now · 0 h';
+    if (m.sensor) return 'Check sensor';
+    const time = Rig.focus(m)?.time;
+    if (m.st === 'plan' && time?.noDeadline) return 'Plan inspection · Est. life ' + time.short;
+    return time?.short || (m.st === 'plan' ? 'Plan inspection' : 'Pending');
+  }
+
   function ownerDetail(m, part) {
     const b = m.bundle;
     if (!b?.online || !part || m.sensor || !isFault(m) || !b.currentForecast?.trained || !b.currentForecast.events || !b.outlook) return null;
@@ -588,7 +601,7 @@
       outlook = 'Low risk across pump, filter and oil';
     }
     let service = '';
-    if (detail) service = Hydraulics.actionFor(part.key, now) + (!now && part.time ? ' · Est. ' + part.time.short + ' left' : '');
+    if (detail) service = Hydraulics.actionFor(part.key, now) + (now ? ' · 0 h' : part.time ? ' · Est. life ' + part.time.short : '');
     else if (now) service = 'Inspect now';
     else if (part?.time && !underLoadNeeded(m)) service = part.name + (part.time.mid > 0 ? ' · Est. ' + part.time.short + ' remaining' : ' · Service due now');
     else if (m.svc && !booked) service = 'Service by ' + win(m).split(' – ').pop();
@@ -602,13 +615,24 @@
   function componentSummary(m) {
     const events = ownerForecast(m);
     const labels = {pump:'Pump', filter:'Oil filter', oil:'Oil quality'};
+    const live = m.bundle && Rig.parts(m);
     const rows = compData(m).map(({c, st, isF}) => {
+      if (live) {
+        const rank = live.find(x => x.key === c.key)?.rank;
+        st = ['ok','plan','act'][rank] || 'nd';
+        isF = rank > 0;
+      }
       const forecasts = events.filter(e => e.part === c.key);
       const risk = forecasts.find(e => ['indicated','elevated'].includes(e.state)) || forecasts.find(e => e.state === 'watch');
       let text = st === 'nd' ? 'Awaiting data' : SN[st], tone = st;
       if (m.sensor || (m.demo && EX.state === 'paused')) {
         text = m.sensor ? 'Check sensor' : 'Paused';
         tone = 'nd';
+      } else if (m.bundle && !m.bundle.currentForecast) {
+        text = underLoadNeeded(m) ? 'Paused' : 'Pending';
+        tone = 'nd';
+      } else if (live && (isF || st === 'nd')) {
+        text = isF ? SN[st] : 'Pending';
       } else if (risk) {
         text = risk.state === 'indicated' ? 'Signs of ' + risk.short.toLowerCase() : risk.state === 'watch' ? 'Watch for ' + risk.short.toLowerCase() : risk.short + ' risk';
         tone = st === 'act' ? 'act' : 'plan';
@@ -693,7 +717,7 @@
     const details = (visit && !offline) || (offline && !m.linkOff) || (isFault(m) && (m.f || Rig.focus(m)));
     const action = driver ? '' : `<div class="acts">${primary}${details ? `<a class="btn" href="#m-${esc(m.key)}">${archived ? 'View last forecast' : 'View machine'}</a>` : ''}</div>`;
     return `<article class="owner-card machine-card" style="--stripe:var(--${st === 'sc' ? 'plan' : st})"${driver ? '' : ` data-go="m-${esc(m.key)}"`}>
-      <div class="machine-title"><h3>${id}</h3>${chip(st)}</div>
+      <div class="machine-title"><h3>${id}</h3>${machineChip(m)}</div>
       <div class="machine-meta">${esc(place)} · ${esc(age)}</div>
       ${owner ? ownerFocus(m, signal, part, visit) + hydraulicReadings(m, m.bundle ? signal : fleetReading(m)) :
         (issue ? `<div class="machine-state">${esc(issue)}</div>` : '') + cardMetrics(m, signal)}
@@ -875,9 +899,9 @@
     rows.sort(sortBy === 'id' ? (a, b) => a.id.localeCompare(b.id) : sortBy === 'h' ? (a, b) => (a.h == null ? 101 : a.h) - (b.h == null ? 101 : b.h) : byRank);
     $('fall-s').textContent = filt ? `${SN[filt]}: ${rows.length} ${rows.length === 1 ? 'machine' : 'machines'}` : blockedOnly ? 'Blocked machines' : 'All machines';
     $('tb').innerHTML = rows.map(m => `<tr data-go="m-${esc(m.key)}"><td><span class="mid">${EXC}<span><a href="#m-${esc(m.key)}">${esc(machineName(m.id))}</a><br><span class="sm mut">${esc(typeName(m))} · ${esc(site(m).short)}${(U() || {}).role === 'admin' ? ' · ' + esc(custOf(m).name) : ''}</span></span></span></td>
-      <td>${chip(cardStatus(m))}${m.sensor && isFault(m) ? '<br><span class="pill" style="margin-top:6px">Sensor check</span>' : ''}</td>
+      <td>${machineChip(m)}${m.sensor && isFault(m) ? '<br><span class="pill" style="margin-top:6px">Sensor check</span>' : ''}</td>
       <td>${m.st === 'nd' ? (m.linkOff ? 'Not connected' : m.src === 'live' ? 'No current assessment' : 'Unit offline') : m.f ? esc(m.demo ? demoIssue(m) : HC.F[m.f].short) : m.sensor ? esc(m.sensor) + ' sensor' : '—'}</td>
-      <td>${esc(Rig.focus(m)?.time?.short || (m.svc ? win(m) : m.st === 'ok' ? 'Routine only' : '—'))}</td>
+      <td>${esc(m.bundle ? nodeTiming(m) : m.svc ? win(m) : m.st === 'ok' ? 'Routine only' : '—')}</td>
       <td>${ring(m.h, m.st, 42)}</td>
       <td class="${!unitReporting(m) ? 'mut' : ''}">${ago(m.last)}</td></tr>`).join('') || '<tr><td colspan="6" class="mut">No machines match.</td></tr>';
   }
@@ -915,8 +939,8 @@
     }
     const node = m.id.startsWith('hicore-node-'), part = Rig.focus(m);
     if (m.bundle && m.st !== 'nd') {
-      big = m.sensor ? 'Check the sensor readings.' : isFault(m) ? Rig.outlook(m) || Rig.summary(m) : 'All normal.';
-      sub = m.sensor ? 'Service forecast paused until the readings are reliable.' :
+      big = m.sensor ? (m.st === 'act' ? 'Inspect now. Check the sensor readings.' : 'Check the sensor readings.') : isFault(m) ? Rig.outlook(m) || Rig.summary(m) : 'All normal.';
+      sub = m.sensor ? m.sensorWhy || 'Service forecast paused until the readings are reliable.' :
         part?.time ? isFault(m) ? 'Estimates use operating hours.' : Rig.outlook(m) : 'Live status only. Service forecast not ready yet.';
       const detail = ownerDetail(m, part);
       if (detail) {
@@ -932,15 +956,15 @@
     if (m.demo && m.st === 'nd') { big = 'Updates paused.'; sub = m.reason; why = ''; }
     const was = m.hi && m.hi.length >= 15 ? m.hi[m.hi.length - 15] : null;
     const prices = part?.rank > 0 && HC.COST[part.key];
-    const figs = node ? `<dl class="figs"><div><dt>Condition score / 100</dt><dd class="rg">${ring(m.h, m.h == null ? 'nd' : m.st, 78)}</dd></div><div><dt>${m.st === 'act' ? 'Inspection' : 'Est. life left'}</dt><dd>${m.st === 'act' ? 'Due now' : part?.time?.short || '—'}</dd></div>
+    const figs = node ? `<dl class="figs"><div><dt>Condition score / 100</dt><dd class="rg">${ring(m.h, m.h == null ? 'nd' : m.st, 78)}</dd></div><div><dt>${m.st === 'act' ? 'Time to inspection' : 'Est. part life'}</dt><dd>${m.st === 'act' ? '0 h' : part?.time?.short || (m.st === 'plan' ? 'Check first' : '—')}</dd></div>
       ${prices ? `<div><dt>Fix now (est.)</dt><dd>${inr(prices.e(rateFor(m.id)))}</dd><p>If it breaks: ${inr(prices.b(rateFor(m.id)))}</p></div>` :
         `<div><dt>Last reading</dt><dd>${m.last == null ? '—' : esc(ago(m.last))}</dd></div>`}</dl>` :
       `<dl class="figs"><div><dt>Health out of 100</dt><dd class="rg">${ring(m.h, m.st === 'nd' ? 'nd' : m.st, 78)}</dd><p>${m.h == null ? 'no assessment yet' : was == null ? 'latest assessment' : was - m.h > 5 ? `down from ${was} two weeks ago` : 'steady over two weeks'}</p></div>
       <div><dt>${m.svc ? 'Service' : 'Next service'}</dt><dd>${m.svc ? (m.svc.kind === 'now' ? 'Now' : m.svc.kind === 'days' ? `${m.svc.lo}–${m.svc.hi}<small> days</small>` : `${m.svc.lo}–${m.svc.hi}<small> h</small>`) : m.st === 'ok' ? 'Routine' : '—'}</dd><p>${m.svc ? esc(m.svc.kind === 'days' ? win(m) : winSub(m)) : m.st === 'ok' ? 'no extra work' : 'no service window yet'}</p></div>
       <div><dt>${cs ? 'Fix now' : 'Cost'}</dt><dd>${cs ? inr(cs.e(rateFor(m.id))) : '₹0'}</dd><p>${cs ? `If it breaks: ${inr(cs.b(rateFor(m.id)))}` : 'nothing due'}</p></div></dl>`;
-    const dq = m.sensor ? `<p class="dq">${IC.sc}<span><b>1 sensor needs checking: ${esc(m.sensor.toLowerCase())}.</b> ${esc(m.sensorWhy)}</span></p>` : '';
-    $('machine-heading').innerHTML = `<div class="mhd"><div><p class="mut sm" style="margin:0">${esc(custOf(m).name)}${node ? '' : ' · ' + esc(m.type)} · ${esc(st.name)}</p><h1>${m.demo ? esc(m.demo.name) + ' · ' : ''}${esc(machineName(m.id))} ${srcTag(m)}</h1></div>${chip(m.st)}</div>`;
-    $('machine-summary').innerHTML = `<div class="verdict ${m.st}"><div><p class="big">${esc(big)}</p><p>${esc(sub)}</p><div class="acts">${actBtns(m, true)}</div></div>${figs}</div>${dq}`;
+    const dq = m.sensor ? `<p class="dq">${IC.sc}<span><b>Check ${esc(m.sensor.toLowerCase())}.</b> ${esc(m.sensorWhy)}</span></p>` : '';
+    $('machine-heading').innerHTML = `<div class="mhd"><div><p class="mut sm" style="margin:0">${esc(custOf(m).name)}${node ? '' : ' · ' + esc(m.type)} · ${esc(st.name)}</p><h1>${m.demo ? esc(m.demo.name) + ' · ' : ''}${esc(machineName(m.id))} ${srcTag(m)}</h1></div>${machineChip(m)}</div>`;
+    $('machine-summary').innerHTML = `<div class="verdict ${m.sensor && m.st==='ok' ? 'nd' : m.st}"><div><p class="big">${esc(big)}</p><p>${esc(sub)}</p><div class="acts">${actBtns(m, true)}</div></div>${figs}</div>${dq}`;
     EX.panel(m, mechanic, esc);
     const components = m.bundle ? [] : compData(m);
     EX.eventPanel(m, components);
@@ -972,6 +996,8 @@
     else todo = fx ? fx.todo : ['Ask a mechanic to inspect the pump and filter.'];
     if (m.bundle && m.st === 'nd') todo = m.bundle.mismatch ? ['Contact HICORE support to restore readings.'] :
       ['Check that the machine is switched on and connected.', 'Open History for earlier readings.'];
+    if (m.bundle && m.st === 'ok' && (m.sensor || !m.bundle.currentForecast))
+      todo = [m.sensor ? m.sensorWhy || 'Check the sensor connection.' : Rig.summary(m)];
     if (m.bundle && isFault(m)) {
       const advice = {
         pump: 'Ask a mechanic to check pump pressure, flow and vibration for signs of wear.',
@@ -1679,7 +1705,7 @@
         <div class="hfleet"><div class="donut">${donut(counts,108,'')}</div><div class="owner-legend">${Object.keys(counts).map(st => `<span style="color:var(--${st === 'sc' ? 'plan' : st}t)">${IC[st]} <b>${counts[st]}</b> <span>${SN[st]}</span></span>`).join('')}</div></div>
         <section class="hact"><h3>Act first</h3>${first.map(m => {
           const st = m.sensor && !isFault(m) ? 'sc' : m.st;
-          const when = m.sensor ? 'Check sensor' : Rig.focus(m)?.time?.short || win(m).split(' – ').pop() || SN[st];
+          const when = m.bundle ? (m.st === 'plan' && !m.sensor ? 'Plan inspection' : nodeTiming(m)) : m.sensor ? 'Check sensor' : win(m).split(' – ').pop() || SN[st];
           return `<a class="${st}" href="#m-${esc(m.key)}">${IC[st]}<b>${esc(machineName(m.id))}</b><span>${m.demo ? esc(m.demo.name) + ' · ' : ''}${esc(machineIssue(m, Rig.cardSignal(m)))} · ${esc(site(m).short)}</span><time>${esc(when)}</time></a>`;
         }).join('')||(counts.nd ? open('today','Check missing readings') : 'No urgent work')}</section>
         ${avg.length>1 ? `<div class="mut sm">Average health, 30 days<div class="owner-spark">${spark(avg,[],300,38)}<b>${Math.round(avg.at(-1))}</b></div></div>` : ''}

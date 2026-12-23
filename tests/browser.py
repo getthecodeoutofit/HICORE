@@ -199,11 +199,11 @@ with sync_playwright() as p:
             for k,h,lo,hi in [('pump',7521,6056,9099),('filter',563,334,856),('oil',1668,1214,2120)]}
  long_forecast=dict(trained,components=long_life,status='healthy',events={},patterns={})
  page.evaluate('d=>show(d,true)',dict(bundle,live=dict(row,vibration_rms_mms=1.7),prediction=long_forecast))
- estimates=['Out of range','560 h','Out of range']
+ estimates=['7,521 h','563 h','1,668 h']
  assert page.locator('#cards .pf-hours').all_text_contents()==estimates
  assert page.locator('#hydraulic-summary .life-value b').all_text_contents()==estimates
- assert page.locator('#hydraulic-summary .life-point').count()==1
- assert '330–860 h' in page.inner_text('#cards') and '7,521' not in page.inner_text('main')
+ assert page.locator('#hydraulic-summary .life-point').count()==3
+ assert '334–856 h' in page.inner_text('#cards') and '7,521' in page.inner_text('main')
  assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
  page.click('[data-view="pump:why"]')
  # A sensor fault must not turn an earlier valid row into a "latest" reading.

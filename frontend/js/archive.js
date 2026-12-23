@@ -179,6 +179,7 @@
     if(!p)return 'No forecast saved for this timestamp.'
     if(!trained(p))return 'No forecast · '+(p.reason||'Model unavailable')
     const flagged=eventKeys.filter(k=>['indicated','elevated','watch'].includes(p.events?.[k]?.state))
+    if(!flagged.length&&['warning','critical'].includes(p.status))return p.status==='critical'?'Urgent inspection advised':'Inspection advised · fault unconfirmed'
     if(!flagged.length)return eventKeys.every(k=>p.events?.[k]?.state==='low')?'All five risks low':'No elevated risk recorded'
     return flagged.map(k=>EX.events[k]+' · '+EX.eventLabel(p.events[k])).join(' / ')
   }
@@ -187,8 +188,9 @@
     for(const k of eventKeys){
       const event=p.events?.[k]
       const pair=node('div')
-      const risk=node('dd',EX.eventLabel(event))
-      if(event)risk.dataset.risk=event.state
+      const v=Hydraulics.eventView(p,k,true)
+      const risk=node('dd',v?.advisory?v.text+' · '+v.when:EX.eventLabel(event))
+      if(event)risk.dataset.risk=v?.state||event.state
       pair.append(node('dt',EX.events[k]),risk)
       list.append(pair)
     }
@@ -198,8 +200,8 @@
     container.replaceChildren(node('p',stamp(p.observed_ms)+' · '+gap+' earlier','ar-stamp'),list)
     const estimate=Hydraulics.serviceTime(p,p.components?.[part])
     if(part&&estimate){
-      const value=estimate.mid===0?'Due then':estimate.short
-      container.append(node('p',Hydraulics.names[part]+' service estimate · '+value,'ar-estimate'))
+      const value=estimate.short
+      container.append(node('p',Hydraulics.names[part]+' estimated life · '+value,'ar-estimate'))
     }
   }
 
@@ -366,7 +368,7 @@
     lives.forEach((part,i)=>{
       const cell=node('span',null,'ar-life')
       const estimate=available&&Hydraulics.serviceTime(d,d.components?.[part])
-      cell.append(node('small',lifeLabels[i]),estimate?.mid===0?'Due then':estimate?.short||'—')
+      cell.append(node('small',lifeLabels[i]),estimate?.short||(d.components?.[part]?.status==='warning'?'Check advised':'—'))
       row.append(cell)
     })
     row.append(node('span',null,'ar-arrow'))
@@ -374,10 +376,11 @@
     const risks=node('div',null,'ar-risks')
     for(const k of eventKeys){
       const panel=node('div')
-      panel.append(node('small',EX.events[k]),EX.eventLabel(d.events?.[k]))
+      const v=Hydraulics.eventView(d,k,true)
+      panel.append(node('small',EX.events[k]),v?.advisory?v.text+' · '+v.when:EX.eventLabel(d.events?.[k]))
       risks.append(panel)
     }
-    if(!available)body.append(node('p','These values repeat the last reading. No forecast was available.'))
+    if(!available)body.append(node('p',d.reason||'No forecast was available.'))
     const table=node('table')
     table.setAttribute('aria-label',available?'Forecast by operating hour':'Last reading by operating hour')
     const head=table.createTHead().insertRow()

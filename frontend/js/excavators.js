@@ -73,13 +73,14 @@
     const cards=Object.entries(sim.events).map(([key,label])=>{
       const e=events?.[key];
       const ok=e&&Object.hasOwn(bands,e.state)&&Number.isFinite(e.hours);
-      const state=ok?e.state:'pending';
-      const risk=!ok?paused?'Paused':'Pending':Hydraulics.eventState(state,!!archived);
-      const when=!ok?'Awaiting assessment':Hydraulics.eventTiming(state,e.hours,!!archived);
+      const view=node&&ok&&Hydraulics.eventView(archived?.p||m.bundle?.currentForecast,key,!!archived);
+      const state=view?.state||(ok?e.state:'pending');
+      const risk=view?.text||(!ok?paused?'Paused':'Pending':Hydraulics.eventState(state,!!archived));
+      const when=view?.when||(!ok?'Awaiting assessment':Hydraulics.eventTiming(state,e.hours,!!archived));
       return `<div class="${state}"><span>${label}</span><b>${risk}</b><small>${when}</small></div>`;
     });
     const note=archived?'This forecast describes the last reading. Reconnect the machine to check its current condition.':
-      paused?m.sensor?'Check the sensor connection before relying on forecasts.':m.activity?.phase==='Parked'||m.bundle?.live?.pump_on===false?'Forecasts resume when the machine is operating.':'Waiting for current operating data.':
+      paused?m.sensor?Hydraulics.safe(m.sensorWhy||'Check the sensor connection before relying on forecasts.'):m.activity?.phase==='Parked'||m.bundle?.live?.pump_on===false?'Forecasts resume when the machine is operating.':'Waiting for current operating data.':
       !events?(m.bundle?Hydraulics.safe(Hydraulics.collecting(m.bundle.assessment))+'.':'Allow about 90 seconds of valid readings with warm hydraulics under load.'):
       'Operating hours count only while the machine runs. Urgent warnings take priority over estimates. Field accuracy is unverified.';
     const layout=m.demo?' demo-loop':'';
