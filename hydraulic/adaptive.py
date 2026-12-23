@@ -432,6 +432,26 @@ def keep_urgent(track, ts, rank, measured, confirmed):
     return False
 
 
+def recent_confirmation(track, ts, patterns, confirmed):
+    """Preserve corroboration while the same measured anomaly remains continuous."""
+    previous = track.pop('confirmed_windows', {})
+    active = {}
+    for hit in patterns:
+        if hit['kind'] != 'sustained' or not hit['active']:
+            continue
+        field = hit['field']
+        start = previous.get(field)
+        if confirmed:
+            active[field] = ts
+        elif (start is not None and 0 < ts - start <= 90000 and
+              hit['first_hit_ms'] <= start and hit['hits'] == hit['samples']):
+            active[field] = start
+    if active:
+        track['confirmed_windows'] = active
+        return max(active.values())
+    return None
+
+
 def live_forecast(batch, folder, previous=None):
     """Use the live API schema. Baseline and diagnostic state stay private."""
     state, report = assess(batch, folder, previous, live=True)
@@ -480,11 +500,13 @@ def live_forecast(batch, folder, previous=None):
         if developing:
             rank = max(1, rank)
         track = state['profiles'][report['mode']]['tracks'][key]
+        corroborated = recent_confirmation(track, last['observed_ms'],
+                                             out['patterns'].get(key, []), confirmed)
         held = keep_urgent(track, last['observed_ms'], rank, measured_rank, confirmed)
         if held:
             rank = 2
         for name, event in events.items():
-            if (not confirmed or conflict) and event['state'] in ('indicated', 'elevated'):
+            if ((not confirmed and corroborated is None) or conflict) and event['state'] in ('indicated', 'elevated'):
                 event = dict(event, state='watch')
             out['events'][name] = event
         if conflict:
@@ -507,6 +529,8 @@ def live_forecast(batch, folder, previous=None):
                                 signals=candidate['evidence'], trend=candidate['trend'],
                                 seconds=candidate['evidence_s'], confirmed=confirmed, watch=developing,
                                 measured=levels[measured_rank], timing=timing)
+        if not confirmed and corroborated is not None:
+            part['evidence']['confirmed_at_ms'] = corroborated
         if held:
             part['evidence']['critical_seen_ms'] = track['urgent_seen']
         part.update(rul=rul, rul_h=rul['q50'], probabilities=probs,

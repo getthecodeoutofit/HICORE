@@ -190,6 +190,21 @@ class ServiceTiming(unittest.TestCase):
         keep_urgent(track, 0, 2, 2, False)
         self.assertFalse(keep_urgent(track, 5000, 1, 1, True))
 
+    def test_event_needs_prior_confirmation_and_continuous_same_sensor(self):
+        from hydraulic.adaptive import recent_confirmation
+        hit = dict(field='oil_cleanliness_iso4um', active=True, kind='sustained',
+                   hits=19, samples=19, first_hit_ms=0)
+        for invalid in [[], [dict(hit, hits=18)], [dict(hit, field='oil_level_pct')],
+                        [dict(hit, first_hit_ms=5000)], [dict(hit, active=False)]]:
+            track = {}
+            self.assertIsNone(recent_confirmation(track, 0, [hit], False))
+            self.assertEqual(recent_confirmation(track, 0, [hit], True), 0)
+            self.assertEqual(recent_confirmation(track, 60000, [hit], False), 0)
+            self.assertIsNone(recent_confirmation(track, 65000, invalid, False))
+            self.assertIsNone(recent_confirmation(track, 70000, [hit], False))
+        recent_confirmation(track, 0, [hit], True)
+        self.assertIsNone(recent_confirmation(track, 95000, [hit], False))
+
     def test_valid_runtime_only(self):
         from hydraulic.adaptive import running_ms
         times = [(1797997396843, True), (1797997399834, True), (1797997402822, True)]
