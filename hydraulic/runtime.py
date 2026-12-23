@@ -87,8 +87,10 @@ def window(batch):
 def severity(row,k):
     rank=0
     for sig in {'pump':[F[4],'pump_vol_eff_index'],'filter':[F[5]],'oil':[F[0],F[2],F[3]]}[k]:
-        if sig=='pump_vol_eff_index' and row[F[6]]<80:continue
-        if sig==F[5] and (not row.get('pump_on') or row[F[0]]<40 and row[F[5]]<P['bypass']):continue
+        if row.get(sig) is None:continue
+        if sig=='pump_vol_eff_index' and (row.get(F[6]) is None or row[F[6]]<80):continue
+        if sig==F[5] and (not row.get('pump_on') or (row[sig]<P['bypass'] and
+                (row.get(F[0]) is None or row[F[0]]<40))):continue
         a,b,d=T[sig];rank=max(rank,2 if (row[sig]-b)*d>=0 else int((row[sig]-a)*d>=0))
     return rank
 def infer(batch,folder,*,hold=None):

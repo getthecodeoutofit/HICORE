@@ -31,8 +31,15 @@ def ingest(e,ctx):
   d=clean(e,rows('History',e['topic_asset'],21,max(1,before)))
  except (ValueError,TypeError,KeyError,OverflowError) as exc:
   reject(e,str(exc));return 'rejected'
+ history=d
+ if d['asset_id']==assets[0] and d['fw_version'] in V12:
+  # Keep bounded bench evidence in the existing history-only original field.
+  extra={k:e[k] for k in ('bench_original','bench_inputs','physical_ok_mask','input_mode','simulation_only','bench_only','filter_dp_source','pump_dp_source') if k in e}
+  try:
+   if len(json.dumps(extra,allow_nan=False))<=2600:history=dict(d,original=extra)
+  except (ValueError,TypeError):pass
  writes=[]
- for k,data in [('History',d),('Live',dict(d,expires=e['received']//1000+86400))]:
+ for k,data in [('History',history),('Live',dict(d,expires=e['received']//1000+86400))]:
   writes.append({'Put':dict(TableName=env[k],Item={key:TypeSerializer().serialize(val) for key,val in item(data).items()},ConditionExpression='attribute_not_exists(asset_id)')})
  if 'device_ms' in d:
   writes.append({'Put':dict(TableName=env['Live'],Item={'asset_id':{'S':'dedup#'+d['asset_id']+'#'+str(d['seq'])},'ts_epoch_ms':{'N':str(d['device_ms'])},'expires':{'N':str(e['received']//1000+86400)}},ConditionExpression='attribute_not_exists(asset_id)')})

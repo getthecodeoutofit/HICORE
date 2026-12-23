@@ -55,6 +55,8 @@ def observations(batch):
     last = batch[-1]
     if last.get('profile_hash') != HASH or not last.get('stream'):
         return None, 'Unknown sensor profile'
+    if last.get('sensor_ok',127)!=127:
+        return None, 'Missing readings: '+', '.join(k for i,k in enumerate(F) if not last['sensor_ok']>>i&1)
     mismatch = check_pair(last)
     if mismatch:
         return None, mismatch
@@ -319,7 +321,7 @@ def assess(batch, folder, previous=None, *, live=False):
     profile = state.setdefault('profiles', {}).setdefault(mode, {})
     report.update(mode=mode, required=REQUIRED)
     if 'center' not in profile:
-        if last['stream'] == 'real/bench-v11-hybrid':
+        if last['stream'] in ('real/bench-v11-hybrid', 'real/bench-v12-hybrid'):
             reference = np.median(z, axis=0)
             if abs(reference[5] - P['clean_dp']) > 2 * NOISE[5] or abs(reference[1] - REFERENCE[1]) > 3 * NOISE[1]:
                 profile.clear()
@@ -330,7 +332,7 @@ def assess(batch, folder, previous=None, *, live=False):
     delta = (np.median(z, axis=0) - profile['center']) / profile['scale']
     delta[3] *= -1
     adjusted = align(z, profile['center'])
-    if last['stream'] == 'real/bench-v11-hybrid':
+    if last['stream'] in ('real/bench-v11-hybrid', 'real/bench-v12-hybrid'):
         # Remove the v11 filter's known secondary load loss from *pump evidence*
         # using normalized restriction, never the commanded knob or a fault label.
         restriction = max(0., np.median(z[:, 5]) - profile['center'][5])
@@ -465,6 +467,8 @@ def live_forecast(batch, folder, previous=None):
             reason += ' (%d/%d)' % (report['accepted'], REQUIRED)
         out = infer(batch, folder, hold=reason)
         mismatch = check_pair(last)
+        if last.get('sensor_ok',127)!=127:
+            mismatch=reason
         if mismatch:
             out['evidence'] = dict(kind='sensor_check', reason=mismatch)
             if out['status'] == 'healthy':

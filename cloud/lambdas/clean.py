@@ -2,6 +2,34 @@ from config.core import *
 from cloud.lambdas.seven import homogeneous_tail, stalled
 import statistics
 assets=['hicore-node-'+str(i) for i in range(1,6)]
+V12={'bench-v12-hybrid','bench-v12-water','bench-v12-pots'}
+
+def invalidate(d,i):
+ d['sensor_ok'] &= ~(1<<i)
+
+def partial(d,event,issues):
+ # A zero on the wire is meaningful only when its bit is set.
+ mask=d['sensor_ok']
+ if d['can_fault'] and mask:raise ValueError('can_fault')
+ for i,k in enumerate(F):
+  if not mask>>i&1:
+   if event[R[i]]!=0 or event.get(k)!=0:issues.append('mismatch:'+k)
+   continue
+  y=event.get(k)
+  if type(y) not in (float,int) or not math.isfinite(y) or not A[k][0][1]<=y<=A[k][-1][1] or abs(y-d[k])>.011:
+   issues.append('mismatch:'+k)
+   invalidate(d,i)
+
+def mask_missing(d,issues):
+ mask=d['sensor_ok']
+ for i,k in enumerate(F):
+  if not mask>>i&1:
+   if 'invalid:'+k not in issues:issues.append('invalid:'+k)
+   d[k]=d[R[i]]=None
+ for key,bits in [('bench_temp_c',1),('turbidity_pct',4),('oil_level_cm',8),('viscosity_cst',1),
+                  ('filter_dp_norm',35),('pump_vol_eff_index',66),('dp_ratio',96)]:
+  if mask&bits!=bits:d[key]=None
+
 def clean(event,prior):
  a=event['topic_asset'];now=event['received']
  if a not in assets:raise ValueError('identity')
@@ -29,6 +57,10 @@ def clean(event,prior):
   d['device_ms']=d['ts_epoch_ms'];d['ts_epoch_ms']=now;issues.append('clock_skew')
  d['timestamp']=iso(d['ts_epoch_ms'])
  if event.get('timestamp')!=d['timestamp']:issues.append('timestamp')
+ v12=a==assets[0] and d['fw_version'] in V12
+ if v12:
+  convert(d)
+  partial(d,event,issues)
  if d['echo_us']==0 or not 2<=d['echo_us']*(331.3+.606*d['temp_ticks']/16)/20000<=400:d['sensor_ok']&=119
  if 0<d[R[1]]<8:d['sensor_ok']&=125
  prior=[r for r in homogeneous_tail(prior,d) if all(k in r for k in R)]
@@ -36,20 +68,36 @@ def clean(event,prior):
  convert(d)
  frozen=stalled(d,prior) if d['pump_on'] and not fixed_test else set()
  for i,k in enumerate(F):
+  if v12 and not d['sensor_ok']>>i&1:continue
   y=event.get(k)
   if type(y) not in (float,int) or not math.isfinite(y) or abs(d[k]-y)>.011:issues.append('mismatch:'+k)
   if not A[k][0][1]<=y<=A[k][-1][1] if type(y) in (int,float) else True:raise ValueError(k)
   hist=[r[R[i]] for r in prior if r.get('profile_hash')==HASH and r['pump_on']==d['pump_on'] and r['sensor_ok']>>i&1]
-  if k in frozen:issues.append('flat:'+k)
+  if k in frozen:
+   issues.append('flat:'+k)
+   if v12:invalidate(d,i)
   if len(hist)>=5 and i in [2,3,4]:
    m=statistics.median(hist[-7:]);mad=statistics.median(abs(v-m) for v in hist[-7:])
    if abs(d[R[i]]-m)>max([0,0,60,260,18][i],6*mad):
     issues.append('spike:'+k);d['sensor_ok']&=~(1<<i)
   if not d['sensor_ok']>>i&1:
    issues.append('invalid:'+k)
+   if v12:continue
    if hist:d.setdefault('original',{})[R[i]]=d[R[i]];d[R[i]]=hist[-1]
    else:raise ValueError('no baseline '+k)
+ if v12:
+  mask=d['sensor_ok']
+  if not mask&2:
+   invalidate(d,5)
+   invalidate(d,6)
+  if d['fw_version']=='bench-v12-water':
+   if not mask&4:invalidate(d,5)
+   if not mask&16:invalidate(d,6)
+  if d['fw_version']=='bench-v12-hybrid' and not mask&1:invalidate(d,5)
+  d['pump_on']=bool(d['pump_on'] and d['sensor_ok']&2 and d['flow_pulses_per_s'])
  convert(d)
- d['pressure_ripple']=round(statistics.pstdev([r[F[6]] for r in prior if r.get('profile_hash')==HASH]+[d[F[6]]]),6)
+ if v12:mask_missing(d,issues)
+ pressure=[r[F[6]] for r in prior if r.get('profile_hash')==HASH and r.get(F[6]) is not None]
+ d['pressure_ripple']=round(statistics.pstdev(pressure+[d[F[6]]]),6) if d[F[6]] is not None else None
  d['issues']=issues;d['fault_flag']|=bool(issues)
  return d
