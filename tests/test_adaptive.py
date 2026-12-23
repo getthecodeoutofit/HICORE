@@ -138,5 +138,42 @@ class ModelReplay(unittest.TestCase):
         self.assertTrue(all(v['health_score']==100 for v in r))
 
 
+class ServiceTiming(unittest.TestCase):
+    def test_recorded_node2_times(self):
+        from cloud.lambdas.seven import clock_evidence, pc_clock
+        samples = [(1797997396843, 1797997435000), (1797997399834, 1797997438000),
+                   (1797997402822, 1797997441000)]
+        record = {}
+        for n, (t, receipt) in enumerate(samples, 1):
+            record = clock_evidence([{'evidence': {'clock': record}}], t, receipt)
+            self.assertEqual(record['consecutive'], n)
+        for i in range(1, 6):
+            self.assertEqual(pc_clock(dict(topic_asset='hicore-node-'+str(i),
+                                           ts_epoch_ms=t, received=receipt)), i != 1)
+        self.assertEqual(clock_evidence([{'evidence': {'clock': record}}], t, receipt)['consecutive'], 1)
+
+    def test_service_is_separate_from_failure(self):
+        from hydraulic.adaptive import life_score, service_plan
+        meter = dict(ms=0, warnings={}, start=0)
+        self.assertEqual(life_score(5508.14, 7529.47), 73)
+        self.assertEqual(service_plan(meter, 'pump', 1, 5508.14)['hours'], 8)
+        self.assertEqual(service_plan(meter, 'oil', 0, 1700.92)['hours'], 250)
+        self.assertEqual(service_plan(meter, 'filter', 0, 545.54)['basis'], 'scheduled')
+        meter['ms'] = 3600000
+        self.assertEqual(service_plan(meter, 'pump', 1, 5508.14)['hours'], 7)
+        self.assertEqual(service_plan(meter, 'pump', 2, 5508.14)['hours'], 0)
+        self.assertEqual(service_plan(meter, 'oil', 0, 1700.92)['engine_check_h'], 249)
+        self.assertEqual(service_plan(meter, 'filter', 0, 23)['hours'], 23)
+        meter['ms'] *= 250
+        self.assertTrue(service_plan(meter, 'oil', 0, 1700.92)['due'])
+
+    def test_valid_runtime_only(self):
+        from hydraulic.adaptive import running_ms
+        times = [(1797997396843, True), (1797997399834, True), (1797997402822, True)]
+        self.assertEqual(running_ms(times, times[1][0]), 2988)
+        self.assertEqual(running_ms(times[1:] + [(1797997441000, True)], 0), 2988)
+        self.assertEqual(running_ms([times[0], (times[1][0], False), times[2]], 0), 0)
+
+
 if __name__ == '__main__':
     unittest.main()

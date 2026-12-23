@@ -42,6 +42,7 @@ window.Rig = (() => {
     const x=focus(m)
     if(x?.rank===2)return x.name+' needs inspection now.'
     if(!x?.time)return x?.rank>0?Hydraulics.actionFor(x.key,false)+'.':''
+    if(x.time.planned)return x.name+' check '+(x.time.mid?'within '+x.time.short:'due now')+'.'
     if(x.time.noDeadline)return (x.rank?Hydraulics.actionFor(x.key,false)+'. ':x.name+' · ')+'Estimated part life '+x.time.short+'.'
     const {when,rangeText}=x.time
     const bounds=rangeText?' ('+rangeText+')':''
@@ -51,7 +52,7 @@ window.Rig = (() => {
   // Keep archived records separate from the live assessment and all booking rules.
   function savedForecast(b){
     const p=b?.prediction
-    if(!b||b.online||b.mismatch||!p?.trained||!/^hicore-7-xgb-lstm-/.test(p.model_version)||
+    if(!b||(b.online&&!b.staleForecast)||b.mismatch||!p?.trained||!/^hicore-7-xgb-lstm-/.test(p.model_version)||
       p.asset_id!==b.asset_id||p.profile_hash!==config.profile_hash||p.thresholds_hash!==config.thresholds_hash||
       !Number.isSafeInteger(p.observed_ms)||p.observed_ms>HC.api.now()||!p.events)return null
     const row=b.history.find(r=>r.ts_epoch_ms===p.observed_ms&&r.asset_id===b.asset_id)
@@ -97,7 +98,8 @@ window.Rig = (() => {
       (!p.asset_id||p.asset_id===id) && (hybrid||p.model_version==='seven-warmup'?aligned:
         !/^persistence/i.test(p.model_version||'')&&p.observed_ms<=l.ts_epoch_ms&&l.ts_epoch_ms-p.observed_ms<=15000) ? p : null
     const currentForecast=assessment?.trained===true?assessment:null
-    const bundle={...b,live:l,prediction:p,history,mismatch,assessment,currentForecast,online,outlook:online?outlook:null}
+    const staleForecast=online&&aligned&&hybrid&&p.trained&&!timely(p.observed_ms)&&now-p.observed_ms>30000
+    const bundle={...b,staleForecast,live:l,prediction:p,history,mismatch,assessment,currentForecast,online,outlook:online?outlook:null}
     const result={machine_id:id,condition:'nodata',bundle,last_reading_at:l?.timestamp||history.at(-1)?.timestamp}
     if(!online)return result
     const comps=assessment?.components||{}
@@ -125,6 +127,7 @@ window.Rig = (() => {
     if(m.bundle.mismatch)return 'Readings paused. Contact HICORE support.'
     if(!m.bundle.online)return 'Not connected'
     if(m.sensor&&m.st==='ok')return m.sensor+' · Check the sensor'
+    if(m.bundle.staleForecast)return 'Waiting for fresh readings'
     if(m.st==='ok'&&!m.bundle.currentForecast)return !m.bundle.live?.pump_on?'Pump stopped':window.Hydraulics.collecting(m.bundle.assessment)
     const label=m.st==='act'?'Act now':m.st==='plan'?'Plan service':m.st==='ok'?'All normal':'Waiting for readings'
     return [label,...parts(m).filter(x=>x.rank>0).map(x=>x.name)].join(' · ')
@@ -145,9 +148,9 @@ window.Rig = (() => {
   function showHistory(m,p){
     const series=Hydraulics.lifeHistory(p)
     const count=series.some(row=>Object.values(row.v).some(Number.isFinite))
-    showPlot({multi:true,channels:Hydraulics.lifeChannels,history:series,future:[],marker:m.bundle.online?'Latest':'Saved',
-      title:'Remaining life history',count,note:count?
-        (Hydraulics.lifeChange(series)||'Waiting for consecutive estimates')+' · Operating hours left at each forecast. Gaps indicate missing assessments.':
+    showPlot({multi:true,channels:Hydraulics.lifeChannels,history:series,future:[],marker:m.bundle.currentForecast?'Latest':'Saved',
+      title:'Forecast history',count,note:count?
+        (Hydraulics.lifeChange(series)||'Waiting for consecutive estimates')+' · Operating hours at each forecast. Gaps indicate missing assessments.':
         'No matching cloud forecast for this machine and sensor stream.'})
   }
   function allReadings(m,p){
@@ -181,7 +184,7 @@ window.Rig = (() => {
     const related=x&&channels[x.key].includes(channel)
     const own=parts(m).find(part=>channels[part.key].includes(channel))
     const service=future.length&&own?.time?.range
-    const note=[own?.time&&own.name+' estimated remaining '+own.time.short,desc+' · '+count+(count===1?' reading':' readings'),mode,breaks&&'Gaps in history',
+    const note=[own?.time&&own.name+(own.time.planned?' check within ':' estimated remaining ')+own.time.short,desc+' · '+count+(count===1?' reading':' readings'),mode,breaks&&'Gaps in history',
       b.online&&latest&&'Updated '+clock(latest.t)].filter(Boolean).join(' · ')
     const limits=config.thresholds[k]
     const qualified=channel!==5||b.history.at(-1)?.pump_on!==false&&!(b.history.at(-1)?.oil_temp_c<40&&value<config.profile.bypass)
@@ -354,7 +357,7 @@ window.Rig = (() => {
     const b=m.bundle, last=b?.live||b?.history.at(-1)
     if(!last||b.mismatch||last.can_fault||m.sensor||last.issues?.length)return null
     const keys=spec.fields
-    const p=b.online?b.currentForecast:savedForecast(b)?.p
+    const p=b.currentForecast||savedForecast(b)?.p
     const compatible=p?.profile_hash===config.profile_hash&&(!p.asset_id||p.asset_id===m.id)&&
       p.observed_ms<=last.ts_epoch_ms&&last.ts_epoch_ms-p.observed_ms<=15000&&(!p.stream||p.stream===last.source+'/'+last.fw_version)
     const parts=compatible?Object.keys(channels).filter(k=>states.indexOf(p.components?.[k]?.status)>0)
@@ -392,7 +395,7 @@ window.Rig = (() => {
       return
     }
     $('rig-asset').value=b.asset_id
-    const archived=savedForecast(b),historical=!b.online
+    const archived=savedForecast(b),historical=!b.online||!!archived
     $('hydraulic-link').href='/hydraulics.html?asset='+b.asset_id.slice(-1)+(historical?'&view=last':'')
     $('hydraulic-link').textContent=historical?'View last forecast':'Open forecast view'
     const last=b.live||b.history.at(-1)
@@ -419,7 +422,7 @@ window.Rig = (() => {
         if(selectedAsset!==m.id||activePrediction!==display||$('rig-controls').hidden)return
         redraw?.()
       })
-      $('pf-context').textContent=[archived?'At last assessment':'',Hydraulics.scoreHelp,Hydraulics.lifeChange(rows)].filter(Boolean).join(' · ')
+      $('pf-context').textContent=[archived?'At last assessment':'',Hydraulics.helpFor(display),Hydraulics.lifeChange(rows)].filter(Boolean).join(' · ')
     }
     const open=new Set([...cards.querySelectorAll('details[open]')].map(d=>d.dataset.part))
     const focused=cards.contains(document.activeElement)&&document.activeElement.closest('details')?.dataset.part
@@ -510,7 +513,7 @@ window.Rig = (() => {
       menu.focus({preventScroll:true})
     })
     menu.add(new Option('All readings','all'))
-    menu.add(new Option('Remaining life history','-2'))
+    menu.add(new Option('Forecast history','-2'))
     ready.then(()=>{
       for(const [,,,,field] of HC.rigChannels){
         const index=spec.fields.indexOf(field)

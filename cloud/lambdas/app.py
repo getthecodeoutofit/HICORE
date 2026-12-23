@@ -26,7 +26,8 @@ def ingest(e,ctx):
   if e['topic_asset'] not in assets:raise ValueError('topic')
   limit=e.get('ts_epoch_ms')
   if type(limit)!=int:raise ValueError('ts_epoch_ms')
-  before=limit-1 if abs(limit-e['received'])<=300000 else e['received']
+  from cloud.lambdas.seven import pc_clock
+  before=e['received']-1 if pc_clock(e) or abs(limit-e['received'])>300000 else limit-1
   d=clean(e,rows('History',e['topic_asset'],21,max(1,before)))
  except (ValueError,TypeError,KeyError,OverflowError) as exc:
   reject(e,str(exc));return 'rejected'

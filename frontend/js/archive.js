@@ -56,7 +56,7 @@
   const clock=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})
   const zone=Intl.DateTimeFormat().resolvedOptions().timeZone
   const shortNames={flow:'Oil flow',temp:'Oil temp.',dp:'Filter ΔP',rise:'Pump ΔP',level:'Oil level',vib:'Vibration',part:'Contamination'}
-  const lifeLabels=['Pump life','Filter life','Oil life']
+  const lifeLabels=['Pump','Filter','Oil']
   const node=(tag,text,cls)=>{
     const elem=document.createElement(tag)
     if(text!=null)elem.textContent=text
@@ -201,7 +201,7 @@
     const estimate=Hydraulics.serviceTime(p,p.components?.[part])
     if(part&&estimate){
       const value=estimate.short
-      container.append(node('p',Hydraulics.names[part]+' estimated life · '+value,'ar-estimate'))
+      container.append(node('p',Hydraulics.names[part]+(estimate?.planned?' check · ':' estimated life · ')+value,'ar-estimate'))
     }
   }
 
@@ -368,7 +368,7 @@
     lives.forEach((part,i)=>{
       const cell=node('span',null,'ar-life')
       const estimate=available&&Hydraulics.serviceTime(d,d.components?.[part])
-      cell.append(node('small',lifeLabels[i]),estimate?.short||(d.components?.[part]?.status==='warning'?'Check advised':'—'))
+      cell.append(node('small',lifeLabels[i]),(estimate?.short?(estimate.planned?'Check · ':'Life · ')+estimate.short:'')||(d.components?.[part]?.status==='warning'?'Check advised':'—'))
       row.append(cell)
     })
     row.append(node('span',null,'ar-arrow'))

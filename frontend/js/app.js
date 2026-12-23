@@ -144,7 +144,11 @@
   const diagnosis = m => Hydraulics.brief(m,API.now());
   function alertMessage(m) {
     const detail = diagnosis(m);
-    if (detail) return [detail.summary, Hydraulics.actionFor(detail.key, m.st === 'act')].join(' · ');
+    if (detail) {
+      const time = Rig.parts(m).find(x => x.key === detail.key)?.time;
+      return [detail.summary, Hydraulics.actionFor(detail.key, m.st === 'act'),
+        time?.planned && m.st !== 'act' ? (time.mid ? 'Within ' + time.short : 'Due now') : ''].filter(Boolean).join(' · ');
+    }
     return [Rig.outlook(m) || Rig.summary(m), m.st === 'act' ? 'Arrange an urgent inspection.' : 'Plan an inspection.'].join(' · ');
   }
   const snapshot = j => j.diagnosis ? '<div class="work-evidence"><b>At booking · Suggested checks</b><div>'+esc(j.diagnosis)+'</div><button class="btn" type="button" data-brief="'+esc(j.id)+'">Save mechanic brief</button></div>' : '';
@@ -601,9 +605,9 @@
       outlook = 'Low risk across pump, filter and oil';
     }
     let service = '';
-    if (detail) service = Hydraulics.actionFor(part.key, now) + (now ? ' · 0 h' : part.time ? ' · Est. life ' + part.time.short : '');
+    if (detail) service = Hydraulics.actionFor(part.key, now) + (now ? ' · 0 h' : part.time ? (part.time.planned ? (part.time.mid ? ' · Within ' + part.time.short : ' · Due now') : ' · Est. life ' + part.time.short) : '');
     else if (now) service = 'Inspect now';
-    else if (part?.time && !underLoadNeeded(m)) service = part.name + (part.time.mid > 0 ? ' · Est. ' + part.time.short + ' remaining' : ' · Service due now');
+    else if (part?.time && !underLoadNeeded(m)) service = part.name + (part.time.mid > 0 ? (part.time.planned?' · Check within '+part.time.short:' · Est. ' + part.time.short + ' remaining') : ' · Service due now');
     else if (m.svc && !booked) service = 'Service by ' + win(m).split(' – ').pop();
     return `<div class="hydraulic-focus">${cardHealth(m)}<div class="hydraulic-copy">
       <div class="machine-state">${esc(title)}</div>
@@ -709,7 +713,7 @@
     const age = offline ? lastReport(m) : m.src === 'sample' ? 'Fleet record' : ago(m.last);
     const owner = !driver && !offline;
     const issue = offline ? (signal?.issue ? 'Last · ' + signal.issue : '') : driver ? machineIssue(m, signal) : '';
-    const timing = owner || offline || m.sensor ? '' : part?.time ? part.name + ' · ' + (part.time.mid > 0 ? part.time.short + ' remaining' : 'due now') :
+    const timing = owner || offline || m.sensor ? '' : part?.time ? part.name + ' · ' + (part.time.mid > 0 ? (part.time.planned ? 'Check within ' + part.time.short : part.time.short + ' remaining') : 'due now') :
       m.svc && m.svc.kind !== 'now' ? 'Service · ' + win(m) : '';
     const booking = visit ? [j.who, fd(pd(j.due)), j.conf ? 'Confirmed' : 'To confirm'].join(' · ') : '';
     const id = driver ? esc(machineName(m.id)) : `<a href="#m-${esc(m.key)}">${esc(machineName(m.id))}</a>`;
@@ -949,14 +953,14 @@
       } else if (m.st === 'act') sub = 'Arrange an inspection now. ' + sub;
       if (!m.sensor && m.st === 'ok' && !part?.time) {
         big = underLoadNeeded(m) ? 'Waiting for the pump to run.' : 'No current warning.';
-        sub = underLoadNeeded(m) ? 'Service forecast paused until the machine sends enough readings under load.' : Hydraulics.collecting(m.bundle.assessment);
+        sub = m.bundle.staleForecast ? 'Showing the last saved assessment below. Waiting for fresh readings.' : underLoadNeeded(m) ? 'Service forecast paused until the machine sends enough readings under load.' : Hydraulics.collecting(m.bundle.assessment);
       }
     }
     if (m.bundle?.mismatch) { big = 'Readings paused.'; sub = 'Contact HICORE support.'; }
     if (m.demo && m.st === 'nd') { big = 'Updates paused.'; sub = m.reason; why = ''; }
     const was = m.hi && m.hi.length >= 15 ? m.hi[m.hi.length - 15] : null;
-    const prices = part?.rank > 0 && HC.COST[part.key];
-    const figs = node ? `<dl class="figs"><div><dt>Condition score / 100</dt><dd class="rg">${ring(m.h, m.h == null ? 'nd' : m.st, 78)}</dd></div><div><dt>${m.st === 'act' ? 'Time to inspection' : 'Est. part life'}</dt><dd>${m.st === 'act' ? '0 h' : part?.time?.short || (m.st === 'plan' ? 'Check first' : '—')}</dd></div>
+    const prices = part?.rank > 0 && !part.c?.evidence?.service?.scheduled_due && HC.COST[part.key];
+    const figs = node ? `<dl class="figs"><div><dt>Lowest score / 100</dt><dd class="rg">${ring(m.h, m.h == null ? 'nd' : m.st, 78)}</dd></div><div><dt>${m.st === 'act' ? 'Time to inspection' : part?.time?.planned ? 'Next check' : 'Est. part life'}</dt><dd>${m.st === 'act' ? '0 h' : part?.time?.short || (m.st === 'plan' ? 'Check first' : '—')}</dd></div>
       ${prices ? `<div><dt>Fix now (est.)</dt><dd>${inr(prices.e(rateFor(m.id)))}</dd><p>If it breaks: ${inr(prices.b(rateFor(m.id)))}</p></div>` :
         `<div><dt>Last reading</dt><dd>${m.last == null ? '—' : esc(ago(m.last))}</dd></div>`}</dl>` :
       `<dl class="figs"><div><dt>Health out of 100</dt><dd class="rg">${ring(m.h, m.st === 'nd' ? 'nd' : m.st, 78)}</dd><p>${m.h == null ? 'no assessment yet' : was == null ? 'latest assessment' : was - m.h > 5 ? `down from ${was} two weeks ago` : 'steady over two weeks'}</p></div>

@@ -196,7 +196,7 @@ function show(d,fresh,past=false){
  function updateHistory(){
   if(current!==snapshot)return
   const change=Hydraulics.lifeChange(Hydraulics.lifeHistory(current.prediction))
-  $('band-help').textContent=[Hydraulics.scoreHelp,change].filter(Boolean).join(' · ')
+  $('band-help').textContent=[Hydraulics.helpFor(current.prediction),change].filter(Boolean).join(' · ')
  }
  if(valid&&!recorded)Hydraulics.lifeHistory(p,()=>{
    if(current!==snapshot)return
@@ -214,7 +214,7 @@ function show(d,fresh,past=false){
     issue||(!reading?'Check sensor readings before relying on forecasts.':!reading.pump_on?'Waiting for the pump to run.':Hydraulics.collecting(aligned?p:null)+'.')
  if(past){
   $('status').textContent=valid?'Last saved forecast · '+new Date(p.observed_ms).toLocaleString():'No matched forecast available in recent history.'
-  $('alerts').textContent=valid?($('view').value==='live'?'Offline. Showing the last saved assessment until readings resume.':'All estimates and alerts apply to the saved reading. Switch to Live for current status.'):''
+  $('alerts').textContent=valid?($('view').value==='live'?'Showing the last saved assessment until fresh readings resume.':'All estimates and alerts apply to the saved reading. Switch to Live for current status.'):''
  }
  renderCards()
  $('signals').replaceChildren(...fields.map((k,i)=>{
@@ -236,7 +236,7 @@ async function update(){
   if(!r.ok||d.asset_id!=='hicore-node-'+n||!Array.isArray(d.history))throw Error()
   const age=(Number(r.headers.get('X-HICORE-Server-Time'))||Date.now())-d.live?.ts_epoch_ms
   const offline=!d.live||age>120000
-  if($('view').value==='last'||(offline&&d.prediction?.trained)){
+  if($('view').value==='last'||((offline||(age>30000&&d.live?.ts_epoch_ms===d.prediction?.observed_ms))&&d.prediction?.trained)){
    const match=p=>p?.trained&&/^hicore-7-xgb-lstm-/.test(p.model_version)&&p.asset_id===d.asset_id&&
      d.history.some(s=>s.ts_epoch_ms===p.observed_ms&&s.asset_id===p.asset_id&&s.sensor_ok===127&&!s.issues?.length&&!s.can_fault&&s.pump_on&&!Hydraulics.readingIssue(s,profile)&&
        s.profile_hash===p.profile_hash&&s.thresholds_hash===p.thresholds_hash&&p.stream===s.source+'/'+s.fw_version)

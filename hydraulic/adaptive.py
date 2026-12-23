@@ -359,11 +359,69 @@ def assess(batch, folder, previous=None, *, live=False):
     return state, report
 
 
+# Fleet inspection policy in operating hours. These are not failure labels.
+# A verified service record can supply (UTC completion ms, known hours at handoff).
+SERVICE_START = {}
+OIL_TARGET_H, OIL_UPPER_H = 250, 300
+CHECK_WINDOW_H = 8
+
+
+def running_ms(points, after):
+    return sum(b[0] - a[0] for a, b in zip(points, points[1:])
+               if a[0] >= after and a[1] and b[1] and 0 < b[0] - a[0] <= MAX_GAP)
+
+
+def update_meter(state, previous, batch):
+    last = batch[-1]
+    start, age = SERVICE_START.get(last['asset_id'], (0, 0))
+    prev = previous or {}
+    meter = dict(prev.get('service_meter', {}))
+    if meter.get('start') != start or prev.get('scope', [None])[0] != last['asset_id']:
+        meter = dict(start=start, ms=round(age * 3600000), warnings={})
+    points = list(reversed(list(recent(batch))))
+    after = max(start, prev.get('ts', 0))
+    meter['ms'] += running_ms(points, after)
+    meter['warnings'] = dict(meter['warnings'])
+    state['service_meter'] = meter
+    return meter
+
+
+def service_plan(meter, key, rank, median):
+    """Next scheduled check or earlier condition-based action, never a replacement lifetime."""
+    used = meter['ms'] / 3600000
+    remaining = max(0, OIL_TARGET_H - used)
+    warnings = meter['warnings']
+    if rank:
+        first = warnings.setdefault(key, meter['ms'])
+        check = max(0, CHECK_WINDOW_H - (meter['ms'] - first) / 3600000)
+        if rank == 2:
+            check = 0
+    else:
+        warnings.pop(key, None)
+        check = float('inf')
+    hours, basis = min([(check, 'inspection'), (remaining, 'scheduled'), (median, 'model')],
+                       key=lambda pair: pair[0])
+    plan = dict(hours=round(hours, 4), basis=basis, tracked_h=round(used, 4),
+                target_h=OIL_TARGET_H, verified_start=bool(meter['start']),
+                due=hours == 0, scheduled_due=remaining == 0)
+    if key == 'oil':
+        plan.update(upper_h=OIL_UPPER_H, engine_check_h=round(remaining, 4))
+    return plan
+
+
+def life_score(hours, reference):
+    """Fraction of the component's calibrated remaining life, separate from alert severity."""
+    if not reference or reference <= 0 or hours is None or hours < 0:
+        return None
+    return max(0, min(100, round(100 * hours / reference)))
+
+
 def live_forecast(batch, folder, previous=None):
     """Use the live API schema. Baseline and diagnostic state stay private."""
     state, report = assess(batch, folder, previous, live=True)
     if report is None:
         return state, None
+    meter = update_meter(state, previous, batch)
     last = batch[-1]
     if not report['ready']:
         reason = report['reason']
@@ -416,8 +474,18 @@ def live_forecast(batch, folder, previous=None):
         limit = min((v['hours'] for v in events.values()), default=250) if rank else max(P['horizons'])
         timing = ('inspect' if rank == 2 else 'withheld' if rul['q50'] > limit or
                   (rank and not confirmed and probs['50'] < .5) else 'estimate')
-        part['health_score'] = candidate['health_score']
-        part['evidence'] = dict(signals=candidate['evidence'], trend=candidate['trend'],
+        # Use the same smoothed forecast for the ring and the hours. The separate
+        # risk accumulator can retain an older incident after a disconnected run.
+        track = state['profiles'][report['mode']]['tracks'][key]
+        reference = track.get('initial_hours')
+        score = life_score(rul['q50'], reference)
+        if score is not None:
+            part['health_score'] = score
+        plan = service_plan(meter, key, rank, rul['q50'])
+        if plan['due']:
+            rank = max(rank, 1)
+        part['evidence'] = dict(service=plan, score_basis='calibrated_life', baseline_hours=reference,
+                                signals=candidate['evidence'], trend=candidate['trend'],
                                 seconds=candidate['evidence_s'], confirmed=confirmed, watch=developing,
                                 measured=levels[measured_rank], timing=timing)
         part.update(rul=rul, rul_h=rul['q50'], probabilities=probs,
