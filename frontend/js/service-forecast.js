@@ -69,7 +69,7 @@ window.Hydraulics = (() => {
       const urgent=c.status==='critical'
       const score=e.by_horizon_score
       const text=past?'Inspection advised':urgent?'Inspect now':'Plan inspection'
-      const when=e.hours+' h'+(valid(score)&&score<=1?' risk score '+Math.round(score*100)+'/100':' assessment')
+      const when=e.hours+' h'+(valid(score)&&score<=1?' risk score '+(score<.01?+(score*100).toFixed(3):Math.round(score*100))+'/100':' assessment')
       return {state:'watch',advisory:true,text,when}
     }
     return {state:e.state,text:eventState(e.state,past),when:eventTiming(e.state,e.hours,past)}

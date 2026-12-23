@@ -73,13 +73,15 @@ assert.equal(h.lifeHistory({...earlier,observed_ms:earlier.observed_ms+5000,stre
 assert.equal(h.lifeHistory({...earlier,observed_ms:earlier.observed_ms+5000,model_version:'different'}).length,1)
 
 const pump={health_score:53,status:'warning',rul_h:2716,evidence:{timing:'withheld'}}
-const flagged={trained:true,components:{pump},events:{pump_wear:{state:'low',hours:250}}}
+const flagged={trained:true,components:{pump},events:{pump_wear:{state:'low',hours:250,by_horizon_score:.13002},pump_failure:{state:'low',hours:250,by_horizon_score:.00057}}}
 assert.equal(h.healthBand(1,{pump},flagged),53)
 assert.equal(h.healthBand(1,{pump,filter:{health_score:17}},flagged),17)
 const time=h.serviceTime(flagged,pump)
 assert.equal(time.mid,2716)
 assert.equal(time.noDeadline,true)
 assert.equal(h.eventView(flagged,'pump_wear').advisory,true)
+assert.equal(h.eventView(flagged,'pump_wear').when,'250 h risk score 13/100')
+assert.equal(h.eventView(flagged,'pump_failure').when,'250 h risk score 0.057/100')
 assert.match(h.render(time,pump,1,false,'pump'),/2,716 h.*Plan a pump inspection/)
 assert.doesNotMatch(h.render(time,pump,1,false,'pump'),/Low risk|routine checks/)
 const urgent=h.serviceTime(trained,{status:'critical',rul_h:678.34})
