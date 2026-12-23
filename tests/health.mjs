@@ -89,3 +89,21 @@ assert.equal(urgent.noDeadline,true)
 assert.match(h.render(urgent,{status:'critical',inspect_now:true},2,false,'pump'),/678 h.*0 h to inspection/)
 assert.equal(h.readingIssue({pump_dp_bar:400,flow_lpm:323.7},spec).includes('profile'),true)
 assert.equal(h.readingIssue({pump_dp_bar:0,flow_lpm:300},spec).includes('zero'),true)
+
+const record={asset_id:'hicore-node-2'}
+const wearReport={trained:true,components:{pump:{status:'warning'}},events:{pump_wear:{state:'indicated'}},
+  patterns:{pump:[
+    {field:'vibration_rms_mms',active:true,persistent:true,current:4.552,extreme:4.69,limit:4.5,hits:9,episodes:3,longest_s:30.1,total_s:30.1,window_s:90.3},
+    {field:'pump_vol_eff_index',active:false,current:0.908,extreme:0.866,limit:0.9,hits:13,episodes:1,longest_s:60.2,total_s:60.2,window_s:90.3}
+  ]}}
+const [owner,mechanic]=h.guidance(wearReport,record,'pump',true).split('<details')
+assert.match(owner,/Signs of pump wear/)
+assert.match(owner,/High 3 times in 90 seconds, including the last reading/)
+assert.match(owner,/Low for 1 minute, then back in range/)
+assert.match(owner,/Book a pump inspection/)
+assert.doesNotMatch(owner,/mm\/s|×|now/)
+assert.match(mechanic,/sensor mount.*4\.69 mm\/s.*0\.87 ×/)
+const urgentReport={...wearReport,components:{pump:{status:'critical'}}}
+assert.match(h.guidance(urgentReport,record,'pump'),/Inspect the pump now/)
+assert.doesNotMatch(h.guidance({...wearReport,events:{}},record,'pump'),/Signs of pump wear|slow lifting/)
+assert.equal(h.guidance({components:{pump:{status:'healthy'}}},record,'pump'),'')

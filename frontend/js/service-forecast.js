@@ -159,10 +159,13 @@ window.Hydraulics = (() => {
       e.longest_s>0?'for '+num(e.longest_s)+' s':e.hits===1?'on one reading':'on repeated readings'
     return subject+' '+span+(e.active?'':past?' · back in range at that reading':' · now back in range')
   }
+  function patternHits(p,key){
+    return (Array.isArray(p.patterns?.[key])?p.patterns[key]:[]).filter(e=>Object.hasOwn(checks,e.field)&&
+      [e.current,e.limit,e.extreme,e.hits,e.episodes,e.longest_s,e.total_s,e.window_s].every(Number.isFinite))
+  }
   function diagnostic(p,row,key,past=false){
     if(!p||!row||!targets[key])return null
-    const hits=(Array.isArray(p.patterns?.[key])?p.patterns[key]:[]).filter(e=>Object.hasOwn(checks,e.field)&&
-      [e.current,e.limit,e.extreme,e.hits,e.episodes,e.longest_s,e.total_s,e.window_s].every(Number.isFinite))
+    const hits=patternHits(p,key)
     const primary=hits.find(e=>e.active&&e.persistent)||hits.find(e=>e.active)||hits[0]
     const event=targets[key].find(id=>p.trained&&['indicated','elevated'].includes(p.events?.[id]?.state))
     const component=p.components?.[key]
@@ -230,13 +233,47 @@ window.Hydraulics = (() => {
       return span+'Contamination ISO '+pair('oil_cleanliness_iso4um')+', temperature '+pair('oil_temp_c')+' °C, level '+pair('oil_level_pct')+'%. Look for sustained contamination or heat together with falling level.'
     return ''
   }
+  function pumpObservation(e,past){
+    const flow=e.field==='pump_vol_eff_index'
+    const label=flow?'Oil flow':'Vibration'
+    const condition=flow?'Low':'High'
+    const duration=s=>s<1?'under a second':Math.round(s)===1?'1 second':Math.round(s)===60?'1 minute':Math.round(s)+' seconds'
+    const reading=past?'the last reading':'the latest reading'
+    const span=e.episodes>1?e.episodes+' times in '+duration(e.window_s):
+      e.longest_s>0?'for '+duration(e.longest_s):e.hits===1?'on one reading':'on several readings'
+    const detail=!e.active?span+(past?', then back in range':', now back in range'):
+      e.hits===1?'on '+reading:span+', including '+reading
+    return '<div class="pf-finding"><b>'+label+'</b><span>'+condition+' '+detail+'.</span></div>'
+  }
+  function pumpGuidance(p,row,x,past,checksHtml){
+    const c=p.components?.pump
+    const urgent=c?.inspect_now||c?.status==='critical'
+    const inspect=urgent||c?.status==='warning'||x.notify
+    const hits=patternHits(p,'pump').filter(e=>['vibration_rms_mms','pump_vol_eff_index'].includes(e.field))
+    const wear=p.trained&&p.events?.pump_wear?.state==='indicated'&&p.events?.pump_failure?.state!=='indicated'
+    let action='Check again under a similar load.'
+    if(inspect)action=!past?actionFor('pump',urgent)+'.':urgent?
+      'An urgent inspection was advised. Confirm it was done.':
+      'Book a pump inspection if it hasn’t been checked since this alert.'
+    const id=String(row.asset_id||p.asset_id||'').replace(/[^a-z0-9-]/gi,'')
+    return '<section class="pf-inspect pf-pump'+(urgent?' urgent':'')+'"><strong>'+safe(x.title)+'</strong>'+
+      (wear?'<span>Wear can slow lifting and digging under load.</span>':'')+
+      (x.forecast?'<span>'+safe(x.forecast)+'.</span>':'')+
+      (!hits.length&&x.reason?'<span>'+safe(x.reason)+'.</span>':'')+
+      hits.map(e=>pumpObservation(e,past)).join('')+
+      '<div class="pf-finding"><b>Next step</b><span>'+action+'</span></div>'+
+      (x.origin?'<small>'+safe(x.origin)+'</small>':'')+
+      '<details data-part="'+id+'-pump-checks"><summary>Details for the mechanic</summary>'+
+      '<div><b>First check</b> · '+safe(x.first)+'</div>'+checksHtml+'</details></section>'
+  }
   function guidance(p,row,key,past=false,history=[]){
     const x=diagnostic(p,row,key,past)
     const link=relationship(key,row,history)
     const comparison=link?'<div class="mut sm">'+safe(link)+'</div>':''
     if(!x)return comparison
-    return '<section class="pf-inspect"><strong>'+safe([x.title,x.forecast].filter(Boolean).join(' · '))+'</strong>'+comparison+
-      x.evidence.map(e=>'<div><b>'+safe(e.label)+'</b> · '+safe(e.reading)+'<br>'+safe(e.pattern)+'</div>').join('')+
+    const evidence=x.evidence.map(e=>'<div><b>'+safe(e.label)+'</b> · '+safe(e.reading)+'<br>'+safe(e.pattern)+'</div>').join('')
+    if(key==='pump')return pumpGuidance(p,row,x,past,evidence+comparison)
+    return '<section class="pf-inspect"><strong>'+safe([x.title,x.forecast].filter(Boolean).join(' · '))+'</strong>'+comparison+evidence+
       '<div><b>First check</b> · '+safe(x.first)+'</div>'+(x.origin?'<small>'+safe(x.origin)+'</small>':'')+'</section>'
   }
   function brief(m,now){
@@ -290,6 +327,9 @@ window.Hydraulics = (() => {
     // A fragment describes the children only. The container owns its attributes.
     const shell=container.cloneNode(false)
     shell.append(next)
+    const checks=container.querySelector('.pf-pump details[open]')
+    const replacement=shell.querySelector('.pf-pump details')
+    if(checks&&replacement&&checks.dataset.part===replacement.dataset.part)replacement.open=true
     sync(container,shell)
   }
   function serviceTime(p,c){

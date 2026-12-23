@@ -49,6 +49,16 @@
 .pf-inspect,.work-evidence{border-inline-start:3px solid var(--plan);margin-top:10px}
 .pf-inspect small,.pf-inspect div{color:var(--mut)}
 .pf-inspect b{color:var(--ink)}
+.pf-pump{gap:8px;padding-bottom:4px}
+.pf-pump.urgent{border-inline-start-color:var(--act)}
+.pf-pump>strong{font-size:16px;line-height:1.25}
+.pf-pump>.pf-finding{display:grid;grid-template-columns:5.4em 1fr;gap:8px;color:var(--ink)}
+.pf-pump details{border-top:1px solid var(--line)}
+.pf-pump summary{cursor:pointer;color:var(--lk,var(--ink));font-weight:600;line-height:1.4;padding:10px 0}
+.pf-pump details>div{margin-bottom:10px}
+@container (max-width:310px){
+ .pf-pump>.pf-finding{grid-template-columns:1fr;gap:2px}
+}
 .work-evidence div{white-space:pre-line}
 .early-risk:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:16px;background:var(--planb);color:var(--plant);border-color:var(--plan)}
 .early-risk[hidden]{display:none}
