@@ -704,11 +704,21 @@
       ${action}</article>`;
   }
 
+  const healthyLimit = 4;
+  let healthyExpanded = false;
   function ownerToday(all, rows) {
     const offline = all.filter(m => m.st === 'nd');
     const issues = rows.filter(r => r.m.st !== 'nd' && (isFault(r.m) || r.m.sensor || r.severity));
     const priority = issues.length ? issues.map(r => r.m) : all.filter(m => m.st !== 'nd');
     const current = (filt ? all.filter(m => cardStatus(m) === filt) : priority).sort(byRank);
+    const healthyOnly = filt === 'ok' || (!filt && !issues.length);
+    const extra = healthyOnly ? current.length - healthyLimit : 0;
+    const toggle = $('healthy-more');
+    toggle.hidden = extra <= 0;
+    if (toggle.hidden) healthyExpanded = false;
+    toggle.setAttribute('aria-expanded', String(healthyExpanded));
+    if (!toggle.hidden) toggle.textContent = healthyExpanded ? 'Show fewer healthy machines' : `Show ${extra} more healthy ${extra === 1 ? 'machine' : 'machines'}`;
+    const visible = extra > 0 && !healthyExpanded ? current.slice(0, healthyLimit) : current;
     const missing = filt ? [] : offline;
     const waiting = missing.length > 0 && !current.length;
     $('th').textContent = 'Today · ' + HC.CUST[U().customer].name;
@@ -717,7 +727,7 @@
     const foot = $('overview-foot');
     const markup = `<div class="acts"><a class="btn" href="#alerts">Alerts</a><a class="btn" href="#service">Service</a>${offline.length ? '<a class="btn" href="#units">Check units</a>' : ''}</div>`;
     if (foot.innerHTML !== markup && !foot.contains(document.activeElement)) foot.innerHTML = markup;
-    updateList('tc', current.map(m => machineCard(m)).join('') || `<p class="empty">${filt ? 'No machines match this condition.' : waiting ? 'Expand “Without current readings” below to check each machine.' : 'No machines in this selection. Check the site or <a href="#data">display settings</a>.'}</p>`);
+    updateList('tc', visible.map(m => machineCard(m)).join('') || `<p class="empty">${filt ? 'No machines match this condition.' : waiting ? 'Expand “Without current readings” below to check each machine.' : 'No machines in this selection. Check the site or <a href="#data">display settings</a>.'}</p>`);
     $('offline-list').hidden = !missing.length;
     $('offline-summary').textContent = 'Without current readings · ' + missing.length;
     updateList('offline-cards', missing.map(m => {
@@ -804,7 +814,8 @@
     board.classList.toggle('owner-board', !detailed);
     $('overview-foot').hidden = detailed;
     if (detailed) {
-      $('offline-list').hidden = $('reset-cards').hidden = true;
+      $('offline-list').hidden = $('reset-cards').hidden = $('healthy-more').hidden = true;
+      healthyExpanded = false;
       updateList('offline-cards', '');
     }
     $('cf-l').hidden = !adm;
@@ -1987,6 +1998,13 @@
       if (blockedOnly) { $('attention').focus({ preventScroll: true }); $('attention').scrollIntoView({ block: 'start' }); }
       return;
     }
+    if (t.id === 'healthy-more') {
+      healthyExpanded = !healthyExpanded;
+      today();
+      if (healthyExpanded) $('tc').children[healthyLimit]?.querySelector('a')?.focus();
+      else $('attention').focus();
+      return;
+    }
     if (t.id === 'reset-cards') { filt = ''; today(); $('attention').focus(); return; }
     if (t.dataset.f) { blockedOnly = false; filt = filt === t.dataset.f ? '' : t.dataset.f; today(); if (U().role === 'customer') { $('attention').focus({preventScroll:true}); if (matchMedia('(max-width:800px)').matches) $('attention').scrollIntoView({block:'start'}); } else if (filt) { $('fall').open = true; $('fall').scrollIntoView({ behavior: 'smooth', block: 'start' }); } return; }
     if (t.id === 'fc') { filt = ''; today(); return; }
@@ -2066,7 +2084,7 @@
     $('svc-request').replaceChildren();
     $('svc-report').replaceChildren();
     contacts.clear(); $('contact').close(); $('call-phone').value = ''; $('dial').removeAttribute('href');
-    af = 'open'; blockedOnly = false; query = ''; $('q').value = '';
+    af = 'open'; blockedOnly = false; healthyExpanded = false; query = ''; $('q').value = '';
     for (const id of ['ex-list', 'sl', 'gsite', 'hsl']) updateList(id, '');
     EX.reset(); gSel=gHi=gReg=gHea=pendingSite='';
     HC.auth.signOut(); productHealth('mechanic-health'); custF = ''; bk = { key: '', mech: '', date: '' }; jdOpen = '';
@@ -2085,7 +2103,7 @@
   $('cf').addEventListener('change', e => { custF = e.target.value; siteF = ''; render(); });
   $('so').addEventListener('change', e => { sortBy = e.target.value; today(); });
   $('cloud-only').addEventListener('click', () => { siteF = siteF === 'lab' ? '' : 'lab'; blockedOnly = false; filt = ''; today(); });
-  $('si').addEventListener('change', e => { siteF = e.target.value; today(); });
+  $('si').addEventListener('change', e => { siteF = e.target.value; healthyExpanded = false; today(); });
   $('rf').addEventListener('click', async () => { const b = $('rf'); b.disabled = true; try { await Promise.all([refreshFleet(),refreshExcavators()]); } finally { b.disabled = false; } render(); toast(`Updated at ${ft(nowD())}`); });
   $('hm').addEventListener('change', e => { hm = e.target.value; historyView(); });
   $('hf').addEventListener('change', e => { hf = e.target.value; historyView(); });

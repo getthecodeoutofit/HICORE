@@ -766,6 +766,7 @@ i.act{background:var(--act)}i.plan{background:var(--plan)}i.ok{background:var(--
 [data-v=today] .pg{--fleet-cols:4}
 .owner-board #tc,.quiet-grid{display:grid;grid-template-columns:repeat(var(--fleet-cols),minmax(0,1fr));gap:14px}
 .owner-board #tc:has(>.empty){grid-template-columns:1fr}
+#healthy-more{display:flex;margin:14px auto 0}
 .machine-card,.quiet-unit{display:flex;flex-direction:column;gap:10px;padding:16px;border:1px solid var(--cb);border-radius:14px;background:var(--sf);box-shadow:0 1px 3px rgba(var(--sh),.06);overflow-wrap:anywhere}
 .machine-card:before{height:3px}
 .machine-card .chip,.quiet-unit .chip{font-size:12px;padding:4px 8px}
