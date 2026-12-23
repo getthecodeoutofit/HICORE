@@ -16,7 +16,13 @@ for k,name in [('Live','live_readings'),('History','history_readings'),('Pred','
  add(k,'DynamoDB::Table',TableName=sub('${AWS::StackName}-'+name),BillingMode='PAY_PER_REQUEST',AttributeDefinitions=[dict(AttributeName=x,AttributeType=t) for x,t in keys],KeySchema=[dict(AttributeName=x,KeyType=y) for (x,_),y in zip(keys,['HASH','RANGE'])],**opt)
  export(k,ref(k));export(k+'Arn',attr(k))
 add('Dead','SQS::Queue',MessageRetentionPeriod=1209600)
-add('Notify','SNS::Topic',Subscription=[dict(Protocol='email',Endpoint=ref('Email'))])
+# System alarms are delivered to the dashboard monitor. Budget settings are separate.
+add('Notify','SNS::Topic')
+add('AlertDelivery','SNS::TopicPolicy',Topics=[ref('Notify')],PolicyDocument=dict(Version='2012-10-17',Statement=[
+ dict(Sid='DashboardAlarms',Effect='Allow',Principal=dict(Service='cloudwatch.amazonaws.com'),Action='sns:Publish',Resource=ref('Notify'),
+      Condition={'StringEquals':{'aws:SourceAccount':ref('AWS::AccountId')},'ArnLike':{'aws:SourceArn':sub('arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:${AWS::StackName}-*')}}),
+ dict(Sid='BudgetService',Effect='Allow',Principal=dict(Service='budgets.amazonaws.com'),Action='sns:Publish',Resource=ref('Notify'),
+      Condition={'StringEquals':{'aws:SourceAccount':ref('AWS::AccountId')}})]))
 add('Budget','Budgets::Budget',Budget=dict(BudgetType='COST',TimeUnit='MONTHLY',BudgetLimit=dict(Amount=40,Unit='USD')),NotificationsWithSubscribers=[dict(Notification=dict(NotificationType='ACTUAL',ComparisonOperator='GREATER_THAN',Threshold=80),Subscribers=[dict(SubscriptionType='EMAIL',Address=ref('Email'))])])
 add('Rest','Serverless::Api',StageName='prod',Auth=dict(ApiKeyRequired=True,AddApiKeyRequiredToCorsPreflight=False),Cors=dict(AllowOrigin=sub("'${Origin}'"),AllowMethods="'GET,OPTIONS'",AllowHeaders="'Content-Type,X-Api-Key'"))
 add('Access','ApiGateway::ApiKey',Enabled=True)

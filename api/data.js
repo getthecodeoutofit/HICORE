@@ -1,3 +1,4 @@
+import {operations} from '../frontend/api/_operations.js'
 import {GET as dashboard} from '../frontend/api/data.js'
 import { redis, archiveKey, configured } from "../store.js";
 const IDS = ["sim-01", "sim-02", "sim-03", "mvp-01"];
@@ -6,6 +7,7 @@ export default async function handler(req, res) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   if (req.method !== "GET") return res.status(405).json({ error: "Read only" });
   const { kind, machine } = req.query;
+  if (kind === 'operations') return operations(req,res);
   if (req.query.source === 'demo' || (kind === 'machines' && req.query.legacy !== '1') || ['fleet','status','socket','thresholds','assets','history','predictions'].includes(kind) || String(machine || '').startsWith('hicore-node-')) {
     if (req.query.source !== 'demo' && !process.env.HICORE_WS_URL && !process.env.HICORE_CLOUD_URL) {
       const nodes = Array.from({length:5},(_,i)=>({asset_id:'hicore-node-'+(i+1),live:null,history:[],prediction:null}))

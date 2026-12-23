@@ -53,9 +53,12 @@ select{color:var(--ink);background:var(--p);border:1px solid #44546a;padding:9px
 #signals button{overflow-wrap:anywhere}
 </style>
 <link rel="stylesheet" href="js/forecast-cards.css">
+<link rel="stylesheet" href="js/operations.css">
+<script defer src="js/operations.js"></script>
 </head>
 <body><main>
 <header><strong>HICORE</strong><span id="mode">Hydraulic monitoring</span><a href="https://hicore.vercel.app/#today">Open fleet dashboard</a></header>
+<aside hidden class="ops ops-alert" id="ops-banner" role="status"><span></span><a href="/#alerts">System alerts</a></aside>
 <div class="row"><div><h1>Hydraulic forecasts</h1><p class="small" id="subtitle"></p></div>
 <label>Machine<select id="asset"></select></label>
 <label id="viewLabel">View<select id="view"><option value="live">Live</option><option value="last">Last saved forecast</option></select></label>

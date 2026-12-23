@@ -18,6 +18,8 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 <link rel="stylesheet" href="js/excavators.css">
 <link rel="stylesheet" href="js/forecast-cards.css">
 <link rel="stylesheet" href="js/test-rig.css">
+<link rel="stylesheet" href="js/operations.css">
+<script defer src="js/operations.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -57,6 +59,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 </header>
 
 <main id="main">
+<aside hidden class="ops ops-alert" id="ops-banner" role="status"><span></span><a href="#alerts">System alerts</a></aside>
  <aside id="early-risk" hidden class="early-risk" aria-label="Maintenance warning">
   <div><b>Maintenance warning</b><span role="status" aria-live="polite" id="early-text"></span></div>
   <a class="btn" href="#alerts">View alerts</a>
@@ -254,6 +257,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 
 <section class="view" data-v="alerts"><div class="wrap pg">
  <h1>Alerts</h1>
+ <section id="ops-panel" class="ops" aria-label="System alerts" aria-live="polite">Checking system status…</section>
  <div class="seg" id="af" role="group" aria-label="Show alerts"></div>
  <div id="al"></div>
 </div></section>
