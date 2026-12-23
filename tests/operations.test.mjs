@@ -41,3 +41,46 @@ test('dashboard banner activates, clears and reports an unavailable check', asyn
   assert.equal(banner.hidden,false)
   assert.match(span.textContent,/unavailable/)
 })
+
+test('fleet banner follows the displayed view and role when #alerts is redirected', async()=>{
+  const src=readFileSync(new URL('../frontend/js/operations.js', import.meta.url),'utf8')
+  const link={}, span={}, banner={querySelector:s=>s==='a'?link:span}
+  let restricted=true, onAlerts=false, navigate, poll
+  const panel={
+    closest:s=>s==='.view.on' && onAlerts ? {} : null,
+    querySelector:()=>null,
+    replaceChildren:box=>{panel.rows=box.rows}
+  }
+  const document={
+    hidden:false, addEventListener(){},
+    getElementById:id=>id==='ops-banner'?banner:panel,
+    querySelector:s=>s==='#nav a[href="#alerts"][hidden]' && restricted ? {} : null,
+    createDocumentFragment:()=>({rows:[],append(node){this.rows.push(node.textContent)}}),
+    createElement:()=>({append(){}})
+  }
+  const snapshot=decode([alarms,queue],now)
+  vm.runInNewContext(src,{
+    document, location:{hash:'#alerts'}, AbortSignal,
+    fetch:async()=>({ok:true,json:async()=>snapshot}),
+    addEventListener:(name,fn)=>{if(name==='hashchange')navigate=fn},
+    setInterval:fn=>{poll=fn}
+  })
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(banner.hidden,false)
+  assert.equal(link.hidden,true)
+  assert.match(span.textContent,/Failed messages/)
+  restricted=false
+  navigate()
+  assert.equal(link.hidden,false)
+  onAlerts=true
+  navigate()
+  assert.equal(banner.hidden,true)
+  assert.ok(panel.rows.some(row=>row?.includes('93 pending')))
+  snapshot.checks.at(-1).state='OK'
+  snapshot.counts.open=0
+  await poll()
+  assert.ok(panel.rows.includes('All seven delivery checks passed'))
+  onAlerts=false
+  navigate()
+  assert.equal(banner.hidden,true)
+})

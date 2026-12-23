@@ -4,3 +4,4 @@
 .ops a{white-space:nowrap;text-decoration:underline;color:var(--lk,var(--blue))}
 .ops-issue{font-weight:650}.ops summary{cursor:pointer;font-weight:600}.ops details{margin-top:10px}.ops details p{font-size:13px}
 #main>.ops-alert{margin:10px clamp(12px,3vw,42px)}
+body.out #ops-banner, #main:has(.view.on[data-v="alerts"]) #ops-banner{display:none}

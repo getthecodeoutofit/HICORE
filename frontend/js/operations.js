@@ -18,7 +18,11 @@
     const message = !d ? 'Unable to verify data delivery. Retrying automatically.' :
       active.length ? 'Some readings or forecasts may be delayed.' : queue.open ? queue.open+' failed messages awaiting recovery.' :
       unknown.length ? unknown.map(c=>names[c.id]).join(', ') : ''
-    const show=!!title && !(panel && location.hash==='#alerts')
+    // The fleet router can redirect #alerts to a role's home page. Only hide
+    // the warning when the panel is actually displayed. Keep the standalone
+    // forecast page's link back to the dashboard.
+    if(panel)banner.querySelector('a').hidden=!!document.querySelector('#nav a[href="#alerts"][hidden]')
+    const show=!!title && !panel?.closest('.view.on')
     banner.hidden=!show
     if(show){
       const copy=title+' · '+message
