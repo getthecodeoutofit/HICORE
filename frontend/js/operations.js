@@ -3,6 +3,7 @@
   const names = {IngestErrors:'Sensor intake',AggregateErrors:'Reading summaries',PredictErrors:'Forecast generation',
     ReadErrors:'Dashboard data',SocketErrors:'Live connection',PushErrors:'Live updates',Rejected:'Failed messages'}
   const date = n => new Date(n).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hour12:false})
+  if(panel)document.getElementById('ops-details').open=matchMedia('(min-width: 1060px)').matches
   let busy=false, last=null, data=null
   function draw(d) {
     data=d
@@ -11,10 +12,6 @@
     const queue=d?.counts || {}
     const title=!d?'System status unavailable':active.length?active.map(c=>names[c.id]).join(' · '):
       queue.open?'Recovery pending':unknown.length?'Some system checks are unavailable':''
-    const notes=[]
-    if (queue.open) notes.push(queue.open+' pending')
-    if (queue.quarantined) notes.push(queue.quarantined+' set aside for review')
-    if (queue.recovered) notes.push(queue.recovered+' resolved')
     const message = !d ? 'Unable to verify data delivery. Retrying automatically.' :
       active.length ? 'Some readings or forecasts may be delayed.' : queue.open ? queue.open+' failed messages awaiting recovery.' :
       unknown.length ? unknown.map(c=>names[c.id]).join(', ') : ''
@@ -32,37 +29,58 @@
     const key=JSON.stringify(d)
     if(last===key)return
     last=key
+    const ok=d?.checks.filter(c=>c.state==='OK') || []
+    const tone=!d?'unknown':active.length?'danger':queue.open||unknown.length?'warn':'pass'
+    panel.dataset.tone=tone
+    const status=document.getElementById('ops-status')
+    const summary=!d?title: [
+      ...active.map(c=>names[c.id]+' · Action needed'),
+      ...(queue.open?[queue.open+' pending']:[]),
+      ...(unknown.length?[unknown.length+' unavailable']:[])
+    ].join(' · ') || 'All delivery checks passed'
+    if(status.textContent!==summary)status.textContent=summary
+    const ring=document.getElementById('ops-ring')
+    ring.textContent=d?ok.length+'/'+d.checks.length:'–'
+    ring.style.setProperty('--portion',d?(100*ok.length/d.checks.length)+'%':'0%')
+    const body=document.getElementById('ops-body')
     const box=document.createDocumentFragment()
-    function row(tag,txt,cls='') {
-      const node=document.createElement(tag)
-      node.className=cls;node.textContent=txt;box.append(node)
+    function node(parent,tag,cls,txt) {
+      const el=document.createElement(tag)
+      el.className=cls
+      if(txt!==undefined)el.textContent=txt
+      parent.append(el)
+      return el
     }
-    row('h2','System alerts')
-    row('p',title || 'All seven delivery checks passed',title?'ops-issue':'')
-    if(!d)row('p',message)
+    if(!d)node(box,'p','ops-note',message)
     else {
-      row('p','Last checked '+date(d.checked)+(notes.length?' · '+notes.join(' · '):''),'ops-sub')
-      for(const c of [...active,...unknown])
-        row('p',names[c.id]+(c.state==='ALARM'?' · Action needed':' · No recent status')+' · '+date(c.changed))
-      if (d.replay) {
-        const r=d.replay
-        row('p','Historical replay · '+date(r.from)+' – '+date(r.to)+' · '+r.forecasts+
-          ' reconstructed forecasts and '+r.warmup+' warm-up readings. Live predictions are unchanged.','ops-sub')
+      const header=node(box,'div','ops-section')
+      node(header,'h2','','Delivery checks')
+      node(header,'span','ops-date','Checked '+date(d.checked))
+      const list=node(box,'ul','ops-list')
+      for(const c of [...active,...unknown,...ok]) {
+        const item=node(list,'li','ops-'+c.state)
+        node(item,'span','ops-name',names[c.id])
+        node(item,'span','ops-time',(c.state==='OK'?'Since ':c.state==='ALARM'?'Failed since ':'Unknown since ')+date(c.changed))
       }
-      const ok=d.checks.filter(c=>c.state==='OK').sort((a,b)=>b.changed-a.changed)
-      if(ok.length) {
-        const details=document.createElement('details')
-        const header=document.createElement('summary')
-        header.textContent='Passing checks ('+ok.length+')';details.append(header)
-        details.open=!!panel.querySelector('details[open]')
-        for(const c of ok) {
-          const p=document.createElement('p')
-          p.textContent=names[c.id]+' · OK since '+date(c.changed);details.append(p)
-        }
-        box.append(details)
+      node(box,'h2','ops-recovery','Message recovery')
+      const counts=node(box,'div','ops-counts')
+      for(const [key,label] of [['recovered','Resolved'],['open','Pending'],['quarantined','For review']]){
+        const counter=node(counts,'div',queue[key]?'ops-'+key:'')
+        node(counter,'strong','',queue[key])
+        node(counter,'span','',label)
+      }
+      if(d.replay) {
+        const r=d.replay
+        const replay=node(box,'details','ops-replay')
+        replay.open=!!body.querySelector('.ops-replay[open]')
+        node(replay,'summary','','Historical replay')
+        node(replay,'p','ops-range',date(r.from)+' – '+date(r.to))
+        node(replay,'p','',r.forecasts+' reconstructed forecasts and '+r.warmup+' warm-up readings. Live predictions are unchanged.')
       }
     }
-    panel.replaceChildren(box)
+    const restoreFocus=body.contains(document.activeElement)
+    body.replaceChildren(box)
+    if(restoreFocus)body.querySelector('.ops-replay summary')?.focus({preventScroll:true})
   }
   async function poll(){
     if(document.hidden||busy)return

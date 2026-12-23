@@ -255,11 +255,30 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  <div id="mkl"></div>
 </div></section>
 
-<section class="view" data-v="alerts"><div class="wrap pg">
- <h1>Alerts</h1>
- <section id="ops-panel" class="ops" aria-label="System alerts" aria-live="polite">Checking system status…</section>
- <div class="seg" id="af" role="group" aria-label="Show alerts"></div>
- <div id="al"></div>
+<section class="view" data-v="alerts"><div class="wrap pg alert-page">
+ <div class="alert-head">
+  <h1>Alerts</h1>
+  <label class="alert-search">
+   <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg>
+   <input id="alert-query" type="search" placeholder="Search machine, site or issue" aria-label="Search alerts by machine, site or issue" autocomplete="off">
+  </label>
+ </div>
+ <div class="alert-layout">
+  <section id="ops-panel" aria-label="System health">
+   <details id="ops-details">
+    <summary>
+     <span id="ops-ring" aria-hidden="true">–</span>
+     <span class="ops-label"><strong>System health</strong><span id="ops-status" role="status">Checking delivery…</span></span>
+     <svg class="ops-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+    </summary>
+    <div id="ops-body"></div>
+   </details>
+  </section>
+  <section class="alert-feed" aria-label="Machine alerts">
+   <div id="af" role="group" aria-label="Show alerts"></div>
+   <div id="al"></div>
+  </section>
+ </div>
 </div></section>
 
 <section class="view" data-v="service"><div class="wrap pg">

@@ -46,21 +46,22 @@ test('fleet banner follows the displayed view and role when #alerts is redirecte
   const src=readFileSync(new URL('../frontend/js/operations.js', import.meta.url),'utf8')
   const link={}, span={}, banner={querySelector:s=>s==='a'?link:span}
   let restricted=true, onAlerts=false, navigate, poll
-  const panel={
-    closest:s=>s==='.view.on' && onAlerts ? {} : null,
-    querySelector:()=>null,
-    replaceChildren:box=>{panel.rows=box.rows}
-  }
+  const element=()=>({
+    children:[],dataset:{},style:{setProperty(){}},contains:()=>false,querySelector:()=>null,
+    append(child){this.children.push(child)},replaceChildren(fragment){this.children=fragment.children}
+  })
+  const panel={...element(),closest:s=>s==='.view.on' && onAlerts ? {} : null}
+  const status=element(), ring=element(), body=element(), details=element()
+  const byId={'ops-banner':banner,'ops-panel':panel,'ops-status':status,'ops-ring':ring,'ops-body':body,'ops-details':details}
   const document={
     hidden:false, addEventListener(){},
-    getElementById:id=>id==='ops-banner'?banner:panel,
+    getElementById:id=>byId[id],
     querySelector:s=>s==='#nav a[href="#alerts"][hidden]' && restricted ? {} : null,
-    createDocumentFragment:()=>({rows:[],append(node){this.rows.push(node.textContent)}}),
-    createElement:()=>({append(){}})
+    createDocumentFragment:element, createElement:element
   }
   const snapshot=decode([alarms,queue],now)
   vm.runInNewContext(src,{
-    document, location:{hash:'#alerts'}, AbortSignal,
+    document, location:{hash:'#alerts'}, AbortSignal, matchMedia:()=>({matches:false}),
     fetch:async()=>({ok:true,json:async()=>snapshot}),
     addEventListener:(name,fn)=>{if(name==='hashchange')navigate=fn},
     setInterval:fn=>{poll=fn}
@@ -75,12 +76,63 @@ test('fleet banner follows the displayed view and role when #alerts is redirecte
   onAlerts=true
   navigate()
   assert.equal(banner.hidden,true)
-  assert.ok(panel.rows.some(row=>row?.includes('93 pending')))
+  assert.equal(details.open,false)
+  assert.match(status.textContent,/93 pending/)
+  assert.equal(ring.textContent,'6/7')
+  assert.equal(panel.dataset.tone,'danger')
+  assert.equal(body.children[1].children.length,7)
   snapshot.checks.at(-1).state='OK'
   snapshot.counts.open=0
   await poll()
-  assert.ok(panel.rows.includes('All seven delivery checks passed'))
+  assert.equal(status.textContent,'All delivery checks passed')
+  assert.equal(ring.textContent,'7/7')
+  assert.equal(panel.dataset.tone,'pass')
+  snapshot.checks[0].state='INSUFFICIENT_DATA'
+  await poll()
+  assert.match(status.textContent,/1 unavailable/)
+  assert.equal(panel.dataset.tone,'warn')
+  snapshot.checks[0].state='OK'
+  await poll()
   onAlerts=false
   navigate()
   assert.equal(banner.hidden,true)
+})
+
+test('alert search respects the selected filter, priority and machine actions',()=>{
+  const src=readFileSync(new URL('../frontend/js/app.js',import.meta.url),'utf8')
+  const input={value:'',addEventListener(type,fn){this[type]=fn}}
+  const tabs={contains:()=>false}, result={}
+  const items=[
+    {id:'a',s:'new',st:'nd',m:'EX-1',msg:'No readings',live:true},
+    {id:'b',s:'seen',st:'act',m:'EX-2',msg:'Pump wear',live:true,f:'pump'},
+    {id:'c',s:'closed',st:'plan',m:'EX-3',msg:'Filter'}
+  ]
+  const frame={
+    document:{}, $:id=>id==='af'?tabs:input, alerts:()=>items.slice(), machineName:id=>id,
+    byId:key=>({key}), site:m=>({short:m.key==='EX-1'?'Pune':'Chennai'}),
+    jobOf:()=>false, U:()=>({role:'customer'}), S:{jobs:[]}, siteF:'',
+    esc:v=>v||'', SN:{nd:'No data',act:'Act now',plan:'Plan service'}, IC:{},
+    updateList:(id,markup)=>{result[id]=markup}
+  }
+  const section=src.slice(src.indexOf("  let af = 'open'"),src.indexOf('  /* ================= SERVICE:'))
+  vm.runInNewContext(section,frame)
+  input.input()
+  assert.ok(result.al.indexOf('EX-2')<result.al.indexOf('EX-1'))
+  assert.match(result.al,/data-ack="a"/)
+  assert.match(result.al,/Check the unit/)
+  assert.match(result.al,/data-bk="EX-2"/)
+  assert.doesNotMatch(result.al,/EX-3/)
+  input.value='pUnE'
+  input.input()
+  assert.match(tabs.innerHTML,/Open <span>1/)
+  assert.doesNotMatch(result.al,/EX-2/)
+  vm.runInNewContext("af='high';alertsView()",frame)
+  assert.match(result.al,/Clear search/)
+  input.value='pump'
+  input.input()
+  assert.match(result.al,/Pump wear/)
+  input.value='EX-3'
+  vm.runInNewContext("af='closed';alertsView()",frame)
+  assert.match(result.al,/Filter/)
+  assert.doesNotMatch(result.al,/data-ack|data-bk/)
 })

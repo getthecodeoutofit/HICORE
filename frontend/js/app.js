@@ -409,7 +409,7 @@
     if (open.size) for (const el of box.querySelectorAll('details[data-readings]')) el.open = open.has(el.dataset.readings);
     if (key) {
       const next = [...box.querySelectorAll('article,li')].find(x => x.querySelector('a')?.hash === key);
-      (next?.querySelectorAll('a,button,summary')[index] || $(id === 'tc' ? 'attention' : 'gq')).focus({ preventScroll: true });
+      (next?.querySelectorAll('a,button,summary')[index] || $(id === 'al' ? 'alert-query' : id === 'tc' ? 'attention' : 'gq')).focus({ preventScroll: true });
     }
   }
 
@@ -1147,19 +1147,64 @@
   /* ================= ALERTS ================= */
   let af = 'open';
   const SL = { new: 'New', seen: 'Seen', job: 'Job booked', closed: 'Closed' };
+  const alertQuery = $('alert-query');
+  const offlineIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="m3 3 18 18M2 8a16 16 0 0 1 3-2m4-1.8A16 16 0 0 1 22 8M5 12a11 11 0 0 1 4-2.4M14 9a11 11 0 0 1 5 3M8.5 16a5 5 0 0 1 6.3-.7M12 20h.01"/></svg>';
+  alertQuery.addEventListener('input', alertsView);
   function alertsView() {
-    const all = alerts(), high = all.filter(a => a.live && a.st === 'act' && a.s !== 'closed' && (!siteF || byId(a.m)?.s === siteF)), o = all.filter(a => a.s !== 'closed').length;
-    $('af').innerHTML = [['open', `Open (${o})`], ['high', `Cloud high (${high.length})`], ['closed', `Closed (${all.length - o})`], ['all', 'All']].map(([k, t]) => `<button type="button" data-af="${k}" aria-pressed="${af === k}">${t}</button>`).join('');
-    const list = af === 'high' ? high : all.filter(a => af === 'all' || (af === 'open' ? a.s !== 'closed' : a.s === 'closed')).sort((a,b) => Number(b.st==='act')-Number(a.st==='act'));
-    $('al').innerHTML = list.map(a => {
+    const term = alertQuery.value.trim().toLowerCase();
+    const all = alerts().filter(a => {
+      if (!term) return true;
+      const m = byId(a.m);
+      return [a.m, machineName(a.m), m && site(m).short, m && U()?.role === 'admin' && custOf(m).name,
+        a.msg, a.job, SN[a.st], SL[a.s]].filter(Boolean).join(' ').toLowerCase().includes(term);
+    });
+    const open = all.filter(a => a.s !== 'closed');
+    const high = open.filter(a => a.live && a.st === 'act' && (!siteF || byId(a.m)?.s === siteF));
+    const groups = {open, high, closed:all.filter(a => a.s === 'closed'), all};
+    const labels = {open:'Open',high:'Cloud high',closed:'Closed',all:'All'};
+    const filters = Object.keys(labels).map(k =>
+      `<button type="button" data-af="${k}" aria-pressed="${af === k}">${labels[k]} <span>${groups[k].length}</span></button>`
+    ).join('');
+    const tabs = $('af');
+    if (tabs.innerHTML !== filters) {
+      const tab = tabs.contains(document.activeElement) && document.activeElement.dataset.af;
+      tabs.innerHTML = filters;
+      if (tab) tabs.querySelector('[data-af="'+tab+'"]')?.focus({preventScroll:true});
+    }
+    const list = (groups[af] || open).sort((a,b) => Number(b.st==='act')-Number(a.st==='act'));
+    const rows = list.map(a => {
       const m = byId(a.m), j = a.job && S.jobs.find(x => x.id === a.job), key = m ? m.key : a.m.toLowerCase();
+      const href = '#m-'+esc(key);
+      const where = m ? [site(m).short, U()?.role === 'admin' ? custOf(m).name : ''].filter(Boolean).join(' · ') : '';
+      const when = a.t ? `<time datetime="${a.t.toISOString()}">${a.live && a.st === 'nd' ? 'Last reading · ' : ''}${fd(a.t)}, ${ft(a.t)}</time>` : '<span>Awaiting data</span>';
+      const job = j ? esc(j.id)+ ' · ' + (j.s === 'done' ? 'Completed '+fd(pd(j.done))+' by '+esc(j.who) : j.s === 'sched' ? esc(j.who)+', '+fd(pd(j.due)) : 'Waiting to be booked') : '';
       let b = '';
-      if (a.s === 'new') b += `<button class="btn" type="button" data-ack="${esc(a.id)}">Mark as seen</button>`;
+      if (a.s === 'new') b += `<button class="btn" type="button" data-ack="${esc(a.id)}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m2 10 4 4 8-9M10 13l1 1 7-8"/></svg>Mark as seen</button>`;
       if (a.s !== 'closed' && !a.job && a.f && m && !jobOf(m)) b += `<button class="btn pri" type="button" data-bk="${esc(key)}">Book a mechanic</button>`;
-      if (a.st === 'nd' && a.s !== 'closed') b += `<a class="btn" href="#m-${esc(key)}">Check the unit</a>`;
-      if (a.st === 'sc' && a.s !== 'closed') b += `<a class="btn" href="#m-${esc(key)}">See the sensor</a>`;
-      return `<div class="al">${a.t ? `<time datetime="${a.t.toISOString()}">${a.live && a.st === 'nd' ? 'Last reading · ' : ''}${fd(a.t)}, ${ft(a.t)}</time>` : '<span>Awaiting data</span>'}<div><p style="margin:0 0 4px">${chip(a.st)} <a href="#m-${esc(key)}"><b>${esc(machineName(a.m))}</b></a> <span class="sm mut">${m ? esc(site(m).short) + ((U() || {}).role === 'admin' ? ' · ' + esc(custOf(m).name) : '') : ''}</span>${a.pat ? ' <span class="pill pt">Fleet pattern</span>' : ''}</p><p class="msg">${esc(a.msg)}</p><p class="sm mut" style="margin:0"><span class="pill">${SL[a.s] || a.s}</span>${j ? ` ${esc(j.id)}: ${j.s === 'done' ? 'done ' + fd(pd(j.done)) + ' by ' + esc(j.who) : j.s === 'sched' ? esc(j.who) + ', ' + fd(pd(j.due)) : 'waiting to be booked'}` : ''}</p></div><div class="acts">${b}</div></div>`;
-    }).join('') || '<p class="mut">No alerts here.</p>';
+      if (a.st === 'nd' && a.s !== 'closed') b += `<a class="btn" href="${href}">Check the unit</a>`;
+      if (a.st === 'sc' && a.s !== 'closed') b += `<a class="btn" href="${href}">See the sensor</a>`;
+      return `<article class="al alert-row" data-kind="${esc(a.st)}" data-state="${esc(a.s)}">
+        <div class="alert-icon">${a.st === 'nd' ? offlineIcon : IC[a.st] || ''}</div>
+        <div class="alert-content">
+          <div class="alert-meta">
+            <a class="alert-unit" href="${href}">${esc(machineName(a.m))}</a>
+            <span class="alert-level">${esc(SN[a.st])}</span>
+            ${a.pat ? '<span class="pill pt">Fleet pattern</span>' : ''}
+            <span class="alert-date">${when}</span>
+          </div>
+          ${where ? `<div class="alert-site"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M17 8c0 5-7 10-7 10S3 13 3 8a7 7 0 0 1 14 0Z"/><circle cx="10" cy="8" r="2.3"/></svg>${esc(where)}</div>` : ''}
+          <p class="msg">${esc(a.msg)}</p>
+          <div class="alert-foot">
+            <div class="alert-progress"><span>${esc(SL[a.s] || a.s)}</span>${job ? `<span>${job}</span>` : ''}</div>
+            ${b ? `<div class="acts">${b}</div>` : ''}
+          </div>
+        </div>
+      </article>`;
+    }).join('');
+    const empty = term ? 'No matching alerts' : ({open:'No open alerts',high:'No high-priority cloud alerts',closed:'No closed alerts',all:'No alerts'})[af];
+    const content = rows || `<div class="alert-empty" role="status">${empty}${term ? '<button type="button" class="btn" data-clear-alerts>Clear search</button>' : ''}</div>`;
+    updateList('al', content);
+
   }
 
   /* ================= SERVICE: booking a mechanic and recording a job done ================= */
@@ -1981,7 +2026,7 @@
 
   /* ================= BUTTONS ================= */
   document.addEventListener('click', e => {
-    if (e.target.closest('[data-high]')) { af = e.target.closest('[data-high]').dataset.high || 'high'; if(location.hash === '#alerts') alertsView(); return; }
+    if (e.target.closest('[data-high]')) { alertQuery.value = ''; af = e.target.closest('[data-high]').dataset.high || 'high'; if(location.hash === '#alerts') alertsView(); return; }
     if (e.target.closest('[data-blocked]')) {
       blockedOnly = true; filt = ''; siteF = ''; query = ''; $('q').value = ''; return;
     }
@@ -2037,6 +2082,7 @@
     if (t.id === 'reset-cards') { filt = ''; today(); $('attention').focus(); return; }
     if (t.dataset.f) { blockedOnly = false; filt = filt === t.dataset.f ? '' : t.dataset.f; today(); if (U().role === 'customer') { $('attention').focus({preventScroll:true}); if (matchMedia('(max-width:800px)').matches) $('attention').scrollIntoView({block:'start'}); } else if (filt) { $('fall').open = true; $('fall').scrollIntoView({ behavior: 'smooth', block: 'start' }); } return; }
     if (t.id === 'fc') { filt = ''; today(); return; }
+    if (t.hasAttribute('data-clear-alerts')) { alertQuery.value = ''; alertsView(); alertQuery.focus(); return; }
     if (t.dataset.af) { af = t.dataset.af; alertsView(); return; }
     if (t.dataset.ack) { const a = alerts().find(x => x.id === t.dataset.ack); if (!a) return; S.alertState[a.id] = Object.assign({}, S.alertState[a.id], { s: 'seen' }); save(); render(); toast(`${machineName(a.m)} alert marked as seen`); return; }
     /* Service: open the booking panel on the machine's page, pick a mechanic's day, cancel, confirm, job done. */
@@ -2113,7 +2159,7 @@
     $('svc-request').replaceChildren();
     $('svc-report').replaceChildren();
     contacts.clear(); $('contact').close(); $('call-phone').value = ''; $('dial').removeAttribute('href');
-    af = 'open'; blockedOnly = false; healthyExpanded = false; query = ''; $('q').value = '';
+    af = 'open'; alertQuery.value = ''; updateList('al', ''); blockedOnly = false; healthyExpanded = false; query = ''; $('q').value = '';
     for (const id of ['ex-list', 'sl', 'gsite', 'hsl']) updateList(id, '');
     EX.reset(); gSel=gHi=gReg=gHea=pendingSite='';
     HC.auth.signOut(); productHealth('mechanic-health'); custF = ''; bk = { key: '', mech: '', date: '' }; jdOpen = '';
