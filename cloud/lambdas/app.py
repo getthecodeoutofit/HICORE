@@ -57,23 +57,51 @@ def aggregate(e,ctx):
   try:table('Features').put_item(Item=item(f),ConditionExpression='attribute_not_exists(#n) OR #n < :n',ExpressionAttributeNames={'#n':'count'},ExpressionAttributeValues={':n':f['count']})
   except ClientError as err:
    if err.response['Error']['Code']!='ConditionalCheckFailedException':raise
-def predict(e,ctx):
- from hydraulic.runtime import infer
- for a in changed(e):
+def score_asset(a):
+ from hydraulic.adaptive import live_forecast
+ pred=table('Pred')
+ key=dict(asset_id='calibration#'+a,ts_epoch_ms=0)
+ for attempt in range(3):
+  old=native(pred.get_item(Key=key,ConsistentRead=True).get('Item',{}))
   batch=rows('Features',a,3)
-  if not batch:continue
-  if 'window7' not in batch[-1]:continue
-  result=infer(batch,env.get('HICORE_MODEL_PATH','/var/task/hydraulic/weights'));ts=result['ts_epoch_ms']
-  try:table('Pred').put_item(Item=item(result),ConditionExpression='attribute_not_exists(asset_id)')
-  except ClientError as err:
-   if err.response['Error']['Code']!='ConditionalCheckFailedException':raise
-  try:table('Pred').put_item(Item=item(dict(result,ts_epoch_ms=0,observed_ms=ts)),ConditionExpression='attribute_not_exists(observed_ms) OR observed_ms <= :t',ExpressionAttributeValues={':t':ts})
-  except ClientError as err:
-   if err.response['Error']['Code']=='ConditionalCheckFailedException':continue
+  if not batch or 'window7' not in batch[-1]:return
+  state,result=live_forecast(batch,env.get('HICORE_MODEL_PATH','/var/task/hydraulic/weights'),old.get('state'))
+  if result is None:return
+  ts=result['ts_epoch_ms']
+  def put(row,condition,**kwargs):
+   return {'Put':dict(TableName=env['Pred'],Item={k:TypeSerializer().serialize(v) for k,v in item(row).items()},
+                      ConditionExpression=condition,**kwargs)}
+  guard='attribute_not_exists(asset_id)'
+  values={}
+  if old:
+   guard='observed_ms = :old'
+   values=dict(ExpressionAttributeValues={':old':{'N':str(old['observed_ms'])}})
+  writes=[put(dict(key,state=state,observed_ms=ts),guard,**values),
+          put(result,'attribute_not_exists(asset_id)'),
+          put(dict(result,ts_epoch_ms=0),'attribute_not_exists(observed_ms) OR observed_ms < :ts',
+              ExpressionAttributeValues={':ts':{'N':str(ts)}})]
+  try:
+   # Use the low-level client. Resource transformations would re-encode the attributes.
+   boto3.client('dynamodb').transact_write_items(TransactItems=writes)
+  except ClientError as ex:
+   reasons=ex.response.get('CancellationReasons',[])
+   if any(r.get('Code') in ('ConditionalCheckFailed','TransactionConflict') for r in reasons):
+    if len(reasons)>1 and any(r.get('Code')=='ConditionalCheckFailed' for r in reasons[1:]):return
+    continue
    raise
+  return batch[-1],result
+ raise RuntimeError('Concurrent updates to live calibration')
+
+
+def predict(e,ctx):
+ for a in changed(e):
+  scored=score_asset(a)
+  if not scored:continue
+  last,result=scored
+  ts=result['ts_epoch_ms']
   # Physical equipment receives measured warnings only during synthetic validation.
   bench=a==assets[0]
-  alert=dict(profile_hash=HASH,status=batch[-1].get('measured_status','warning') if bench else result['status'],
+  alert=dict(profile_hash=HASH,status=last.get('measured_status','warning') if bench else result['status'],
              components={} if bench else result['components'],ts_epoch_ms=ts)
   boto3.client('iot-data',endpoint_url='https://'+env['Endpoint']).publish(topic='hicore/'+a+'/alerts',qos=1,payload=json.dumps(alert).encode())
 def latest(a):

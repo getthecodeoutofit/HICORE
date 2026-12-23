@@ -91,9 +91,9 @@ def severity(row,k):
         if sig==F[5] and (not row.get('pump_on') or row[F[0]]<40 and row[F[5]]<P['bypass']):continue
         a,b,d=T[sig];rank=max(rank,2 if (row[sig]-b)*d>=0 else int((row[sig]-a)*d>=0))
     return rank
-def infer(batch,folder):
+def infer(batch,folder,*,hold=None):
     last=batch[-1];ms=last['observed_ms']
-    obs,reason=window(batch)
+    obs,reason=(None,hold) if hold else window(batch)
     res=dict(asset_id=last['asset_id'],profile_hash=HASH,thresholds_hash=TH,ts_epoch_ms=ms,observed_ms=ms,stream=last.get('stream',''),
         synthetic_training=True,field_validated=False,model_version='seven-warmup',trained=False,curve=[],events={},components={})
     res.update(window_s=30,patterns=patterns(batch))

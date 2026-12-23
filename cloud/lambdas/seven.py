@@ -1,11 +1,50 @@
 """Normalize the eight-field IoT packet. Identity comes from the rule's topic."""
 import math
 from config.core import A,F,HASH,TH,P,S,T,iso,interp,viscosity,levels
+
+
+def homogeneous_tail(prior, last):
+    """Only compare consecutive samples of this same machine, mode and firmware."""
+    out = []
+    ts = last['ts_epoch_ms']
+    for r in reversed(prior):
+        if (any(r.get(k) != last.get(k) for k in ('asset_id', 'source', 'fw_version'))
+                or r.get('profile_hash') != HASH or r.get('thresholds_hash') != TH
+                or not 0 < ts - r['ts_epoch_ms'] <= 15000):
+            break
+        out.append(r)
+        ts = r['ts_epoch_ms']
+    return out[::-1]
+
+
+def stalled(last, prior):
+    """A steady channel alone is not proof of a disconnect at constant load."""
+    rows = prior[-20:] + [last]
+    if len(rows) < 21 or any(not r.get('pump_on') or r.get('can_fault')
+                            or r.get('sensor_ok') != 127 for r in rows):
+        return set()
+    span = {k: max(r[k] for r in rows) - min(r[k] for r in rows) for k in F}
+    _, flow, _, _, vib, drop, load = F
+    if not any(span.values()):
+        return set(F)
+    stuck = set()
+    # The level, optical code and temperature can legitimately hold. Check
+    # dynamic signals only when there is a substantial independent excitation.
+    if span[load] >= 60 and span[vib] >= .5 and span[flow] == 0:
+        stuck.add(flow)
+    if span[flow] >= 50 and span[drop] == 0 and min(r[drop] for r in rows) < P['bypass']:
+        stuck.add(drop)
+    if span[load] >= 60 and span[flow] >= 50 and span[vib] == 0 and last[vib] == 0:
+        stuck.add(vib)
+    return stuck
+
+
 def compact(event, prior):
     asset=event['topic_asset']
     if set(event)!=set(F+['ts_epoch_ms','topic_asset','received']): raise ValueError('seven fields and ts_epoch_ms required')
     ms=event['ts_epoch_ms']
     if type(ms)!=int or ms<=0 or not -5000<=event['received']-ms<=300000:raise ValueError('stale or invalid timestamp')
+    prior=homogeneous_tail(prior,dict(asset_id=asset,source='real' if asset=='hicore-node-1' else 'sim',fw_version='compact-7-v1',ts_epoch_ms=ms))
     invalid=[]
     event=dict(event)
     for k in F:
@@ -19,7 +58,11 @@ def compact(event, prior):
     visc=viscosity(t);expected=interp(p,P['expected_flow'])
     running=q>0 and p>0
     issues=['invalid:'+k for k in invalid]
-    if len(prior)>=15 and running and all(all(r.get(k)==row[k] for k in F) for r in prior[-15:]):issues.append('flat:flow_lpm')
+    if running and not invalid:
+        frozen=stalled(dict(row,pump_on=True,sensor_ok=127),prior)
+        if len(prior)>=15 and all(all(r.get(k)==row[k] for k in F) and r.get('sensor_ok')==127 for r in prior[-15:]):
+            frozen.update(F)
+        issues.extend('flat:'+k for k in F if k in frozen)
     row.update(asset_id=asset,machine_id=asset,device_id=asset,ts_epoch_ms=ms,timestamp=iso(ms),
         source='real' if asset=='hicore-node-1' else 'sim',fw_version='compact-7-v1',
         units_profile=S['profile'],scaling_profile=S['profile'],profile_hash=HASH,thresholds_hash=TH,

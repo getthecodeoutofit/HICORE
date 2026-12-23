@@ -19,6 +19,7 @@ def upgrade(t,revision=None):
  pred['Environment']['Variables'].pop('History',None)
  pred['Environment']['Variables']['Features']=ref('Features')
  pred['Policies'][0]['Statement'][0]=allow('dynamodb:Query','Features')
+ pred['Policies'][0]['Statement'].append(calibration_read(att('Pred')))
  for suffix in ['Logs','Errors']:
   d=r['Aggregate'+suffix]=copy.deepcopy(r['Ingest'+suffix])
   if suffix=='Logs':d['Properties']['LogGroupName']={'Fn::Sub':'/aws/lambda/${Aggregate}'}
@@ -30,3 +31,10 @@ def upgrade(t,revision=None):
   pred['ImageUri']=pred['ImageUri'].rsplit(':',1)[0]+':'+revision
  for key,val in [('Features',ref('Features')),('FeaturesArn',att('Features')),('FeaturesStreamArn',att('Features','StreamArn')),('AggregateArn',att('Aggregate')),('AggregateLogsArn',att('AggregateLogs')),('AggregateErrorsArn',att('AggregateErrors')),('AggregateRoleArn',att('AggregateRole'))]:t['Outputs'][key]={'Value':val}
  return t
+
+
+
+def calibration_read(arn):
+ return {'Effect':'Allow','Resource':arn,'Action':'dynamodb:GetItem','Condition':{
+  'ForAllValues:StringEquals':{'dynamodb:LeadingKeys':['calibration#hicore-node-'+str(i) for i in range(1,6)]},
+  'Null':{'dynamodb:LeadingKeys':'false'}}}

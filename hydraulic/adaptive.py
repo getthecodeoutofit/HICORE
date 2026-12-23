@@ -1,4 +1,4 @@
-"""Per-machine calibration trial. Operates on Features, never on dashboard state."""
+"""Per-machine calibration and temporal evidence from cloud feature windows."""
 from copy import deepcopy
 import numpy as np
 
@@ -6,7 +6,7 @@ from config.core import A, F, HASH, P, TH, interp, levels, viscosity
 from hydraulic.context import recent
 from hydraulic.runtime import EVENTS, LIMITS, PARTS, infer, severity, window
 
-VERSION = 'calibration-v1'
+VERSION = 'calibration-v2'
 REQUIRED = 8
 # Coordinates in the simulator's healthy operating region, in the order of F.
 # Temperature, leakage and vibration are corrected for the applied pressure.
@@ -82,15 +82,16 @@ def measured(v):
 
 
 def learn(profile, readings, times, z):
-    if profile.get('through', 0) >= times[0]:
-        return
     middle = np.median(z, axis=0)
     spread = 1.4826 * np.median(abs(z - middle), axis=0)
     # Reject pre-existing alarms and quiet but already badly restricted filters.
     if (any(measured(v) for v in readings) or middle[5] > 2 * P['clean_dp']
             or middle[5] <= 0 or not -.12 <= middle[1] <= .16
             or np.any(spread[:6] > 3 * NOISE[:6])):
+        profile.clear()
         profile.update(samples=[], reason='Waiting for stable, fault-free operation')
+        return
+    if profile.get('through', 0) >= times[0]:
         return
     samples = profile.setdefault('samples', [])
     samples.append([middle.tolist(), spread.tolist()])
@@ -101,6 +102,7 @@ def learn(profile, readings, times, z):
     center = np.median(m, axis=0)
     shift = abs(np.median(m[4:], axis=0) - np.median(m[:4], axis=0))
     if np.any(shift[:6] > 2 * NOISE[:6]):
+        profile.clear()
         profile.update(samples=[], reason='Drift during calibration')
         return
     scale = np.maximum.reduce((NOISE, np.median(s, axis=0),
@@ -138,25 +140,69 @@ def stabilize(track, ts, risk, corroborated, normal):
     return round(health)
 
 
+def support(key, change):
+    heat, loss, dirt, level, vibration, restriction, _ = change
+    # Heat and suspended particles are shared symptoms, not unique diagnoses.
+    blocked = restriction >= 2
+    pump = loss >= 2 and (vibration >= 2 or (heat >= 2 and not blocked))
+    if key == 'filter':
+        return bool(restriction >= 5 or (blocked and loss >= 2) or (restriction >= 3 and dirt >= 2))
+    if key == 'pump':
+        return bool(pump)
+    return bool((level >= 2 and max(dirt, heat) >= 2) or
+                (dirt >= 2 and heat >= 2 and not (blocked or pump)))
+
+
+def smooth(track, ts, proposal, supported):
+    """Median rejects isolated spikes. Blend the full interval and its risk scores."""
+    series = track.setdefault('series', [])
+    dt = (ts - track.get('at', ts)) / 1000
+    if dt <= 0 or dt > MAX_GAP / 1000:
+        series.clear()
+        track.pop('smoothed', None)
+    if not series or ts - series[-1][0] >= 4500:
+        series.append([ts, proposal])
+    series[:] = [entry for entry in series[-5:] if ts - entry[0] <= 25000]
+    forecast = deepcopy(sorted((v for t, v in series), key=lambda v: v['rul']['q50'])[len(series)//2])
+    prev = track.get('smoothed')
+    # A corroborated terminal event takes precedence over the smoothing delay.
+    if supported and proposal['rul']['q50'] == 0:
+        forecast = deepcopy(proposal)
+        series[:] = [[ts, proposal]]
+    elif prev:
+        falling = forecast['rul']['q50'] < prev['rul']['q50']
+        tau = 15 if falling and supported else 60 if falling else 120
+        weight = float(-np.expm1(-dt / tau))
+        for field in ('rul', 'probabilities'):
+            for k, value in forecast[field].items():
+                a = prev[field][k]
+                if field == 'rul':
+                    # The same monotone transform keeps q10 <= q50 <= q90.
+                    v = np.log1p(a)
+                    step = weight * (np.log1p(value) - v)
+                    cap = dt * (.04 if supported and falling else .01)
+                    value = float(np.expm1(v + np.clip(step, -cap, cap)))
+                else:
+                    value = a + weight * (value - a)
+                forecast[field][k] = round(value, 5)
+        for name, event in forecast['events'].items():
+            for k in ('current_score', 'by_horizon_score'):
+                old = prev['events'][name][k]
+                event[k] = round(old + weight * (event[k] - old), 5)
+            event['state'] = ('indicated' if event['current_score'] >= .5 else
+                              'elevated' if event['by_horizon_score'] >= .5 else
+                              'watch' if event['by_horizon_score'] >= .2 else 'low')
+    track['smoothed'] = deepcopy(forecast)
+    return forecast
+
+
 def component(track, ts, key, result, change):
-    indices = CHANNELS[key]
-    evidence = [NAMES[i] for i in indices if change[i] >= 2]
-    # A pump needs evidence of vibration or flow loss, a filter needs restriction.
-    supported = (len(evidence) >= 2 and (key != 'filter' or change[5] >= 2))
-    # Large persistent restriction is itself compensated for temperature and flow.
-    if key == 'filter' and change[5] >= 5:
-        supported = True
+    evidence = [NAMES[i] for i in CHANNELS[key] if change[i] >= 2]
+    supported = support(key, change)
     raw = result['components'][key]
     events = {k: result['events'][k] for k, (i, _, _) in EVENTS.items() if PARTS[i] == key}
     proposal = dict(rul=raw['rul'], events=events, probabilities=raw['probabilities'])
-    series = track.setdefault('series', [])
-    if ts - track.get('at', ts) > MAX_GAP:
-        series.clear()
-    if not series or ts - series[-1][0] >= 4500:
-        series.append([ts, proposal])
-    del series[:-5]
-    # Select an actual model output so intervals, event scores and RUL agree.
-    forecast = sorted((v for t, v in series), key=lambda v: v['rul']['q50'])[len(series)//2]
+    forecast = smooth(track, ts, proposal, supported)
     probabilities = forecast['probabilities']
     risk = 100 * sum(w * probabilities[h] for h, w in
                      [('8', .45), ('50', .30), ('250', .20), ('1000', .05)])
@@ -175,8 +221,8 @@ def component(track, ts, key, result, change):
                 status=track.get('status', 'healthy'), evidence_s=round(track['adverse_s'], 1))
 
 
-def assess(batch, folder, previous=None):
-    """Return durable state and an isolated, non-operational trial result."""
+def assess(batch, folder, previous=None, *, live=False):
+    """Return durable state and a separate report, without issuing alerts."""
     last = batch[-1]
     ts = last['observed_ms']
     asset = last['asset_id']
@@ -184,7 +230,7 @@ def assess(batch, folder, previous=None):
     if previous and previous['scope'][0] == asset and previous['ts'] >= ts:
         return previous, None
     state = deepcopy(previous) if previous and previous['scope'] == scope else dict(scope=scope)
-    report = dict(asset_id=asset, observed_ms=ts, version=VERSION, shadow=True, field_validated=False,
+    report = dict(asset_id=asset, observed_ms=ts, version=VERSION, shadow=not live, field_validated=False,
                   measured_status=last.get('measured_status'), ready=False, components={})
     prior = state.get('ts', ts)
     if ts - prior > MAX_GAP:
@@ -199,18 +245,35 @@ def assess(batch, folder, previous=None):
         for profile in state.get('profiles', {}).values():
             if 'center' not in profile:
                 profile.clear()
+            else:
+                for track in profile.get('tracks', {}).values():
+                    track.update(series=[], adverse_s=0, clear_s=0, at=ts)
+                    track.pop('smoothed', None)
         return state, dict(report, reason=reason)
     mode, times, values, data = obs
     z = coordinates(values)
     profile = state.setdefault('profiles', {}).setdefault(mode, {})
     report.update(mode=mode, required=REQUIRED)
     if 'center' not in profile:
+        if last['stream'] == 'real/bench-v11-hybrid':
+            reference = np.median(z, axis=0)
+            if abs(reference[5] - P['clean_dp']) > 2 * NOISE[5] or abs(reference[1] - REFERENCE[1]) > 3 * NOISE[1]:
+                profile.clear()
+                return state, dict(report, reason='Waiting for neutral flow and filter restriction')
         learn(profile, data, times, z)
         if 'center' not in profile:
             return state, dict(report, accepted=len(profile.get('samples', [])), reason=profile['reason'])
     delta = (np.median(z, axis=0) - profile['center']) / profile['scale']
     delta[3] *= -1
     adjusted = align(z, profile['center'])
+    if last['stream'] == 'real/bench-v11-hybrid':
+        # Remove the v11 filter's known secondary load loss from *pump evidence*
+        # using normalized restriction, never the commanded knob or a fault label.
+        restriction = max(0., np.median(z[:, 5]) - profile['center'][5])
+        f2 = min(1., restriction / 17.5)
+        load = np.median(z[:, 6]) / P['relief']
+        delta[1] -= .022 * f2 * (1 - profile['center'][1] * load) / (load * profile['scale'][1])
+        delta[4] -= .28 * np.sqrt(f2) / profile['scale'][4]
     forecast = predict_aligned(last, times, adjusted, folder)
     if not forecast:
         return state, dict(report, reason='Outside calibrated model range')
@@ -220,4 +283,61 @@ def assess(batch, folder, previous=None):
     for k in PARTS:
         report['components'][k] = component(tracks.setdefault(k, {}), ts, k, forecast, delta)
     report['health_score'] = min(v['health_score'] for v in report['components'].values())
+    if live:
+        report['forecast'] = forecast
+        report['offset'] = (values[-1] - adjusted[-1]).tolist()
     return state, report
+
+
+def live_forecast(batch, folder, previous=None):
+    """Use the live API schema. Baseline and diagnostic state stay private."""
+    state, report = assess(batch, folder, previous, live=True)
+    if report is None:
+        return state, None
+    last = batch[-1]
+    if not report['ready']:
+        reason = report['reason']
+        if 'accepted' in report:
+            reason += ' (%d/%d)' % (report['accepted'], REQUIRED)
+        return state, infer(batch, folder, hold=reason)
+
+    out = report['forecast']
+    out['model_version'] += '-cal2'
+    # Keep real threshold warnings and their timestamps even during a transient.
+    measured_only = infer(batch, folder, hold='Measured status')
+    out['patterns'] = measured_only['patterns']
+    out['events'] = {}
+    evidence = np.array([report['deviations'][k] for k in NAMES])
+    active = {k for k in PARTS if support(k, evidence)}
+    for key, part in out['components'].items():
+        candidate = report['components'][key]
+        confirmed = candidate['pattern_confirmed']
+        rul = {k: round(v, 2) for k, v in candidate['rul'].items()}
+        probs = candidate['probabilities']
+        measured_rank = levels.index(measured_only['components'][key]['status'])
+        events = candidate['events']
+        # A shared symptom alone cannot corroborate another component's alarm.
+        # Abstain on a conflicting estimate instead of inventing low probabilities.
+        conflict = (active and key not in active and not measured_rank and
+                    (rul['q50'] <= 50 or probs['50'] >= .5 or
+                     any(e['by_horizon_score'] >= .5 for e in events.values())))
+        rank = measured_rank
+        if confirmed:
+            rank = max(rank, 2 if candidate['status'] == 'critical' else
+                       int(candidate['status'] == 'warning' or rul['q50'] <= 50))
+        for name, event in events.items():
+            if (not confirmed or conflict) and event['state'] in ('indicated', 'elevated'):
+                event = dict(event, state='watch')
+            out['events'][name] = event
+        if conflict:
+            part.update(measured_only['components'][key], inspect_now=False)
+            continue
+        part.update(rul=rul, rul_h=rul['q50'], probabilities=probs,
+                    probability=probs['8'], inspect_now=rank == 2, status=levels[rank])
+    out['status'] = max((v['status'] for v in out['components'].values()), key=levels.index)
+    # The forecast curve is displayed beside measured values. Anchor predicted
+    # changes to the actual last reading rather than to the training reference.
+    for point in out['curve']:
+        for i, k in enumerate(F):
+            point[k] = np.clip(np.asarray(point[k]) + report['offset'][i], *LIMITS[i]).round(5).tolist()
+    return state, out

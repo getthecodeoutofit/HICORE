@@ -25,6 +25,10 @@ def deploy(cf,stack,region,account):
  t=json.loads(get) if isinstance(get,str) else get
  r=t['Resources']
  if 'Features' not in r:raise ValueError('Upgrade the feature stream first')
+ from cloud.upgrade import calibration_read
+ statements=r['Predict']['Properties']['Policies'][0]['Statement']
+ state_read=calibration_read({'Fn::GetAtt':['Pred','Arn']})
+ if state_read not in statements:statements.append(state_read)
  stage=Path('build/runtime')
  if stage.exists():shutil.rmtree(stage)
  model=Path('ml/models/active')
