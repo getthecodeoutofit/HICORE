@@ -416,6 +416,22 @@ def life_score(hours, reference):
     return max(0, min(100, round(100 * hours / reference)))
 
 
+def keep_urgent(track, ts, rank, measured, confirmed):
+    """Bridge brief recrossings only during the same confirmed, abnormal episode."""
+    at = track.pop('urgent_seen', None)
+    last = track.pop('urgent_updated', None)
+    if not confirmed or measured < 1:
+        return False
+    if rank == 2:
+        track.update(urgent_seen=ts, urgent_updated=ts)
+        return False
+    if (rank == 1 and last is not None and at is not None and
+            0 < ts - last <= MAX_GAP and 0 < ts - at <= 90000):
+        track.update(urgent_seen=at, urgent_updated=ts)
+        return True
+    return False
+
+
 def live_forecast(batch, folder, previous=None):
     """Use the live API schema. Baseline and diagnostic state stay private."""
     state, report = assess(batch, folder, previous, live=True)
@@ -463,6 +479,10 @@ def live_forecast(batch, folder, previous=None):
         developing = candidate['recent_watch'] and not conflict and (not active or key in active)
         if developing:
             rank = max(1, rank)
+        track = state['profiles'][report['mode']]['tracks'][key]
+        held = keep_urgent(track, last['observed_ms'], rank, measured_rank, confirmed)
+        if held:
+            rank = 2
         for name, event in events.items():
             if (not confirmed or conflict) and event['state'] in ('indicated', 'elevated'):
                 event = dict(event, state='watch')
@@ -476,7 +496,6 @@ def live_forecast(batch, folder, previous=None):
                   (rank and not confirmed and probs['50'] < .5) else 'estimate')
         # Use the same smoothed forecast for the ring and the hours. The separate
         # risk accumulator can retain an older incident after a disconnected run.
-        track = state['profiles'][report['mode']]['tracks'][key]
         reference = track.get('initial_hours')
         score = life_score(rul['q50'], reference)
         if score is not None:
@@ -488,6 +507,8 @@ def live_forecast(batch, folder, previous=None):
                                 signals=candidate['evidence'], trend=candidate['trend'],
                                 seconds=candidate['evidence_s'], confirmed=confirmed, watch=developing,
                                 measured=levels[measured_rank], timing=timing)
+        if held:
+            part['evidence']['critical_seen_ms'] = track['urgent_seen']
         part.update(rul=rul, rul_h=rul['q50'], probabilities=probs,
                     probability=probs['8'], inspect_now=rank == 2, status=levels[rank])
     # A component with conflicting evidence contributes no score.

@@ -167,6 +167,29 @@ class ServiceTiming(unittest.TestCase):
         meter['ms'] *= 250
         self.assertTrue(service_plan(meter, 'oil', 0, 1700.92)['due'])
 
+    def test_urgent_warning_recrossing(self):
+        from hydraulic.adaptive import keep_urgent
+        for key in ('pump', 'filter', 'oil'):
+            with self.subTest(component=key):
+                track = {}
+                self.assertFalse(keep_urgent(track, 0, 2, 2, True))
+                for t in range(5000, 90001, 5000):
+                    self.assertTrue(keep_urgent(track, t, 1, 1, True))
+                self.assertFalse(keep_urgent(track, 95000, 1, 1, True))
+                self.assertEqual(track, {})
+
+    def test_urgent_clears_on_recovery_gap_or_unconfirmed_spike(self):
+        from hydraulic.adaptive import keep_urgent
+        for elapsed, rank, measured, confirmed in [(5000, 0, 0, True), (5000, 1, 0, True),
+                                                   (16000, 1, 1, True), (5000, 1, 1, False)]:
+            track = {}
+            keep_urgent(track, 0, 2, 2, True)
+            self.assertFalse(keep_urgent(track, elapsed, rank, measured, confirmed))
+            self.assertFalse(keep_urgent(track, elapsed+5000, 1, 1, True))
+        track = {}
+        keep_urgent(track, 0, 2, 2, False)
+        self.assertFalse(keep_urgent(track, 5000, 1, 1, True))
+
     def test_valid_runtime_only(self):
         from hydraulic.adaptive import running_ms
         times = [(1797997396843, True), (1797997399834, True), (1797997402822, True)]

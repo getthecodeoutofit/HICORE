@@ -111,11 +111,18 @@ def predict(e,ctx):
   if 'health_score' in result:alert['health_score']=result['health_score']
   boto3.client('iot-data',endpoint_url='https://'+env['Endpoint']).publish(topic='hicore/'+a+'/alerts',qos=1,payload=json.dumps(alert).encode())
 def latest(a):
- x=table('Pred').get_item(Key=dict(asset_id=a,ts_epoch_ms=0)).get('Item')
+ x=table('Pred').get_item(Key=dict(asset_id=a,ts_epoch_ms=0),ConsistentRead=True).get('Item')
  return native(x) if x else None
+def current_rows(a,observed=0):
+ # A concurrent write can leave an empty first page. Never promote an archived reading.
+ for attempt in range(2):
+  live=rows('Live',a,1)
+  if live and live[-1]['ts_epoch_ms']>=observed:break
+ return [r for r in live if r['expires']>time.time()]
 def bundle(a,n):
- l=rows('Live',a,1)
- return dict(asset_id=a,live=l[-1] if l and l[-1]['expires']>time.time() else None,history=rows('History',a,n) if n else [],prediction=latest(a))
+ prediction=latest(a)
+ live=current_rows(a,(prediction or {}).get('observed_ms',0))
+ return dict(asset_id=a,live=live[-1] if live else None,history=rows('History',a,n) if n else [],prediction=prediction)
 def reply(body,code=200):
  return dict(statusCode=code,headers={'Access-Control-Allow-Origin':env['Origin'],'Content-Type':'application/json'},body=json.dumps(body))
 def api(e,ctx):
@@ -125,7 +132,7 @@ def api(e,ctx):
  if path=='thresholds':return reply(dict(thresholds=T,spec=S,profile_hash=HASH))
  if path=='fleet':return reply([bundle(k,0) for k in assets])
  if path=='status':return reply(bundle(a,90))
- if path=='live':return reply([r for r in rows('Live',a,1) if r['expires']>time.time()])
+ if path=='live':return reply(current_rows(a))
  if path in ['history','predictions']:
   return reply(rows(dict(live='Live',history='History',predictions='Pred')[path],a,1 if path=='live' else 120,int(q.get('before',2**53))))
  return reply({},404)
