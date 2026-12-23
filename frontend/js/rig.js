@@ -42,9 +42,8 @@ window.Rig = (() => {
     const x=focus(m)
     if(x?.rank===2)return x.name+' needs inspection now.'
     if(!x?.time)return ''
-    if(x.time.beyond)return x.rank?Hydraulics.actionFor(x.key,false)+'.':'Continue routine checks. No service time estimated within 1,000 operating hours.'
-    const {when,range}=x.time
-    const bounds=range?' (between '+range[0]+' and '+(range[1]>1000?'over 1,000':range[1])+(/hours?$/.test(when)?'':' hours')+')':''
+    const {when,rangeText}=x.time
+    const bounds=rangeText?' ('+rangeText+')':''
     return x.rank?x.name+' needs service '+when+bounds+'.':'Next service expected '+when+'.'
   }
   const healthBand=window.Hydraulics.healthBand
@@ -61,7 +60,7 @@ window.Rig = (() => {
     const components=p.components||{}
     const rank=Math.max(states.indexOf(row.status),states.indexOf(p.status),
       ...Object.values(components).map(c=>states.indexOf(c?.status)),row.fault_flag?1:-1)
-    const score=Object.values(components).some(c=>c&&validRisk(risk(c)))?healthBand(rank,components):null
+    const score=Object.values(components).some(c=>c&&validRisk(risk(c)))?healthBand(rank,components,p):null
     return {row,p,score}
   }
   function map(b){
@@ -96,7 +95,7 @@ window.Rig = (() => {
       (!p.asset_id||p.asset_id===id) && (hybrid||p.model_version==='seven-warmup'?aligned:
         !/^persistence/i.test(p.model_version||'')&&p.observed_ms<=l.ts_epoch_ms&&l.ts_epoch_ms-p.observed_ms<=15000) ? p : null
     const currentForecast=assessment?.trained===true?assessment:null
-    const bundle={...b,live:l,prediction:p,history,mismatch,currentForecast,online,outlook:online?outlook:null}
+    const bundle={...b,live:l,prediction:p,history,mismatch,assessment,currentForecast,online,outlook:online?outlook:null}
     const result={machine_id:id,condition:'nodata',bundle,last_reading_at:l?.timestamp||history.at(-1)?.timestamp}
     if(!online)return result
     const comps=assessment?.components||{}
@@ -115,7 +114,7 @@ window.Rig = (() => {
     const condition=['ok','plan','act'][rank]||'nodata'
     const affected=rank>0&&!sensorIssue?focus({bundle,st:condition}):null
     return Object.assign(result,{readings,part_scores:scores,condition,
-      health:currentForecast?.trained&&part&&!result.sensor_fault?healthBand(rank,comps):null,
+      health:currentForecast?.trained&&part&&!result.sensor_fault?healthBand(rank,comps,currentForecast):null,
       assessed_at:l.timestamp,inspect_now:rank===2,problem:affected?.key||null,
       note:''})
   }
@@ -138,6 +137,14 @@ window.Rig = (() => {
   }
   function readingsFor(row){
     return Object.fromEntries(HC.rigChannels.map(([,,,,k])=>[k,validReading(row,k,spec.fields.indexOf(k))?row[k]:null]))
+  }
+  function showHistory(m,p){
+    const series=Hydraulics.lifeHistory(p)
+    const count=series.some(row=>Object.values(row.v).some(Number.isFinite))
+    showPlot({multi:true,channels:Hydraulics.lifeChannels,history:series,future:[],marker:m.bundle.online?'Latest':'Saved',
+      title:'Remaining life history',count,note:count?
+        (Hydraulics.lifeChange(series)||'Waiting for consecutive estimates')+' · Operating hours left at each forecast. Gaps indicate missing assessments.':
+        'No matching cloud forecast for this machine and sensor stream.'})
   }
   function allReadings(m,p){
     const b=m.bundle,last=b.live||b.history.at(-1)
@@ -170,7 +177,7 @@ window.Rig = (() => {
     const related=x&&channels[x.key].includes(channel)
     const own=parts(m).find(part=>channels[part.key].includes(channel))
     const service=future.length&&own?.time?.range
-    const note=[own?.time&&!own.time.beyond&&own.name+' estimated remaining '+own.time.short,desc+' · '+count+(count===1?' reading':' readings'),mode,breaks&&'Gaps in history',
+    const note=[own?.time&&own.name+' estimated remaining '+own.time.short,desc+' · '+count+(count===1?' reading':' readings'),mode,breaks&&'Gaps in history',
       b.online&&latest&&'Updated '+clock(latest.t)].filter(Boolean).join(' · ')
     const limits=config.thresholds[k]
     const qualified=channel!==5||b.history.at(-1)?.pump_on!==false&&!(b.history.at(-1)?.oil_temp_c<40&&value<config.profile.bypass)
@@ -194,7 +201,7 @@ window.Rig = (() => {
   function paint(){
     const svg=$('hc'), box=$('cb'), tip=$('tip'), W=box.clientWidth
     if(!chart||!W||box.hidden||$('rig-controls').hidden)return
-    if(chart.multi)return Hydraulics.combinedPlot(svg,tip,HC.rigChannels,chart.history,chart.future,chart.marker)
+    if(chart.multi)return Hydraulics.combinedPlot(svg,tip,chart.channels||HC.rigChannels,chart.history,chart.future,chart.marker)
     const {history,future,limits,unit,marker,id,kind,service}=chart
     const narrow=W<540, H=narrow?230:290, top=10,bottom=H-31
     const values=history.filter(d=>d.v!=null).map(d=>d.v).concat(future.flatMap(d=>d.range))
@@ -338,7 +345,7 @@ window.Rig = (() => {
   }
 
   const channels={pump:[4,6,1],filter:[5],oil:[0,2,3]}
-  let selectedAsset
+  let selectedAsset,activePrediction,redraw
   function cardSignal(m){
     const b=m.bundle, last=b?.live||b?.history.at(-1)
     if(!last||b.mismatch||last.can_fault||m.sensor||last.issues?.length)return null
@@ -370,7 +377,7 @@ window.Rig = (() => {
     box.hidden=!b
     $('rig-outlook').hidden=!b
     if(!b){
-      selectedAsset=null
+      selectedAsset=activePrediction=null
       if(chart){
         chart=lastPlot=null
         const svg=$('hc')
@@ -393,15 +400,24 @@ window.Rig = (() => {
       selectedAsset=m.id
       channel=-1
     }
-    $('rig-sensor').value=channel<0?'all':String(channel)
-    HC.renderReadings($('rig-values'),HC.rigChannels,b.mismatch?{}:readingsFor(last),channel<0)
-    if(channel<0)allReadings(m,p)
+    $('rig-sensor').value=channel===-1?'all':String(channel)
+    HC.renderReadings($('rig-values'),HC.rigChannels,b.mismatch?{}:readingsFor(last),channel===-1)
+    activePrediction=display
+    if(channel===-2)showHistory(m,display)
+    else if(channel===-1)allReadings(m,p)
     else sensorPlot(m,p,spec.fields[channel],units[channel])
     const cards=$('rig-cards')
     const hybrid=display?.trained&&/^hicore-7-xgb-lstm-/.test(display.model_version)
-    $('pf-context').textContent=hybrid?(archived?'At last assessment · ':'')+'The score reflects near-term risk. Service estimates still need field validation.':
-      !b.online?'No current forecast. Check the connection.':m.sensor?'Verify the sensor connection before using predictions.':
-      !p?.trained?Hydraulics.collecting(b.prediction)+'.':'Service outlook'
+    if(!hybrid)$('pf-context').textContent=!b.online?'No current forecast. Check the connection.':m.sensor?'Verify the sensor connection before using predictions.':
+      !last?.pump_on?'Waiting for the pump to run.':!p?.trained?Hydraulics.collecting(b.assessment)+'.':'Service outlook'
+    if(hybrid){
+      const rows=Hydraulics.lifeHistory(display,()=>{
+        if(selectedAsset!==m.id||activePrediction!==display||$('rig-controls').hidden)return
+        if(!archived&&m.h!=null)m.h=healthBand(['ok','plan','act'].indexOf(m.st),display.components,display)
+        redraw?.()
+      })
+      $('pf-context').textContent=[archived?'At last assessment':'',Hydraulics.scoreHelp,Hydraulics.lifeChange(rows)].filter(Boolean).join(' · ')
+    }
     const open=new Set([...cards.querySelectorAll('details[open]')].map(d=>d.dataset.part))
     const focused=cards.contains(document.activeElement)&&document.activeElement.closest('details')?.dataset.part
     const fragment=document.createDocumentFragment()
@@ -410,9 +426,9 @@ window.Rig = (() => {
       if(!display?.trained||(hybrid&&(!time||rank<0))){
         const waiting=!b.online?'No current readings':m.sensor?'Check the sensor first':!last?.pump_on?'Waiting for flow':
           last.oil_temp_c<40?'Waiting for oil ≥ 40 °C':last.flow_lpm<60?'Waiting for flow ≥ 60 L/min':
-          last.pump_dp_bar<80?'Waiting for pump pressure of at least 80 bar':b.prediction?.reason==='Unchanging readings'?'Readings unchanged':Hydraulics.collecting(b.prediction)
+          last.pump_dp_bar<80?'Waiting for pump pressure of at least 80 bar':hybrid?'Awaiting consistent evidence':Hydraulics.collecting(b.assessment)
         const canCompare=b.online&&!m.sensor&&last?.sensor_ok===127&&!last.can_fault&&!last.issues?.length
-        const why=canCompare?Hydraulics.why(key,last,config)+Hydraulics.guidance(display,last,key):Hydraulics.pending(waiting)
+        const why=canCompare?Hydraulics.why(key,last,config)+Hydraulics.guidance(display,last,key,false,b.history):Hydraulics.pending(waiting)
         const slot=document.createElement('template')
         slot.innerHTML=componentCard(key,canCompare&&reading>0?['ok','plan','act'][reading]:'nd',null,Hydraulics.pending(waiting),why)
         fragment.append(slot.content.firstElementChild)
@@ -420,7 +436,7 @@ window.Rig = (() => {
       }
       if(hybrid){
         const idx={pump:4,filter:5,oil:2}[key]
-        const why=Hydraulics.why(key,archived?.row||last,config,!!archived)+Hydraulics.guidance(display,archived?.row||last,key,!!archived)
+        const why=Hydraulics.why(key,archived?.row||last,config,!!archived)+Hydraulics.guidance(display,archived?.row||last,key,!!archived,b.history)
         const button=document.createElement('button')
         button.type='button'
         button.className='pf-choose'
@@ -429,7 +445,7 @@ window.Rig = (() => {
         button.setAttribute('aria-label','View '+names[idx].toLowerCase()+' trend')
         const slot=document.createElement('template')
         const forecast=Hydraulics.render(time,c,rank,!!archived,key)
-        const score=healthBand(rank,{[key]:c})
+        const score=healthBand(rank,{[key]:c},display)
         slot.innerHTML=componentCard(key,['ok','plan','act'][rank],score,forecast,why,!!archived)
         const card=slot.content.firstElementChild
         const footer=document.createElement('div')
@@ -451,7 +467,7 @@ window.Rig = (() => {
       const title=document.createElement('h3'),text=document.createElement('p')
       title.textContent=name+' '
       title.insertAdjacentHTML('beforeend',chip(['ok','plan','act'][rank]||'nd'))
-      text.textContent=!time?'Forecast not ready yet':time.beyond?Hydraulics.bandHelp:
+      text.textContent=!time?'Forecast not ready yet':
         (rank?'Needs service ':'Next service expected ')+time.when+(time.rangeText?' ('+time.rangeText+')':'')+'.'
       el.append(title)
       el.append(text)
@@ -478,6 +494,7 @@ window.Rig = (() => {
     if($('rig-alert').textContent!==alert)$('rig-alert').textContent=alert
   }
   function init(refresh){
+    redraw=refresh
     const menu=$('rig-sensor')
     $('rig-cards').addEventListener('click',event=>{
       const button=event.target.closest('button[data-channel]')
@@ -488,6 +505,7 @@ window.Rig = (() => {
       menu.focus({preventScroll:true})
     })
     menu.add(new Option('All readings','all'))
+    menu.add(new Option('Remaining life history','-2'))
     ready.then(()=>{
       for(const [,,,,field] of HC.rigChannels){
         const index=spec.fields.indexOf(field)

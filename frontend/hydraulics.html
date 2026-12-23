@@ -153,12 +153,12 @@ function renderCards(){
    const rank=['healthy','warning','critical'].indexOf(c?.status)
    const time=h.serviceTime(p,c)
    const ready=rank>=0&&!!time
-   const score=ready?h.healthBand(rank,{[k]:c}):null
+   const score=ready?h.healthBand(rank,{[k]:c},p):null
    const status=current.past?['Healthy','Service advised','Urgent'][rank]:h.label[c?.status]
    parts.push({key:k,rank,time,reading:h.partRank(k,current.reading,profile)})
    const why=views.get(asset+k)===true
    const body=why
-     ? (current.reading?h.why(k,current.reading,profile,current.past)+h.guidance(p,current.reading,k,current.past):h.pending('No valid readings'))
+     ? (current.reading?h.why(k,current.reading,profile,current.past)+h.guidance(p,current.reading,k,current.past,current.history):h.pending('No valid readings'))
      : (ready?h.render(time,c,rank,current.past,k):h.pending('Estimate unavailable'))
    return '<section class="card" style="--signal:var(--'+(ready?colour(c.status):'mut')+')"><h3>'+h.names[k]+' <span>'+(ready?status:'Pending')+'</span></h3>'+
      '<div class="pf-health"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="none" stroke="var(--line)" stroke-width="4"/>'+
@@ -192,11 +192,26 @@ function show(d,fresh,past=false){
    p.asset_id===l.asset_id&&p.profile_hash===l.profile_hash&&p.thresholds_hash===l.thresholds_hash&&p.stream===l.source+'/'+l.fw_version&&
    p.observed_ms<=l.ts_epoch_ms&&l.ts_epoch_ms-p.observed_ms<=15000
  current={past:past||!!recorded,reading,history:fresh?d.history.filter(r=>(recorded||(r.asset_id===l.asset_id&&r.source===l.source&&r.fw_version===l.fw_version&&r.profile_hash===l.profile_hash))&&r.sensor_ok===127&&!r.issues?.length&&!r.can_fault&&r.ts_epoch_ms<=l.ts_epoch_ms&&r.ts_epoch_ms>=l.ts_epoch_ms-90000):[],prediction:valid?p:null}
- $('status').textContent=recorded?'Recorded readings · '+d.time+' elapsed':fresh?'Latest reading · '+new Date(l.ts_epoch_ms).toLocaleString():'Offline · No recent readings'
+ const snapshot=current
+ function updateHistory(){
+  if(current!==snapshot)return
+  const change=Hydraulics.lifeChange(Hydraulics.lifeHistory(current.prediction))
+  $('band-help').textContent=[Hydraulics.scoreHelp,change].filter(Boolean).join(' · ')
+ }
+ if(valid&&!recorded)Hydraulics.lifeHistory(p,()=>{
+   if(current!==snapshot)return
+   updateHistory()
+   renderCards()
+ })
+ updateHistory()
+ $('status').textContent=recorded?'Recorded readings · '+d.time+' elapsed':fresh?(valid?Hydraulics.phase(p)+' · ':'')+'Latest reading · '+new Date(l.ts_epoch_ms).toLocaleString():'Offline · No recent readings'
  $('subtitle').textContent='Excavator '+$('asset').value
  $('mode').textContent=recorded?'Recorded readings':past?'Forecast history':'Hydraulic monitoring'
  $('alerts').hidden=!!valid&&!past
- $('alerts').textContent=!fresh?'Predictions paused. Check the connection or select Last saved forecast.':Hydraulics.collecting(p)+'.'
+ const aligned=reading&&p?.asset_id===l.asset_id&&p.profile_hash===l.profile_hash&&p.thresholds_hash===l.thresholds_hash&&
+   p.stream===l.source+'/'+l.fw_version&&p.observed_ms<=l.ts_epoch_ms&&l.ts_epoch_ms-p.observed_ms<=15000
+ $('alerts').textContent=!fresh?'Predictions paused. Check the connection or select Last saved forecast.':
+    !reading?'Check sensor readings before relying on forecasts.':!reading.pump_on?'Waiting for the pump to run.':Hydraulics.collecting(aligned?p:null)+'.'
  if(past){
   $('status').textContent=valid?'Last saved forecast · '+new Date(p.observed_ms).toLocaleString():'No matched forecast available in recent history.'
   $('alerts').textContent=valid?($('view').value==='live'?'Offline. Showing the last saved assessment until readings resume.':'All estimates and alerts apply to the saved reading. Switch to Live for current status.'):''
@@ -238,6 +253,8 @@ async function update(){
    return
   }
   if(d.live?.asset_id!==d.asset_id)throw Error()
+  const forecastAge=age+d.live.ts_epoch_ms-d.prediction?.observed_ms
+  if(!(forecastAge>=-5000&&forecastAge<=30000))d.prediction=null
   show(d,age>=-5000&&age<=120000)
  }catch{if(rev===revision)show({},false,$('view').value==='last')}
 }

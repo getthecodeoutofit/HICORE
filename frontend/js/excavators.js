@@ -67,7 +67,8 @@
     let caption=events?'Operating hours':'Collecting readings';
     if(archived)caption='Last saved forecast · '+new Date(archived.p.observed_ms).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'});
     else if(paused)caption=state.parked?'Parked · last operating assessment':'Forecast paused';
-    else if(events&&!m.demo&&Number.isFinite(forecast.observed_ms))caption='Forecast at '+stamp.format(forecast.observed_ms)+' IST';
+    else if(events&&!m.demo&&Number.isFinite(forecast.observed_ms))caption=Hydraulics.phase(m.bundle.currentForecast)+' · Forecast at '+stamp.format(forecast.observed_ms)+' IST';
+    else if(node&&m.bundle?.assessment)caption=Hydraulics.safe(Hydraulics.phase(m.bundle.assessment));
     const title='<div class="ex-head"><h2>Hydraulic forecasts</h2><span class="forecast-time">'+caption+'</span></div>';
     const cards=Object.entries(sim.events).map(([key,label])=>{
       const e=events?.[key];
@@ -79,7 +80,7 @@
     });
     const note=archived?'This forecast describes the last reading. Reconnect the machine to check its current condition.':
       paused?m.sensor?'Check the sensor connection before relying on forecasts.':m.activity?.phase==='Parked'||m.bundle?.live?.pump_on===false?'Forecasts resume when the machine is operating.':'Waiting for current operating data.':
-      !events?(m.bundle?Hydraulics.collecting(m.bundle.prediction)+'.':'Allow about 90 seconds of valid readings with warm hydraulics under load.'):
+      !events?(m.bundle?Hydraulics.safe(Hydraulics.collecting(m.bundle.assessment))+'.':'Allow about 90 seconds of valid readings with warm hydraulics under load.'):
       'Operating hours count only while the machine runs. Urgent warnings take priority over estimates. Field accuracy is unverified.';
     const layout=m.demo?' demo-loop':'';
     const markup=title+'<div class="hydraulic-overview'+layout+'">'+loop+'<div class="event-bands">'+cards.join('')+'</div></div><p class="mut sm">'+note+'</p>';

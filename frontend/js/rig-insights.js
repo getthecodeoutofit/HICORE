@@ -56,7 +56,7 @@ function outlook(p,key,past){
   const reported=indicated?'Signs of '+Hydraulics.eventNames[indicated.id].toLowerCase()+(past?' recorded.':'.'):''
   const estimate=Hydraulics.serviceTime(p,component)
   let remaining='Unavailable'
-  if(estimate)remaining=estimate.beyond?'Beyond 1,000 h':estimate.mid===0?(past?'Service was due':'Service due now'):estimate.short==='Under 1 min'?estimate.short:'About '+estimate.short
+  if(estimate)remaining=estimate.mid===0?(past?'Service was due':'Service due now'):estimate.short==='Under 1 min'?estimate.short:'About '+estimate.short
   const probability=finite(shortRisk)&&shortRisk>=0&&shortRisk<=1?
     (shortRisk<.01?'<1':shortRisk>.99?'>99':Math.round(100*shortRisk))+'% service risk within 8 h':''
   return {alert,urgent,reported,remaining,range:estimate?.rangeText,

@@ -583,14 +583,13 @@
     } else if (underLoadNeeded(m)) {
       outlook = m.svc?.kind === 'hours' ? 'Inspection in ' + m.svc.lo + '–' + m.svc.hi + ' operating hours' : 'Forecast resumes under load';
     } else if (m.bundle && !events.length && !part?.time) {
-      outlook = 'Collecting readings for a forecast';
+      outlook = Hydraulics.collecting(m.bundle.assessment);
     } else if (events.length === cardEvents.length && !isFault(m)) {
       outlook = 'Low risk across pump, filter and oil';
     }
     let service = '';
-    if (detail) service = Hydraulics.actionFor(part.key, now) + (!now && part.time && !part.time.beyond ? ' · Est. ' + part.time.short + ' left' : '');
+    if (detail) service = Hydraulics.actionFor(part.key, now) + (!now && part.time ? ' · Est. ' + part.time.short + ' left' : '');
     else if (now) service = 'Inspect now';
-    else if (part?.time?.beyond) service = isFault(m) ? Hydraulics.actionFor(part.key, false) : 'Continue routine checks';
     else if (part?.time && !underLoadNeeded(m)) service = part.name + (part.time.mid > 0 ? ' · Est. ' + part.time.short + ' remaining' : ' · Service due now');
     else if (m.svc && !booked) service = 'Service by ' + win(m).split(' – ').pop();
     return `<div class="hydraulic-focus">${cardHealth(m)}<div class="hydraulic-copy">
@@ -686,7 +685,7 @@
     const age = offline ? lastReport(m) : m.src === 'sample' ? 'Fleet record' : ago(m.last);
     const owner = !driver && !offline;
     const issue = offline ? (signal?.issue ? 'Last · ' + signal.issue : '') : driver ? machineIssue(m, signal) : '';
-    const timing = owner || offline || m.sensor ? '' : part?.time && !part.time.beyond ? part.name + ' · ' + (part.time.mid > 0 ? part.time.short + ' remaining' : 'due now') :
+    const timing = owner || offline || m.sensor ? '' : part?.time ? part.name + ' · ' + (part.time.mid > 0 ? part.time.short + ' remaining' : 'due now') :
       m.svc && m.svc.kind !== 'now' ? 'Service · ' + win(m) : '';
     const booking = visit ? [j.who, fd(pd(j.due)), j.conf ? 'Confirmed' : 'To confirm'].join(' · ') : '';
     const id = driver ? esc(machineName(m.id)) : `<a href="#m-${esc(m.key)}">${esc(machineName(m.id))}</a>`;
@@ -926,7 +925,7 @@
       } else if (m.st === 'act') sub = 'Arrange an inspection now. ' + sub;
       if (!m.sensor && m.st === 'ok' && !part?.time) {
         big = underLoadNeeded(m) ? 'Waiting for the pump to run.' : 'No current warning.';
-        sub = 'Service forecast paused until the machine sends enough readings under load.';
+        sub = underLoadNeeded(m) ? 'Service forecast paused until the machine sends enough readings under load.' : Hydraulics.collecting(m.bundle.assessment);
       }
     }
     if (m.bundle?.mismatch) { big = 'Readings paused.'; sub = 'Contact HICORE support.'; }
