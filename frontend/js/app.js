@@ -616,41 +616,8 @@
     </div></div>`;
   }
 
-  function componentSummary(m) {
-    const events = ownerForecast(m);
-    const labels = {pump:'Pump', filter:'Oil filter', oil:'Oil quality'};
-    const live = m.bundle && Rig.parts(m);
-    const rows = compData(m).map(({c, st, isF}) => {
-      if (live) {
-        const rank = live.find(x => x.key === c.key)?.rank;
-        st = ['ok','plan','act'][rank] || 'nd';
-        isF = rank > 0;
-      }
-      const forecasts = events.filter(e => e.part === c.key);
-      const risk = forecasts.find(e => ['indicated','elevated'].includes(e.state)) || forecasts.find(e => e.state === 'watch');
-      let text = st === 'nd' ? 'Awaiting data' : SN[st], tone = st;
-      if (m.sensor || (m.demo && EX.state === 'paused')) {
-        text = m.sensor ? 'Check sensor' : 'Paused';
-        tone = 'nd';
-      } else if (m.bundle && !m.bundle.currentForecast) {
-        text = underLoadNeeded(m) ? 'Paused' : 'Pending';
-        tone = 'nd';
-      } else if (live && (isF || st === 'nd')) {
-        text = isF ? SN[st] : 'Pending';
-      } else if (risk) {
-        text = risk.state === 'indicated' ? 'Signs of ' + risk.short.toLowerCase() : risk.state === 'watch' ? 'Watch for ' + risk.short.toLowerCase() : risk.short + ' risk';
-        tone = st === 'act' ? 'act' : 'plan';
-      } else if (!isF && st === 'ok' && forecasts.length === (c.key === 'oil' ? 1 : 2)) {
-        text = 'Low risk';
-      }
-      return `<span><span>${labels[c.key]}</span><strong class="part-${tone}">${esc(text)}</strong></span>`;
-    });
-    return `<span class="hydraulic-focus">${cardHealth(m)}<span class="hydraulic-parts">${rows.join('')}</span></span>`;
-  }
-
   function hydraulicReadings(m, signal) {
-    const loop = EX.cardLoop(m, m.bundle ? [] : compData(m), esc(m.key));
-    if (m.sensor || m.bundle?.mismatch || m.st === 'nd' || (m.demo && EX.state === 'paused')) return loop;
+    if (m.sensor || m.bundle?.mismatch || m.st === 'nd' || (m.demo && EX.state === 'paused')) return '';
     const channels = m.bundle ? HC.rigChannels : channelsFor(m);
     const sample = m.src === 'sample' ? readingsOf(m) : null;
     const values = channels.map(([key, name, unit, dp, field]) => {
@@ -661,12 +628,12 @@
       return [label, Number.isFinite(v) ? num(v, dp) + ' ' + displayUnit : '—'];
     });
     const count = values.filter(([,v]) => v !== '—').length;
-    if (!count) return loop;
+    if (!count) return '';
     const keyReading = !underLoadNeeded(m) && signal && values[channels.findIndex(([, name]) => name === signal.name)];
     const summary = keyReading && keyReading[1] !== '—'
       ? `<span>${esc(keyReading[0])}</span><strong>${esc(keyReading[1])}</strong>`
       : `<span>Hydraulic readings · ${count}</span>`;
-    return loop + `<details class="hydraulic-readings" data-readings="${esc(m.key)}">
+    return `<details class="hydraulic-readings" data-readings="${esc(m.key)}">
       <summary>${summary}</summary>
       ${underLoadNeeded(m) ? '<p>Forecasts resume when the hydraulics are under load.</p>' : ''}
       <dl>${values.map(([label, v]) => `<div><dt>${esc(label)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
@@ -725,7 +692,6 @@
       <div class="machine-meta">${esc(place)} · ${esc(age)}</div>
       ${owner ? ownerFocus(m, signal, part, visit) + hydraulicReadings(m, m.bundle ? signal : fleetReading(m)) :
         (issue ? `<div class="machine-state">${esc(issue)}</div>` : '') + cardMetrics(m, signal)}
-      ${offline && !driver ? hydraulicReadings(m) : ''}
       ${booking ? `<div class="machine-next">${esc(booking)}${bookingWarning(j, endDay(m))}</div>` :
         timing ? `<div class="machine-next">${esc(timing)}</div>` : ''}
       ${action}</article>`;
@@ -814,17 +780,6 @@
     updateList('tc', html);
   }
 
-  function excavatorList(all, owner) {
-    const rows = all.filter(m => m.demo && (!owner || m.st !== 'nd')).sort((a,b) => a.id.localeCompare(b.id));
-    $('ex-fleet').hidden = !rows.length;
-    $('ex-count').textContent = 'Assigned excavators · ' + rows.length + (EX.state === 'paused' ? ' · Updates paused' : '');
-    updateList('ex-list', rows.map(m => `<article${owner ? ' class="hydraulic-unit"' : ''}><a href="#m-${esc(m.key)}">
-      <span class="ex-name"><b>${esc(m.demo.name)}</b>${chip(m.st)}</span>
-      <small>${esc(machineName(m.id))} · ${esc(site(m).short)} · ${esc(owner ? ago(m.last) : m.activity.phase)}</small>
-      ${owner ? componentSummary(m) : `<span class="fleet-metrics">${metric('Oil flow', num(m.readings.oil_flow_lpm,1), 'L/min')}${metric('Oil temperature', num(m.readings.oil_temperature_c,1), '°C')}</span>`}
-      </a>${owner ? hydraulicReadings(m) : ''}</article>`).join(''));
-  }
-
   function today() {
     fillSiteSelect();
     const adm = (U() || {}).role === 'admin';
@@ -867,7 +822,6 @@
     }
     $('fc').hidden = !filt;
     cloudMachines(all);
-    excavatorList(all, !detailed);
     const d = decisions(all);
     const nodesOnly = all.length && all.every(m => m.id.startsWith('hicore-node-'));
     if (!detailed && all.length) {
@@ -1548,7 +1502,7 @@
   }
   let pendingSite = '';
   document.addEventListener('click', e => {
-    const link = e.target.closest('a[data-locate],#ex-map');
+    const link = e.target.closest('a[data-locate]');
     if (!link) return;
     const m = byId(link.dataset.locate);
     gReg = gHea = gSel = gHi = '';
@@ -2114,7 +2068,7 @@
     $('svc-report').replaceChildren();
     contacts.clear(); $('contact').close(); $('call-phone').value = ''; $('dial').removeAttribute('href');
     af = 'open'; blockedOnly = false; healthyExpanded = false; query = ''; $('q').value = '';
-    for (const id of ['ex-list', 'sl', 'gsite', 'hsl']) updateList(id, '');
+    for (const id of ['sl', 'gsite', 'hsl']) updateList(id, '');
     EX.reset(); gSel=gHi=gReg=gHea=pendingSite='';
     HC.auth.signOut(); productHealth('mechanic-health'); custF = ''; bk = { key: '', mech: '', date: '' }; jdOpen = '';
     location.hash = 'login'; route();

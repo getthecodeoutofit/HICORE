@@ -219,8 +219,7 @@ details.fold .g2{margin-top:12px}
 #mwhen+details.fold,#mdo+details.fold{margin-top:28px}
 .site details.fold{margin-top:0;border:0;border-top:1px solid var(--line);border-radius:0;padding:0;background:none}.site details.fold summary{min-height:44px;font-size:14px;color:var(--mut)}
 .site details.fold>div{padding-bottom:4px}
-#fall{margin-top:28px}#fall>summary,#offline-summary,#ex-count{font:700 1.35em/1.2 var(--fd)}
-#ex-count{flex:1;padding-block:6px}#ex-map{white-space:nowrap}
+#fall{margin-top:28px}#fall>summary,#offline-summary{font:700 1.35em/1.2 var(--fd)}
 #offline-list:not([hidden])+#fall{margin-top:12px}
 
 /* Alerts */
@@ -797,15 +796,6 @@ i.act{background:var(--act)}i.plan{background:var(--plan)}i.ok{background:var(--
 .hydraulic-copy>span{color:var(--mut)}
 .hydraulic-copy strong{font-weight:600}
 .machine-card:has(.chip.act) .hydraulic-copy strong{color:var(--actt)}
-.hydraulic-unit{display:flex;flex-direction:column;min-width:0;border:1px solid var(--line);border-radius:14px;background:var(--sf);padding:0 16px 4px}
-.hydraulic-unit:hover,.hydraulic-unit:focus-within{border-color:var(--lk)}
-#ex-list .hydraulic-unit>a{height:auto;flex:1;padding:16px 0 10px;border:0;background:none;border-radius:0}
-.hydraulic-unit .hydraulic-focus{margin-top:auto;padding-top:9px}
-.hydraulic-unit .ring{width:76px;height:76px}
-.hydraulic-parts{flex:1;display:grid;gap:7px;min-width:0;font-size:13px;line-height:1.25}
-.hydraulic-parts>span{display:flex;align-items:baseline;flex-wrap:wrap;justify-content:space-between;gap:2px 5px;color:var(--mut)}
-.hydraulic-parts strong{font-weight:600;overflow-wrap:anywhere}
-.part-act{color:var(--actt)}.part-plan{color:var(--plant)}.part-ok{color:var(--okt)}
 .hydraulic-readings{border-top:1px solid var(--line);font-size:13px;line-height:1.4;cursor:auto;font-variant-numeric:tabular-nums}
 .hydraulic-readings summary{display:flex;align-items:center;gap:9px;cursor:pointer;list-style:none;min-height:38px;color:var(--mut)}
 .hydraulic-readings summary::-webkit-details-marker{display:none}
@@ -819,7 +809,7 @@ i.act{background:var(--act)}i.plan{background:var(--plan)}i.ok{background:var(--
 .hydraulic-readings dl>div{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
 .hydraulic-readings dt{color:var(--mut);min-width:0}
 .hydraulic-readings dd{flex:none;margin:0;white-space:nowrap;font-weight:600;text-align:right}
-:is(#ex-list,#tc):has(.hydraulic-readings[open]){align-items:start}
+#tc:has(.hydraulic-readings[open]){align-items:start}
 @media(max-width:760px){.hydraulic-readings summary{min-height:44px}}
 #tc .machine-card .acts,.quiet-unit .acts{display:flex;flex-wrap:wrap;gap:7px;margin-top:auto;padding-top:2px}
 .machine-card .btn,.quiet-unit .btn{flex:1 0 auto;padding-inline:6px;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:center}

@@ -26,24 +26,6 @@
     if(paused)for(const part of parts)part.time=null;
     return {node,archived,forecast,paused,events,parts,flow,level:paused&&!parked?null:level,sample,parked,stopped:paused||!!archived};
   }
-  const pausedCards=new Set();
-  sim.cardLoop=(m,components,key)=>{
-    const state=hydraulics(m,components);
-    const paused=pausedCards.has(m.key);
-    const loop=Hydraulics.hydraulicOverview({...state,demo:true,paused});
-    return `<div class="card-loop${paused?' flow-paused':''}" data-loop="${key}">${loop}</div>`;
-  };
-  document.addEventListener('click',e=>{
-    const button=e.target.closest('.card-loop .flow-toggle');
-    if(!button)return;
-    const id=button.closest('.card-loop').dataset.loop,paused=!pausedCards.has(id);
-    if(paused)pausedCards.add(id);else pausedCards.delete(id);
-    for(const box of document.querySelectorAll('.card-loop')){
-      if(box.dataset.loop!==id)continue;
-      box.classList.toggle('flow-paused',paused);
-      box.querySelector('.flow-toggle')?.setAttribute('aria-pressed',String(paused));
-    }
-  });
   sim.eventPanel = (m,components) => {
     const box=eventBox;
     const state=hydraulics(m,components);
