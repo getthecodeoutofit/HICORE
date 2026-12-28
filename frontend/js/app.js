@@ -18,7 +18,11 @@
   const addD = n => { const d = day0(nowD()); d.setDate(d.getDate() + n); return d; };
   const dayIdx = d => Math.round((day0(d) - day0(nowD())) / 864e5);
   const ago = m => m == null ? 'never' : m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
-  const since = (m, at) => { const d = new Date(at ?? API.now() - m * 6e4); return m < 1440 ? ft(d) : `${fd(d)}, ${ft(d)}`; };
+  const since = (m, at) => {
+    const d = new Date(at ?? API.now() - m * 6e4);
+    if (Number.isFinite(at)) return d.toLocaleString('en-IN', {timeZone:'Asia/Kolkata', dateStyle:m < 1440 ? undefined : 'medium', timeStyle:'short'}) + ' IST';
+    return m < 1440 ? ft(d) : `${fd(d)}, ${ft(d)}`;
+  };
   const inr = n => '₹' + Math.round(n).toLocaleString('en-IN');
   const roundEstimate = n => Math.round(n / 1000) * 1000;
   const num = (v, dp) => typeof v === 'number' && isFinite(v) ? v.toLocaleString('en-IN', { minimumFractionDigits: dp, maximumFractionDigits: dp }) : '—';
@@ -663,7 +667,7 @@
     const parts = !m.sensor && (saved || m.bundle?.currentForecast) ? Rig.overviewParts(m, saved) : [];
     const lives = parts.filter(x => x.rank >= 0 && Number.isFinite(x.time?.scaled)).sort((a, b) => a.time.scaled - b.time.scaled);
     const life = lives[0]?.time.scaledText;
-    const component = lives.length > 1 && lives[1].time.scaledText === life ? 'Lowest' : lives[0]?.name;
+    const component = lives.length === 3 && lives.every(x => x.time.scaledText === life) ? 'All parts' : lives[1]?.time.scaledText === life ? 'Lowest' : lives[0]?.name;
     return {saved, score, life, component};
   }
 
@@ -967,7 +971,7 @@
     back.textContent = mechanic ? '← My jobs' : '← All machines';
     const st = site(m), fx = m.f && HC.F[m.f], cs = m.f && HC.COST[m.f], j = jobOf(m), live = m.src === 'live';
     let big, sub, why;
-    if (m.st === 'nd') { big = m.linkOff ? 'Not connected yet.' : m.last != null ? `No data since ${since(m.last)}.` : 'No data yet.'; sub = live ? (m.reason || '') : 'The unit may be switched off with the machine, or out of signal.'; why = live ? '' : `Last known health was ${m.h}, which is healthy. The unit stores readings and uploads them when it reconnects.`; }
+    if (m.st === 'nd') { big = m.linkOff ? 'Not connected yet.' : m.last != null ? `No data since ${since(m.last, m.bundle?.live?.ts_epoch_ms ?? m.bundle?.history.at(-1)?.ts_epoch_ms)}.` : 'No data yet.'; sub = live ? (m.reason || '') : 'The unit may be switched off with the machine, or out of signal.'; why = live ? '' : `Last known health was ${m.h}, which is healthy. The unit stores readings and uploads them when it reconnects.`; }
     else if (m.st === 'ok') { big = m.learning ? 'Learning its normal levels.' : 'Working normally.'; sub = m.learning ? m.note : 'No service needed beyond the routine schedule.'; why = m.learning ? '' : [m.note, (m.sensor ? 'Every reading HICORE can use is' : 'All readings are') + ' within this machine’s normal range.'].filter(Boolean).join(' '); }
     else {
       big = m.demo ? demoIssue(m) : fx ? fx.sent : 'This machine needs a look.';
