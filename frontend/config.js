@@ -1,7 +1,7 @@
 /* Public settings for the HICORE dashboard. No secrets here: this file is sent to every visitor.
    The cloud token lives only in Vercel's environment variables, read by api/data.js on the server. */
 window.HICORE_CONFIG = {
-  showSampleFleet: false,
+  showSampleFleet: true,
 
   liveData: true,
 

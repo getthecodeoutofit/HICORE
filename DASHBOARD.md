@@ -1,6 +1,6 @@
 # Fleet dashboard
 
-Build from the repository root with `node scripts/vercel-build.mjs`. The build publishes the dashboard at `/` and preserves the legacy entry at `/legacy.html`. Run `node --test tests/dashboard-integration.test.mjs` for the five-node and site record checks. The tests substitute an in-memory store for cloud calls.
+Build from the repository root with `node scripts/vercel-build.mjs`. The build serves the dashboard at `/`. Previous HTML bookmarks open this same dashboard. Run `node --test tests/dashboard-integration.test.mjs` for the five-node and site record checks. The tests substitute an in-memory store for cloud calls.
 
 ### Walk through a service visit
 

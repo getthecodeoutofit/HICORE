@@ -47,14 +47,16 @@
   RD.chart = function (o) {
     const { vals, normal, W, H, unit, dp, dates, st } = o, L = 46, R = 12, T = 12, B = 24, ok = vals.filter(v => v != null);
     if (!ok.length) return '';
-    let lo = Math.min(...ok, normal), hi = Math.max(...ok, normal); const pad = Math.max((hi - lo) * 0.18, Math.abs(normal) * 0.04, 0.02); lo -= pad; hi += pad;
+    const reference = Number.isFinite(normal); if (reference) ok.push(normal);
+    let lo = Math.min(...ok), hi = Math.max(...ok); const pad = Math.max((hi - lo) * 0.18, reference ? Math.abs(normal) * 0.04 : Math.abs(hi) * 0.01, 0.02); lo -= pad; hi += pad;
     const n = vals.length, X = i => L + i / (n - 1) * (W - L - R), Y = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B), f = v => v.toLocaleString('en-IN', { minimumFractionDigits: dp, maximumFractionDigits: dp });
     let d = '', pen = false; vals.forEach((v, i) => { if (v == null) { pen = false; return; } d += (pen ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(v).toFixed(1); pen = true; });
     const last = vals.reduce((a, v, i) => (v == null ? a : i), 0), ty = [lo + (hi - lo) * 0.08, hi - (hi - lo) * 0.08];
     return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="${o.label}">
       ${ty.map(v => `<text class="ax" x="${L - 7}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${f(v)}</text>`).join('')}
-      <line x1="${L}" x2="${W - R}" y1="${Y(normal).toFixed(1)}" y2="${Y(normal).toFixed(1)}" stroke="var(--ok)" stroke-dasharray="6 4" stroke-width="1.6"/>
+      ${reference ? `<line x1="${L}" x2="${W - R}" y1="${Y(normal).toFixed(1)}" y2="${Y(normal).toFixed(1)}" stroke="var(--ok)" stroke-dasharray="6 4" stroke-width="1.6"/>
       <text class="ax" x="${W - R}" y="${(Y(normal) + (vals[last] >= normal ? 14 : -7)).toFixed(1)}" text-anchor="end" fill="var(--okt)">normal ${f(normal)}</text>
+      ` : ''}
       <path d="${d}" fill="none" stroke="var(--lk)" stroke-width="2.2" stroke-linejoin="round"/>
       <circle cx="${X(last).toFixed(1)}" cy="${Y(vals[last]).toFixed(1)}" r="4.5" fill="var(--${st || 'lk'})" stroke="var(--sf)" stroke-width="2"/>
       ${[0, Math.floor(n / 2), n - 1].map((i, j) => `<text class="ax" x="${(j === 0 ? L : j === 2 ? W - R : X(i)).toFixed(1)}" y="${H - 6}" text-anchor="${['start', 'middle', 'end'][j]}">${dates[i]}</text>`).join('')}</svg>`;

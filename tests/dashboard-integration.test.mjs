@@ -112,3 +112,15 @@ test('Signed manager logs reach their owner and assigned mechanic, isolated from
   assert.equal(result.length,1);
   assert.deepEqual(result[0].value,done);
 });
+
+test('All machines use the supplied dashboard and one six-tab detail view',()=>{
+  const html=readFileSync(new URL('../frontend/index.html',import.meta.url),'utf8');
+  const machine=html.split('data-v="machine"')[1].split('data-v="jobs"')[0];
+  const tabs=[...machine.matchAll(/<section data-t="([^"]+)" role="tabpanel"/g)].map(m=>m[1]);
+  assert.deepEqual(tabs,['signs','parts','wait','svc','read','info']);
+  for (const view of ['login','home','customers','rig','today','sites','machine','jobs','cal','mechs','alerts','service','costs','history','units','data','site']) {
+    assert.ok(html.includes('data-v="'+view+'"'),view);
+  }
+  assert.doesNotMatch(html,/archive\.js|pipeline\.css|id="rig-controls"|id="nodes"|data-v="shift"/);
+  assert.ok(html.includes('id="history-type"'));
+});
