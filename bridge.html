@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#101f2c">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <title>USB bridge · HICORE Node 1</title>
 <style>
 :root{--ink:#112534;--soft:#557080;--line:#d8e2e6;--teal:#00745e;--bg:#f3f6f7;--blue:#2454a4;--amber:#8c5100;font:15px/1.48 Inter,system-ui,sans-serif;color:var(--ink);background:var(--bg)}
@@ -25,9 +25,9 @@ button{font:inherit;font-size:14px;font-weight:650;cursor:pointer;color:#153746;
 </style>
 </head>
 <body>
-<header><nav><div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#75e3c5" d="M2 5l7-3v11h14V5l7-3v25l-7 3V19H9v8l-7 3z"/><path fill="#101f2c" d="m16 11 4 5-4 5-4-5z"/></svg>HICORE <span>NODE 1 / AUTO SYNC</span></div><a href="https://hicore.vercel.app/#m-hicore-node-1">Dashboard ↗</a></nav></header>
+<header><nav><div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#75e3c5" d="M2 5l7-3v11h14V5l7-3v25l-7 3V19H9v8l-7 3z"/><path fill="#101f2c" d="m16 11 4 5-4 5-4-5z"/></svg>HICORE <span>NODE 1 / SERVER TIME</span></div><a href="https://hicore.vercel.app/#m-hicore-node-1">Dashboard ↗</a></nav></header>
 <main>
-<div class="title"><div><h1>USB sensor bridge</h1><p>Check the laptop clock before connecting. This page shares its time when the ESP32 is waiting for NTP. The bridge relays readings only when CAN is unavailable.</p></div><button id="all" disabled>Disconnect all</button></div>
+<div class="title"><div><h1>USB sensor bridge</h1><p>When NTP is unavailable, the bridge gets time from the HICORE server over HTTPS. The bridge relays readings only when CAN is unavailable.</p></div><button id="all" disabled>Disconnect all</button></div>
 <p class="warn" id="warning" role="alert" hidden></p>
 <section aria-label="Connection path">
 <div class="ports">
@@ -38,7 +38,7 @@ button{font:inherit;font-size:14px;font-weight:650;cursor:pointer;color:#153746;
 <div class="relay"><div aria-live="polite"><h3 id="route">Waiting for boards</h3><p id="explain">Connect two different ports at 115200 baud.</p></div><button class="primary" id="relay" aria-pressed="false" disabled>Enable fallback</button></div>
 </section>
 <section class="pressures" id="syncBox" hidden>
-<h2>ESP32 clock sync</h2><p>The bridge sends the laptop time automatically when v20.2 is waiting for NTP.</p>
+<h2>ESP32 clock sync</h2><p>The bridge sends server time automatically when v20.2 is waiting for NTP.</p>
 <button id="clockBtn" type="button">Retry clock sync</button>
 <p id="clockNote" role="status"></p></section>
 <section id="tank" aria-label="Water level">
@@ -73,7 +73,8 @@ const boards={uno:'Uno',esp:'ESP32'}, ports={}, encoder=new TextEncoder();
 const labels=['Water temperature','Flow','Optical','Level / echo','Vibration','Filter ΔP','Pump ΔP'];
 const units=['°C','L/min','ADC','µs','mm/s'], calibrated=['°C','L/min','ISO','%','mm/s','bar','bar'];
 const recent=(a,ms=2600)=>!!a&&Date.now()-a.time>=0&&Date.now()-a.time<ms;
-const at=()=>new Date().toLocaleTimeString('en-GB',{hour12:false});
+let serverRef;
+const at=()=>new Date(serverRef?serverRef.epoch+500+performance.now()-serverRef.mid:Date.now()).toLocaleTimeString('en-GB',{hour12:false});
 let delivery,level,raw,reading,beat,ack,enabled=false,sent=0,accepted=0,acks=0,requests=new Map(),lastIssue='';
 const supported=window.isSecureContext && !!navigator.serial;
 function log(s){const li=document.createElement('li'),t=document.createElement('time');t.textContent=at();li.append(t,document.createTextNode(s));$('events').prepend(li);while($('events').children.length>35)$('events').lastChild.remove()}
@@ -149,7 +150,7 @@ function line(p,s){
    }
  }else{
    if(p.verified&&/^HC22T:(SET|ALREADY_SET|INVALID|WAIT|ERROR)$/.test(s)){
-     const msg=({SET:'Clock set. Waiting for AWS acknowledgement.',ALREADY_SET:'Clock already synchronized.',WAIT:'Wait for NTP WAIT.',INVALID:'Check the laptop date and time.',ERROR:'Clock update failed.'})[s.slice(6)];
+     const msg=({SET:'Clock set. Waiting for AWS acknowledgement.',ALREADY_SET:'Clock already synchronized.',WAIT:'Wait for NTP WAIT.',INVALID:'Server time rejected by ESP32.',ERROR:'Clock update failed.'})[s.slice(6)];
      p.synced=s==='HC22T:SET'||s==='HC22T:ALREADY_SET';
      if(p.synced)p.clockVersion=true;
      put('clockNote',msg);log(msg);draw();return;
@@ -303,6 +304,34 @@ function draw(){
  put('sim',(pair?pair.source==='idle':recent(raw)&&raw.idle)?'No flow pulses · both pressure defaults are simulated at 0 bar.':pair?'Pressure values are simulated.':'');
  cells.forEach(([a,b],i)=>{showCell(a,live[i],units[i]??'bar · sim');showCell(b,current?reading.values[i]:null,calibrated[i])})
 }
+
+async function timeSample(){
+ const url=new URL('/bridge.html',location.origin);
+ url.searchParams.set('timecheck',crypto.randomUUID());
+ const start=performance.now();
+ const r=await fetch(url,{method:'HEAD',cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(6000)});
+ const end=performance.now(), epoch=Date.parse(r.headers.get('Date')||'');
+ if(!r.ok||!(epoch>=1798416000000&&epoch<2145916800000)||end-start>5000)throw Error();
+ return {epoch,mid:(start+end)/2};
+}
+async function requestTime(p){
+ p.gettingTime=true;
+ put('clockNote','Checking server time…');
+ try{
+   const a=await timeSample();
+   await new Promise(resolve=>setTimeout(resolve,1150));
+   const b=await timeSample();
+   if(b.epoch<=a.epoch||Math.abs(b.epoch-a.epoch-(b.mid-a.mid))>2200)throw Error();
+   if(ports.esp!==p||p.closing)return;
+   serverRef=p.serverTime=b;
+   log('Server time verified · '+new Date(b.epoch).toISOString());
+ }catch{
+   if(ports.esp===p&&!p.synced){
+     p.retryTime=performance.now()+10000;
+     put('clockNote','Cannot verify server time. Check internet access. Retrying in 10 seconds.');
+   }
+ }finally{p.gettingTime=false}
+}
 function syncClock(manual){
  const p=ports.esp;
  if(!p?.verified||p.closing||p.writing||!recent(delivery,11000)||delivery.state!=='NTP_WAIT'||
@@ -313,13 +342,17 @@ function syncClock(manual){
    put('clockNote','No clock confirmation. Close Serial Monitor, verify v20.2 on COM7 and retry.');
    return;
  }
- const ms=Date.now();
- if(ms<1798416000000||ms>=2145916800000){put('clockNote','Check the laptop date and time.');return}
+ if(p.gettingTime)return;
+ if(!p.serverTime||now-p.serverTime.mid>30000||now<p.serverTime.mid){
+   if(manual||!p.retryTime||now>=p.retryTime)requestTime(p);
+   return;
+ }
+ const ms=Math.round(p.serverTime.epoch+500+now-p.serverTime.mid);
  p.tries=manual?1:(p.tries||0)+1;p.syncAt=now;
- put('clockNote','Sending laptop time · attempt '+p.tries+' of 3');
+ put('clockNote','Sending server time · attempt '+p.tries+' of 3');
  send('esp','CLOCK '+ms).then(ok=>{
    if(ports.esp!==p||p.closing||p.synced)return;
-   if(ok)log('Laptop time sent. Waiting for ESP32 confirmation.');
+   if(ok)log('Server time sent. Waiting for ESP32 confirmation.');
    else put('clockNote','Check the ESP32 USB connection and retry.');
  });
 }
