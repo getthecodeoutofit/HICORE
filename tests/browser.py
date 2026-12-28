@@ -113,6 +113,30 @@ with sync_playwright() as p:
  page.goto(origin+'/#m-hicore-node-2')
  page.click('#tab-parts')
  page.wait_for_selector('#rig-cards .pf-risk')
+ assert page.evaluate('''() => {
+  const h=Hydraulics
+  const x=[8,50,250,1000].map(t=>h.hourX(t,1000,100,600))
+  return x.join() === '104,125,225,600'
+ }''')
+ for node in range(1,6):
+  values=page.evaluate('''node=>{
+   const h=Hydraulics
+   const pump={status:'warning',rul_h:67.48,rul:{q10:7.5,q50:67.48,q90:607},
+     evidence:{service:{basis:'inspection',hours:7.6758,target_h:1000}},
+     probabilities:{8:.11,50:.43,250:.79,1000:.94}}
+   const p={asset_id:'hicore-node-'+node,stream:'test',model_version:'test',profile_hash:'a',
+     thresholds_hash:'b',observed_ms:1000,trained:true,components:{pump},
+     events:{pump_failure:{state:'elevated',by_horizon_score:.72,hours:250}}}
+   const card=document.createElement('div')
+   card.innerHTML=h.render(h.serviceTime(p,pump),pump,1,false,'pump')
+   h.lifeHistory(p)
+   p.observed_ms+=5000
+   pump.rul_h=60
+   pump.rul.q50=60
+   return [Array.from(card.querySelectorAll('dd'),d=>d.textContent),h.lifeHistory(p).map(r=>r.v.pump),
+     h.eventView(p,'pump_failure').when]
+  }''',node)
+  assert values==[['67 h','7 h 41 min','11%','43%','79%','94%'],[67.48,60],'Next 250 h · risk score 72/100'],values
  assert page.locator('#rig-cards .pf-risk .pf-tile').count()==12
  assert page.locator('#rig-cards .pf-estimates .pf-tile').count()==6
  assert not page.locator('#rig-cards .ccb svg').count()

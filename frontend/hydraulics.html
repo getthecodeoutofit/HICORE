@@ -123,14 +123,14 @@ function graph(){
  svg.style.removeProperty('height')
  const samples=current.history.map(r=>r[k])
  const hist=samples.slice(samples.findLastIndex(v=>!Number.isFinite(v))+1)
- const f=(current.prediction?.curve||[]).filter(p=>[8,50,250,1000].includes(p.hours)&&p[k]?.length===3&&p[k].every(Number.isFinite))
+ const f=(current.prediction?.curve||[]).filter(p=>[8,50,250,1000].includes(p.hours)&&p[k]?.length===3&&p[k].every(Number.isFinite)&&p[k][0]<=p[k][1]&&p[k][1]<=p[k][2]).sort((a,b)=>a.hours-b.hours)
  const W=Math.max(250,svg.clientWidth),H=svg.clientHeight,top=26,bottom=H-32,left=42,right=W-22
  svg.setAttribute('viewBox','0 0 '+W+' '+H)
  if(!hist.length){svg.replaceChildren();$('readout').textContent='No valid data.';return}
  const all=hist.concat(f.flatMap(p=>p[k])),lo=Math.min(...all),hi=Math.max(...all),pad=Math.max(.01,(hi-lo)*.13)
  const y=v=>top+(hi+pad-v)/(hi-lo+2*pad)*(bottom-top)
  const split=f.length?left+(right-left)*(W<500?.31:.54):right
- const x=i=>split+(right-split)*(i+1)/f.length
+ const x=i=>Hydraulics.hourX(f[i].hours,f.at(-1).hours,split,right)
  const xy=(x,y)=>x+','+y
  const text=(x,y,t,anchor='middle',color='var(--mut)')=>'<text x="'+x+'" y="'+y+'" fill="'+color+'" text-anchor="'+anchor+'" font-size="'+(W<500?10:12)+'">'+t+'</text>'
  let html=''
@@ -138,16 +138,24 @@ function graph(){
    let z=lo-pad+(hi-lo+2*pad)*i/3
    html+='<path stroke="var(--line)" d="M'+left+' '+y(z)+'H'+right+'"/>'+text(left-6,y(z)+4,fmt(z),'end')
  }
- const pts=hist.map((v,i)=>xy(split-(split-left)*(hist.length-1-i)/Math.max(1,hist.length-1),y(v)))
+ const times=current.history.slice(-hist.length).map(r=>r.ts_epoch_ms)
+ const pts=hist.map((v,i)=>xy(times[0]===times.at(-1)?split:left+(split-left)*(times[i]-times[0])/(times.at(-1)-times[0]),y(v)))
  html+='<circle cx="'+split+'" cy="'+y(hist.at(-1))+'" r="3" fill="var(--blue)"/><polyline points="'+pts.join(' ')+'" fill="none" stroke="var(--blue)" stroke-width="2"/>'+text(left,bottom+20,'Past','start')+text(split,bottom+20,current.past?'Saved':'Now')
  if(f.length){
    let edge=j=>f.map((p,i)=>xy(x(i),y(p[k][j])))
    html+='<polygon points="'+[pts.at(-1),...edge(0),...edge(2).reverse()].join(' ')+'" fill="var(--ok)" opacity=".12"/><polyline points="'+[pts.at(-1),...edge(1)].join(' ')+'" fill="none" stroke="var(--ok)" stroke-width="2" class="'+(current.past?'':'forecast-motion')+'" stroke-dasharray="5 5"/>'
-   f.forEach((p,i)=>{html+='<circle cx="'+x(i)+'" cy="'+y(p[k][1])+'" r="3" fill="var(--ok)"/>'+text(x(i),bottom+20,'+'+p.hours+'h')+text(x(i),y(p[k][1])-10,fmt(p[k][1]),'middle','var(--ok)')})
+   let next=right+64
+   for(let i=f.length-1;i>=0;i--){
+     const p=f[i],at=x(i),label='+'+p.hours+'h',value=fmt(p[k][1])
+     html+='<circle cx="'+at+'" cy="'+y(p[k][1])+'" r="3" fill="var(--ok)"><title>'+label+' · '+value+' '+u+'</title></circle>'
+     if(at-split<42||next-at<54)continue
+     html+=text(at,bottom+20,label)+text(at,y(p[k][1])-10,value,'middle','var(--ok)')
+     next=at
+   }
  }
  svg.innerHTML=html
  svg.setAttribute('aria-label',labels[index]+' in '+u+' · '+f.map(p=>p.hours+' h '+fmt(p[k][1])).join(', '))
- $('readout').textContent=labels[index]+' ('+u+') · '+(f.length?'The solid line shows readings. Dashes show estimates and shading shows the range. Time steps vary.':'Awaiting a current prediction.')
+ $('readout').textContent=labels[index]+' ('+u+') · '+(f.length?'The solid line shows readings. Dashes show estimates and shading shows the range. Forecast axis in operating hours. '+f.map(p=>'+'+p.hours+'h '+fmt(p[k][1])).join(' · '):'Awaiting a current prediction.')
 }
 function renderCards(){
  const h=Hydraulics,p=current.prediction,asset=$('asset').value

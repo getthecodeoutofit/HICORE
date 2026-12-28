@@ -150,8 +150,8 @@ window.Rig = (() => {
     const series=Hydraulics.lifeHistory(p)
     const count=series.some(row=>Object.values(row.v).some(Number.isFinite))
     showPlot({multi:true,channels:Hydraulics.lifeChannels,history:series,future:[],marker:m.bundle.currentForecast?'Latest':'Saved',
-      title:'Time to next check · History',count,note:count?
-        (Hydraulics.lifeChange(series)||'Waiting for consecutive estimates')+' · Operating hours remaining before each component check.':
+      title:'Estimated remaining life · History',count,note:count?
+        (Hydraulics.lifeChange(series)||'Waiting for consecutive estimates')+' · Estimated operating hours remaining for each component.':
         'Waiting for a calibrated life estimate for this machine.'})
   }
   function allReadings(m,p){
@@ -179,12 +179,12 @@ window.Rig = (() => {
     const label=names[channel]
     const title=value==null?label+' · '+(count?'Latest reading unavailable':'No readings yet'):
       (isRecent(b)?label+' now: ':'Last '+label.toLowerCase()+': ')+reading(value,unit)
-    const mode=future.length?'Dashes estimate future readings at similar load. Shading shows the range. Time steps vary.':''
+    const mode=future.length?'Dashes estimate future readings at similar load. Shading shows the range. Forecast axis in operating hours.':''
     const breaks=history.some((r,i)=>i>0&&(r.t-history[i-1].t>120000||r.v==null))
     const x=focus(m)
     const related=x&&channels[x.key].includes(channel)
     const own=parts(m).find(part=>channels[part.key].includes(channel))
-    const service=future.length&&own?.time?.range
+    const service=future.length&&own?.time?.bounds
     const note=[own?.time&&own.name+(own.time.planned?' check within ':' estimated remaining ')+own.time.short,desc+' · '+count+(count===1?' reading':' readings'),mode,breaks&&'Gaps in history',
       latest&&'Recorded '+clock(latest.t)+' IST'].filter(Boolean).join(' · ')
     const limits=config.thresholds[k]
@@ -228,9 +228,8 @@ window.Rig = (() => {
     const split=future.length?left+(right-left)*(narrow ? .53 : .65):right
     const y=v=>top+(hi-v)/(hi-lo)*(bottom-top)
     const first=history[0].t,last=history.at(-1).t
-    const spacing=(split-left)/Math.max(1,history.length-1)
-    const observed=history.map((d,i)=>({...d,x:split-(history.length-1-i)*spacing}))
-    const projected=future.map((d,i)=>({...d,x:split+(i+1)*(right-split)/future.length}))
+    const observed=history.map(d=>({...d,x:first===last?split:left+(split-left)*(d.t-first)/(last-first)}))
+    const projected=future.map(d=>({...d,x:Hydraulics.hourX(d.h,future.at(-1).h,split,right)}))
     const points=observed.filter(d=>d.v!=null).concat(projected)
     const signature=JSON.stringify([id,W,marker,kind,limits,service,history,future])
     if(signature===lastPlot?.signature&&svg.querySelector('.node-history'))return
@@ -291,7 +290,7 @@ window.Rig = (() => {
         }
         const a=toX(service[0]),b=toX(service[1])
         html+=`<line x1="${a}" x2="${b}" y1="${top+9}" y2="${top+9}" stroke="var(--plan)" stroke-width="6" stroke-linecap="round"/>`
-        html+=tick(Math.min(W-60,(a+b)/2),top+27,'Service window','middle',true)
+        html+=tick(Math.min(W-60,(a+b)/2),top+27,'Life range','middle',true)
       }
       let next=split+54
       for(const d of projected){

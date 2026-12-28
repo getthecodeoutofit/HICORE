@@ -132,6 +132,7 @@
 .life-row>span,.life-value{font-size:14px;font-weight:600;color:var(--ink)}
 .life-track{position:relative;height:5px;border-radius:4px;background:var(--line)}
 .life-track i{position:absolute;top:50%;transform:translateY(-50%);border-radius:7px;background:currentColor}
+.life-track .life-check{height:18px;width:2px;background:var(--ink);box-shadow:0 0 0 1px var(--sf);transform:translate(-50%,-50%)}
 .life-track .life-line{height:3px}
 .life-track .life-interval{height:15px;opacity:.24}
 .life-track .life-point{width:11px;height:11px;transform:translate(-50%,-50%);box-shadow:0 0 0 2px var(--sf)}
