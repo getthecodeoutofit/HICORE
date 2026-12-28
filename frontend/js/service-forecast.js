@@ -454,6 +454,7 @@ window.Hydraulics = (() => {
     const changes=keys.map((key,i)=>{
       if(!valid(first.v[key])||!valid(last.v[key]))return ''
       const delta=+(last.v[key]-first.v[key]).toFixed(1)
+      if(!delta)return ''
       return ['Pump','Filter','Oil'][i]+' '+(delta>0?'+':'')+delta.toLocaleString('en-IN')+' h'
     }).filter(Boolean)
     return changes.length?'Change in time to check over '+(seconds<60?seconds+' s':Math.round(seconds/60)+' min')+' · '+changes.join(' · '):''
