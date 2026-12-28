@@ -38,7 +38,7 @@ button{font:inherit;font-size:14px;font-weight:650;cursor:pointer;color:#153746;
 <div class="relay"><div aria-live="polite"><h3 id="route">Waiting for boards</h3><p id="explain">Connect two different ports at 115200 baud.</p></div><button class="primary" id="relay" aria-pressed="false" disabled>Enable fallback</button></div>
 </section>
 <section class="pressures" id="syncBox" hidden>
-<h2>ESP32 clock sync</h2><p>The bridge sends server time automatically when v20.2 is waiting for NTP.</p>
+<h2>ESP32 clock sync</h2><p>The bridge sends server time automatically when v20.3 is waiting for NTP.</p>
 <button id="clockBtn" type="button">Retry clock sync</button>
 <p id="clockNote" role="status"></p>
 <div style="border-top:1px solid #ddd;padding-top:12px">
@@ -162,7 +162,7 @@ function line(p,s){
      if(p.synced)p.clockVersion=true;
      put('clockNote',msg);log(msg);draw();return;
    }
-   if(s.startsWith('HICORE Node 1 v20.2 Clock'))p.clockVersion=true;
+   if(s.startsWith('HICORE Node 1 v20.3 AutoTime'))p.clockVersion=true;
    const info=/^AWS ([A-Z_]+) wifi=(\d+) port=(\d+) pending=(\d+) ACK=(\d+) last_ack_s=(-?\d+) dropped=(\d+) mqtt=(-?\d+) tls=(-?\d+) worker_ms=(\d+)$/.exec(s);
    if(info&&p.verified){
      const [,state,wifi,port,pending,count,age,dropped,mqtt,tls,worker]=info;
@@ -266,7 +266,7 @@ function draw(){
    $(key).disabled=!supported||!!p?.closing||!!p?.opening;
    put(key,p?'Disconnect':'Connect '+name);
    chip(key+'State',!p?'Offline':fresh?'Verified':p.verified?'Stale':'Detecting',fresh?'ok':p?'warn':'');
-   put(key+'Info',!p?(key==='uno'?'Select the Uno COM port for the five raw sensors.':'Select the WROOM COM port for calibration and publishing.'):fresh?(key==='uno'?'Sample '+raw.seq+' · 115200 baud':(p.clockVersion?'v20.2':connected?'Gateway':'USB')+' · '+({LOCAL:'Local only',ARMED:'Publisher armed',PAUSED:'Publisher paused'})[beat.mode]):recent(p,5500)?'Waiting for the board to start…':'No fresh data. Check the sketch and USB cable.');
+   put(key+'Info',!p?(key==='uno'?'Select the Uno COM port for the five raw sensors.':'Select the WROOM COM port for calibration and publishing.'):fresh?(key==='uno'?'Sample '+raw.seq+' · 115200 baud':(p.clockVersion?'v20.3':connected?'Gateway':'USB')+' · '+({LOCAL:'Local only',ARMED:'Publisher armed',PAUSED:'Publisher paused'})[beat.mode]):recent(p,5500)?'Waiting for the board to start…':'No fresh data. Check the sketch and USB cable.');
  }
  $('all').disabled=!Object.keys(ports).length;
  $('relay').disabled=!enabled&&(!ready||beat.route==='MODE');
@@ -366,7 +366,7 @@ function syncClock(manual){
  const now=performance.now();
  if(!manual&&p.tries&&now-p.syncAt<2500)return;
  if(!manual&&p.tries>=3){
-   put('clockNote','No clock confirmation. Close Serial Monitor, verify v20.2 on COM7 and retry.');
+   put('clockNote','No clock confirmation. Close Serial Monitor, verify v20.3 on COM7 and retry.');
    return;
  }
  if(p.gettingTime)return;
