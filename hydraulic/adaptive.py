@@ -365,6 +365,8 @@ def assess(batch, folder, previous=None, *, live=False):
 # A verified service record can supply (UTC completion ms, known hours at handoff).
 SERVICE_START = {}
 OIL_TARGET_H, OIL_UPPER_H = 250, 300
+# Bench and simulator inspection intervals, never component lifetimes.
+CHECK_TARGET_H = {'oil': OIL_TARGET_H, 'filter': 500, 'pump': 1000}
 CHECK_WINDOW_H = 8
 
 
@@ -391,7 +393,8 @@ def update_meter(state, previous, batch):
 def service_plan(meter, key, rank, median):
     """Next scheduled check or earlier condition-based action, never a replacement lifetime."""
     used = meter['ms'] / 3600000
-    remaining = max(0, OIL_TARGET_H - used)
+    target = CHECK_TARGET_H[key]
+    remaining = max(0, target - used)
     warnings = meter['warnings']
     if rank:
         first = warnings.setdefault(key, meter['ms'])
@@ -404,7 +407,7 @@ def service_plan(meter, key, rank, median):
     hours, basis = min([(check, 'inspection'), (remaining, 'scheduled'), (median, 'model')],
                        key=lambda pair: pair[0])
     plan = dict(hours=round(hours, 4), basis=basis, tracked_h=round(used, 4),
-                target_h=OIL_TARGET_H, verified_start=bool(meter['start']),
+                target_h=target, verified_start=bool(meter['start']),
                 due=hours == 0, scheduled_due=remaining == 0)
     if key == 'oil':
         plan.update(upper_h=OIL_UPPER_H, engine_check_h=round(remaining, 4))

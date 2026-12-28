@@ -59,7 +59,7 @@ function outlook(p,key,past){
   if(estimate)remaining=estimate.mid===0?(past?'Service was due':'Service due now'):estimate.short==='Under 1 min'?estimate.short:'About '+estimate.short
   const probability=finite(shortRisk)&&shortRisk>=0&&shortRisk<=1?
     (shortRisk<.01?'<1':shortRisk>.99?'>99':Math.round(100*shortRisk))+'% service risk within 8 h':''
-  return {alert,urgent,reported,remaining,planned:estimate?.planned,scaledText:estimate?.scaledText,range:estimate?.rangeText,
+  return {alert,urgent,reported,remaining,planned:estimate?.planned,faultWindow:estimate?.faultWindow,range:estimate?.rangeText,
     future:future?timing(future):probability||'No future risk estimate',
     probability:future?probability:''}
 }
@@ -112,6 +112,6 @@ export function assess(channels,bundle,row,fields,live,now){
     status.reason=status.reason||explain
     if(a.reported&&!status.reason.includes(a.reported))status.reason+=' '+a.reported
     if((a.alert||significant)&&!past)status.action=Hydraulics.actionFor(key,a.urgent||measured?.rank===2)+'.'
-    return {...status,future:a.future,probability:a.probability,remaining:a.remaining,planned:a.planned,scaledText:a.scaledText,range:a.range,trained:true}
+    return {...status,future:a.future,probability:a.probability,remaining:a.remaining,planned:a.planned,faultWindow:a.faultWindow,range:a.range,trained:true}
   })
 }

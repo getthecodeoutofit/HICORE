@@ -96,7 +96,7 @@ export function mount(root){
       const labels=[['Reason',info.reason,info.action],
         [(info.past?'Saved '+info.part.toLowerCase():info.part)+' forecast',info.future,info.probability],
         [info.part+(info.planned?' check':' life left')+(info.past?' at reading':''),info.remaining,
-          info.scaledText?'Scaled life · '+info.scaledText+' / 250 h':info.range?'Range '+info.range:'']]
+          info.faultWindow?'Estimated fault window · '+info.faultWindow:info.range?'Range '+info.range:'']]
       labels.forEach(([heading,main,extra],i)=>{
         const [dt,dd,sub]=facts[i].children
         text(dt,heading);text(dd,main);text(sub,extra||'')

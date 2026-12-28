@@ -7,11 +7,20 @@
   const HC = (window.HC = window.HC || {});
   const API = (HC.api = {});
 
-  /* Server clock minus browser clock. Data age is measured on the server's clock, because a visitor's
+  /* Anchor elapsed time to the server clock. Data age is measured on the server's clock, because a visitor's
      computer or phone clock can be wrong (and on some office PCs it can't be corrected). */
-  let offset = 0, offsetSource = 'none';
-  API.now = () => Date.now() + offset;
-  API.clockInfo = () => ({ offsetMs: offset, source: offsetSource });
+  let anchor = null, offsetSource = 'none';
+  const monotonic = () => performance.now();
+  function sync(server, start, source) {
+    const end = monotonic();
+    if (!Number.isFinite(server) || server <= 0 || end - start > 12000) return false;
+    if (anchor && start < anchor.start) return false;
+    anchor = { server, start, middle: (start + end) / 2 };
+    offsetSource = source;
+    return true;
+  }
+  API.now = () => anchor ? Math.round(anchor.server + monotonic() - anchor.middle) : Date.now();
+  API.clockInfo = () => ({ offsetMs: API.now() - Date.now(), source: offsetSource });
 
   /* Clock sync from the website itself (works with the cloud link off).
      Every HTTP (HyperText Transfer Protocol) response carries a Date header: the server's time, to the second.
@@ -23,13 +32,12 @@
   API.syncClock = async function () {
     if (offsetSource === 'api') return true;           /* the data function's millisecond clock is better; keep it */
     try {
-      const t0 = Date.now();
+      const t0 = monotonic();
       const r = await fetch('config.js?clock=' + t0, { method: 'HEAD', cache: 'no-store' });
       if (offsetSource === 'api') return true;  // The fleet response may have arrived during the HEAD request.
-      const t1 = Date.now(), d = Date.parse(r.headers.get('Date') || '');
+      const t1 = monotonic(), d = Date.parse(r.headers.get('Date') || '');
       if (!isFinite(d) || t1 - t0 > 10000) return false;     /* no header, or too slow to trust */
-      offset = d + 500 - (t0 + t1) / 2; offsetSource = 'page';
-      return true;
+      return sync(d + 500, t0, 'page');
     } catch (e) { return false; }
   };
 
@@ -38,10 +46,10 @@
     if (machine) q.set('machine', machine);
     const opt = { cache: 'no-store' };
     if (window.AbortSignal && AbortSignal.timeout) opt.signal = AbortSignal.timeout(12000);
-    let r; const t0 = Date.now();
+    let r; const t0 = monotonic();
     try { r = await fetch('/api/data?' + q, opt); } catch (e) { return { ok: false, status: 0, data: null, error: 'unreachable' }; }
     const st = Number(r.headers.get('X-HICORE-Server-Time'));
-    if (st > 0) { offset = st - (t0 + Date.now()) / 2; offsetSource = 'api'; }
+    if (st > 0) sync(st, t0, 'api');
     let data = null;
     try { data = await r.json(); } catch (e) { /* not JSON: treat as an error below */ }
     if (r.ok && data === null) return { ok: false, status: r.status, data: null, error: 'not JSON' };

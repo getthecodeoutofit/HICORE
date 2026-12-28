@@ -150,8 +150,8 @@ window.Rig = (() => {
     const series=Hydraulics.lifeHistory(p)
     const count=series.some(row=>Object.values(row.v).some(Number.isFinite))
     showPlot({multi:true,channels:Hydraulics.lifeChannels,history:series,future:[],marker:m.bundle.currentForecast?'Latest':'Saved',
-      title:'Scaled life history · 250 h',count,note:count?
-        (Hydraulics.lifeChange(series)||'Waiting for consecutive estimates')+' · 250 h represents full baseline life. Check times are shown separately.':
+      title:'Time to next check · History',count,note:count?
+        (Hydraulics.lifeChange(series)||'Waiting for consecutive estimates')+' · Operating hours remaining before each component check.':
         'Waiting for a calibrated life estimate for this machine.'})
   }
   function allReadings(m,p){
@@ -516,7 +516,7 @@ window.Rig = (() => {
       menu.focus({preventScroll:true})
     })
     menu.add(new Option('All readings','all'))
-    menu.add(new Option('Life history · 250 h','-2'))
+    menu.add(new Option('Service forecast history','-2'))
     ready.then(()=>{
       for(const [,,,,field] of HC.rigChannels){
         const index=spec.fields.indexOf(field)

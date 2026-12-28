@@ -619,9 +619,8 @@
     else if (part?.time && !underLoadNeeded(m)) service = part.name + (part.time.mid > 0 ? (part.time.planned?' · Check within '+part.time.short:' · Est. ' + part.time.short + ' remaining') : ' · Service due now');
     else if (m.svc && !booked) service = 'Service by ' + win(m).split(' – ').pop();
     if (m.bundle && !m.sensor && !now) {
-      const {saved, score, life} = nodeFigures(m);
-      if (saved && Number.isFinite(score)) outlook = 'Last health ' + score + '/100';
-      if (life && (saved || !isFault(m))) outlook = (saved ? outlook + ' · Last est. life ' : 'Est. life ') + life + ' / 250 h';
+      const {saved, score, life, component} = nodeFigures(m);
+      if (saved && Number.isFinite(score)) outlook = 'Last health ' + score + '/100' + (life ? ' · ' + component + ' check in ' + life : '');
     }
     return `<div class="hydraulic-focus">${cardHealth(m)}<div class="hydraulic-copy">
       <div class="machine-state">${esc(title)}</div>
@@ -665,9 +664,9 @@
     const saved = !m.sensor && Rig.savedForecast(m.bundle);
     const score = saved ? saved.score : m.h;
     const parts = !m.sensor && (saved || m.bundle?.currentForecast) ? Rig.overviewParts(m, saved) : [];
-    const lives = parts.filter(x => x.rank >= 0 && Number.isFinite(x.time?.scaled)).sort((a, b) => a.time.scaled - b.time.scaled);
-    const life = lives[0]?.time.scaledText;
-    const component = lives.length === 3 && lives.every(x => x.time.scaledText === life) ? 'All parts' : lives[1]?.time.scaledText === life ? 'Lowest' : lives[0]?.name;
+    const lives = parts.filter(x => x.rank >= 0 && x.time?.planned).sort((a, b) => a.time.mid - b.time.mid);
+    const life = lives[0]?.time.short;
+    const component = lives.length === 3 && lives.every(x => x.time.short === life) ? 'All parts' : lives[1]?.time.short === life ? 'Multiple parts' : lives[0]?.name;
     return {saved, score, life, component};
   }
 
@@ -680,7 +679,7 @@
       'Hydraulic oil level':'Oil level'}[reading?.name] || reading?.name;
     const cells = [];
     if (!past || Number.isFinite(score)) cells.push(metric(saved ? 'Last health' : 'Health', score, '/ 100'));
-    if (life) cells.push(metric(saved ? 'Last life / 250 h' : 'Est. life / 250 h', life));
+    if (life) cells.push(metric(saved ? 'Check at last reading' : 'Next check', life));
     if (reading) {
       // Use the last measurement only in the clearly dated, offline state.
       const short = {'Pump vibration':'vibration', 'Oil contamination':'oil ISO', 'Oil temperature':'oil temp', 'Oil flow':'oil flow'};
@@ -999,9 +998,9 @@
     const prices = part?.rank > 0 && !part.c?.evidence?.service?.scheduled_due && HC.COST[part.key];
     const {saved, score, life, component} = node ? nodeFigures(m) : {};
     const urgent = m.st === 'act';
-    const timeLabel = urgent ? 'Time to inspection' : life ? (saved ? 'Last est. life' : 'Est. life') : part?.time?.planned ? 'Next check' : 'Est. part life';
+    const timeLabel = urgent ? 'Time to inspection' : saved ? 'Check at last reading' : part?.time && !part.time.planned ? 'Est. part life' : 'Next check';
     const timeValue = urgent ? '0 h' : life || part?.time?.short || (m.st === 'plan' ? 'Check first' : '—');
-    const basis = life ? `<p>${urgent ? 'Est. life ' + life : component} · 250 h scale</p>` : '';
+    const basis = life ? `<p>${component} · Operating hours</p>` : '';
     const figs = node ? `<dl class="figs"><div><dt>${saved ? 'Last health' : 'Health'} / 100</dt><dd class="rg">${ring(score, saved || score == null ? 'nd' : m.st, 78)}</dd></div><div><dt>${timeLabel}</dt><dd>${timeValue}</dd>${basis}</div>
       ${prices ? `<div><dt>Fix now (est.)</dt><dd>${inr(prices.e(rateFor(m.id)))}</dd><p>If it breaks: ${inr(prices.b(rateFor(m.id)))}</p></div>` :
         `<div><dt>Last reading</dt><dd>${m.last == null ? '—' : esc(ago(m.last))}</dd></div>`}</dl>` :
@@ -1976,7 +1975,7 @@
   /* ================= TALKING TO THE CLOUD ================= */
   /* config.js liveMachines lists the cloud machines this dashboard may show, by machine ID. Later the
      HICORE cloud's machine register will supply this list instead. */
-  let busy = false, lastFleet = 0, pushDue = 0;
+  let busy = false, lastFleet = -Infinity, pushDue = 0;
   const metaOf = id => {
     const sm = sampleIds.has(id) && sample.find(m => m.id === id);   /* a sample-fleet ID keeps its site and model */
     return Object.assign({ id }, sm ? { site: sm.s, type: sm.type, unit: sm.unit } : {}, (C.liveMachines || {})[id]);
@@ -1995,9 +1994,9 @@
       S.api.roster = Object.keys(C.liveMachines || {});
       S.live = {};
       for (const id of S.api.roster) S.live[id] = API.placeholder(metaOf(id));
-      lastFleet = Date.now(); render(); return;
+      lastFleet = performance.now(); render(); return;
     }
-    if (busy) return; busy = true; lastFleet = Date.now(); pushDue = 0;
+    if (busy) return; busy = true; lastFleet = performance.now(); pushDue = 0;
     try {
       /* One call for the whole fleet: the cloud allows about 5 calls a second, so 22 separate calls would be refused. */
       const fleet = await API.get('fleet');
@@ -2019,12 +2018,12 @@
   function refreshIfDue() {
     if (document.hidden || busy || !C.liveData) return;
     const delay=cur?.bundle ? (C.machineRefreshSec||5) : S.poll;
-    const now = Date.now();
+    const now = performance.now();
     if ((pushDue && now >= pushDue) || now-lastFleet >= delay*1000) refreshFleet();
   }
   Rig.init(push => {
     if (!push) return render();
-    if (!pushDue) pushDue = Math.max(Date.now() + 350, lastFleet + 2000);
+    if (!pushDue) pushDue = Math.max(performance.now() + 350, lastFleet + 2000);
   }, () => selectMachineTab($('tab-readings'), false));
   $('rig-asset').addEventListener('change', e => {
     nextMachineTab = {hash: '#m-' + e.target.value, tab: $('tab-readings')};
