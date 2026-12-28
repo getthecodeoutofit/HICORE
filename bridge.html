@@ -25,9 +25,9 @@ button{font:inherit;font-size:14px;font-weight:650;cursor:pointer;color:#153746;
 </style>
 </head>
 <body>
-<header><nav><div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#75e3c5" d="M2 5l7-3v11h14V5l7-3v25l-7 3V19H9v8l-7 3z"/><path fill="#101f2c" d="m16 11 4 5-4 5-4-5z"/></svg>HICORE <span>NODE 1 / LAB</span></div><a href="https://hicore.vercel.app/#m-hicore-node-1">Dashboard ↗</a></nav></header>
+<header><nav><div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#75e3c5" d="M2 5l7-3v11h14V5l7-3v25l-7 3V19H9v8l-7 3z"/><path fill="#101f2c" d="m16 11 4 5-4 5-4-5z"/></svg>HICORE <span>NODE 1 / AUTO SYNC</span></div><a href="https://hicore.vercel.app/#m-hicore-node-1">Dashboard ↗</a></nav></header>
 <main>
-<div class="title"><div><h1>USB sensor bridge</h1><p>Connect both boards to this computer. The bridge relays readings only when CAN is unavailable.</p></div><button id="all" disabled>Disconnect all</button></div>
+<div class="title"><div><h1>USB sensor bridge</h1><p>Check the laptop clock before connecting. This page shares its time when the ESP32 is waiting for NTP. The bridge relays readings only when CAN is unavailable.</p></div><button id="all" disabled>Disconnect all</button></div>
 <p class="warn" id="warning" role="alert" hidden></p>
 <section aria-label="Connection path">
 <div class="ports">
@@ -38,8 +38,8 @@ button{font:inherit;font-size:14px;font-weight:650;cursor:pointer;color:#153746;
 <div class="relay"><div aria-live="polite"><h3 id="route">Waiting for boards</h3><p id="explain">Connect two different ports at 115200 baud.</p></div><button class="primary" id="relay" aria-pressed="false" disabled>Enable fallback</button></div>
 </section>
 <section class="pressures" id="syncBox" hidden>
-<h2>ESP32 clock sync</h2><p>Check the laptop date and time first. This sets the clock on a v20.2 gateway while it waits for NTP.</p>
-<button id="clockBtn" type="button">Use laptop time</button>
+<h2>ESP32 clock sync</h2><p>The bridge sends the laptop time automatically when v20.2 is waiting for NTP.</p>
+<button id="clockBtn" type="button">Retry clock sync</button>
 <p id="clockNote" role="status"></p></section>
 <section id="tank" aria-label="Water level">
 <div class="jar"><div id="fill"></div></div>
@@ -150,12 +150,16 @@ function line(p,s){
  }else{
    if(p.verified&&/^HC22T:(SET|ALREADY_SET|INVALID|WAIT|ERROR)$/.test(s)){
      const msg=({SET:'Clock set. Waiting for AWS acknowledgement.',ALREADY_SET:'Clock already synchronized.',WAIT:'Wait for NTP WAIT.',INVALID:'Check the laptop date and time.',ERROR:'Clock update failed.'})[s.slice(6)];
-     put('clockNote',msg);log(msg);return;
+     p.synced=s==='HC22T:SET'||s==='HC22T:ALREADY_SET';
+     if(p.synced)p.clockVersion=true;
+     put('clockNote',msg);log(msg);draw();return;
    }
+   if(s.startsWith('HICORE Node 1 v20.2 Clock'))p.clockVersion=true;
    const info=/^AWS ([A-Z_]+) wifi=(\d+) port=(\d+) pending=(\d+) ACK=(\d+) last_ack_s=(-?\d+) dropped=(\d+) mqtt=(-?\d+) tls=(-?\d+) worker_ms=(\d+)$/.exec(s);
    if(info&&p.verified){
      const [,state,wifi,port,pending,count,age,dropped,mqtt,tls,worker]=info;
      if(state!==delivery?.state)log('AWS · '+state.replaceAll('_',' ')+' · port '+port);
+     if(state!=='NTP_WAIT'){p.tries=0;p.syncAt=0;p.synced=false;}
      delivery={time:Date.now(),state,wifi,port,pending,count,age,dropped,mqtt,tls,worker};
      draw();return
    }
@@ -202,7 +206,7 @@ function line(p,s){
 async function closePort(p){
  if(!p||p.closing)return;
  p.closing=true;stopRelay();
- if(p.key==='esp'){delivery=level=beat=reading=ack=pressureBeat=applied=null}else raw=null;
+ if(p.key==='esp'){put('clockNote','');delivery=level=beat=reading=ack=pressureBeat=applied=null}else raw=null;
  draw();
  try{await p.reader?.cancel()}catch{}
  try{await p.done}catch{}
@@ -254,7 +258,7 @@ function draw(){
    $(key).disabled=!supported||!!p?.closing||!!p?.opening;
    put(key,p?'Disconnect':'Connect '+name);
    chip(key+'State',!p?'Offline':fresh?'Verified':p.verified?'Stale':'Detecting',fresh?'ok':p?'warn':'');
-   put(key+'Info',!p?(key==='uno'?'Select the Uno COM port for the five raw sensors.':'Select the WROOM COM port for calibration and publishing.'):fresh?(key==='uno'?'Sample '+raw.seq+' · 115200 baud':(connected?'v20':'USB')+' · '+({LOCAL:'Local only',ARMED:'Publisher armed',PAUSED:'Publisher paused'})[beat.mode]):recent(p,5500)?'Waiting for the board to start…':'No fresh data. Check the sketch and USB cable.');
+   put(key+'Info',!p?(key==='uno'?'Select the Uno COM port for the five raw sensors.':'Select the WROOM COM port for calibration and publishing.'):fresh?(key==='uno'?'Sample '+raw.seq+' · 115200 baud':(p.clockVersion?'v20.2':connected?'Gateway':'USB')+' · '+({LOCAL:'Local only',ARMED:'Publisher armed',PAUSED:'Publisher paused'})[beat.mode]):recent(p,5500)?'Waiting for the board to start…':'No fresh data. Check the sketch and USB cable.');
  }
  $('all').disabled=!Object.keys(ports).length;
  $('relay').disabled=!enabled&&(!ready||beat.route==='MODE');
@@ -268,6 +272,7 @@ function draw(){
  else if(ready){headline=!enabled?'Ready for USB fallback':active?'USB fallback active':'Waiting for the ESP32';note=!enabled?'CAN is unavailable. Enable the bridge to forward fresh Uno samples.':active?'The ESP32 is processing Uno readings. Keep this tab open.':'Synchronizing the boards. Stale packets are discarded.'}
  put('route',headline);put('explain',note);
  $('syncBox').hidden=!(recent(delivery,11000)&&delivery.state==='NTP_WAIT'&&recent(beat,1800)&&beat.mode==='ARMED');
+ if(!$('syncBox').hidden)syncClock(false);
  const cloud=recent(beat,1800)?beat.mode:'',confirmed=cloud==='ARMED'&&recent(ack,12000);
  const valid=confirmed&&ack.route!=='FAULT'&&ack.mask!==0;
  chip('awsState',valid?'Acknowledged':confirmed?'Fault report':cloud==='LOCAL'?'Local only':cloud==='PAUSED'?'Paused':'Unverified',valid?'ok':cloud?'warn':'');
@@ -275,7 +280,7 @@ function draw(){
  put('ack',ack?'Last ACK · '+ack.clock:'No acknowledgement yet');
  if(recent(delivery,11000)&&cloud==='ARMED'){
    const z=delivery;
-   const detail={WIFI_WAIT:'Check Wi-Fi name, password and 2.4 GHz coverage.',NTP_WAIT:'Waiting for clock sync. Check Internet access.',MQTT_CONNECT:'Connecting to AWS IoT on '+z.port,CONNECT_FAIL:'MQTT '+z.mqtt+' · TLS '+z.tls+' · check certificate and network.',LINK_FAIL:'Connection lost. Retrying.',PUBLISH_FAIL:'Sending again with the same timestamp.',ENCODE_FAIL:'Check serial output for payload errors.',CONNECTED:'Connected. Waiting for first publish.'};
+   const detail={WIFI_WAIT:'Check Wi-Fi name, password and 2.4 GHz coverage.',NTP_WAIT:ports.esp?.synced?'Clock confirmed. Waiting for MQTT.':'Syncing time over USB…',MQTT_CONNECT:'Connecting to AWS IoT on '+z.port,CONNECT_FAIL:'MQTT '+z.mqtt+' · TLS '+z.tls+' · check certificate and network.',LINK_FAIL:'Connection lost. Retrying.',PUBLISH_FAIL:'Sending again with the same timestamp.',ENCODE_FAIL:'Check serial output for payload errors.',CONNECTED:'Connected. Waiting for first publish.'};
    if(detail[z.state]&&(!confirmed||delivery.time>ack.time)){
      chip('awsState',z.state.replaceAll('_',' '),'warn');put('awsInfo',detail[z.state]);
    }
@@ -298,13 +303,27 @@ function draw(){
  put('sim',(pair?pair.source==='idle':recent(raw)&&raw.idle)?'No flow pulses · both pressure defaults are simulated at 0 bar.':pair?'Pressure values are simulated.':'');
  cells.forEach(([a,b],i)=>{showCell(a,live[i],units[i]??'bar · sim');showCell(b,current?reading.values[i]:null,calibrated[i])})
 }
-$('clockBtn').onclick=async()=>{
- if($('syncBox').hidden)return;
+function syncClock(manual){
+ const p=ports.esp;
+ if(!p?.verified||p.closing||p.writing||!recent(delivery,11000)||delivery.state!=='NTP_WAIT'||
+    delivery.wifi!=='3'||!recent(beat,1800)||beat.mode!=='ARMED'||p.synced)return;
+ const now=performance.now();
+ if(!manual&&p.tries&&now-p.syncAt<2500)return;
+ if(!manual&&p.tries>=3){
+   put('clockNote','No clock confirmation. Close Serial Monitor, verify v20.2 on COM7 and retry.');
+   return;
+ }
  const ms=Date.now();
- if(ms<1798416000000||ms>=2145916800000){put('clockNote','Check the laptop clock first.');return}
- put('clockNote','Waiting for v20.2 to confirm the time.');
- if(!await send('esp','CLOCK '+ms))put('clockNote','Port busy. Try again.');
-};
+ if(ms<1798416000000||ms>=2145916800000){put('clockNote','Check the laptop date and time.');return}
+ p.tries=manual?1:(p.tries||0)+1;p.syncAt=now;
+ put('clockNote','Sending laptop time · attempt '+p.tries+' of 3');
+ send('esp','CLOCK '+ms).then(ok=>{
+   if(ports.esp!==p||p.closing||p.synced)return;
+   if(ok)log('Laptop time sent. Waiting for ESP32 confirmation.');
+   else put('clockNote','Check the ESP32 USB connection and retry.');
+ });
+}
+$('clockBtn').onclick=()=>syncClock(true);
 for(const k of Object.keys(boards))$(k).onclick=()=>choose(k);
 $('all').onclick=()=>Object.values(ports).forEach(closePort);
 $('relay').onclick=()=>{if(enabled)stopRelay();else enabled=true;log(enabled?'Automatic USB fallback enabled.':'Automatic USB fallback disabled.');draw()};
