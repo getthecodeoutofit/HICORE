@@ -42,10 +42,13 @@
     el('flow-check').textContent=check?'Last status change · '+when(check.changed):'No current check for this stage.';
     const stats=monitor?.counts;
     el('flow-queue').textContent=stats?stats.open+' pending · '+stats.quarantined+' set aside · '+stats.recovered+' resolved':'Recovery counts unavailable';
+    const last=b?.live||b?.history?.at(-1);
     const snapshot=[
-      ['Node',picker.value],['Source',b?.live?.source || 'No source reported'],
+      ['Node',picker.value],['Source',last?.source || 'No source reported'],
       ['Connection',b?.mismatch?'Profile mismatch':b?.online?'Reporting':'Offline'],
-      ['Last packet',when(b?.live?.ts_epoch_ms)],['Recent readings',b?.history?.length ?? 0],
+      ['Last packet',when(last?.ts_epoch_ms)],
+      ['Last sensor check',!last?'No packet':last.can_fault?'CAN communication fault':last.sensor_ok===127&&!last.issues?.length?'All channels valid':'Check readings'],
+      ['Recent readings',b?.history?.length ?? 0],
       ['Current model',b?.currentForecast?.model_version || 'No current forecast'],
       ['Forecast based on',when(b?.currentForecast?.observed_ms)]
     ];

@@ -6,6 +6,12 @@
   'use strict';
   const C = window.HICORE_CONFIG || {}, HC = window.HC, API = HC.api, MK = HC.market, EP = HC.ep;
   const EX = HC.excavators, machineName = HC.machineName;
+  const reporting = m => isNode(m) && !!m.bundle?.online;
+  function deliveryText(list) {
+    const nodes=list.filter(isNode), other=list.length-nodes.length;
+    return [nodes.length ? nodes.filter(reporting).length+' of '+nodes.length+' nodes reporting' : '',
+      other ? other+' sample or demo machines' : ''].filter(Boolean).join(' · ');
+  }
   const isNode = m => /^hicore-node-[1-5]$/.test(m?.id);
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -298,7 +304,7 @@
         const stamp = last?.ts_epoch_ms, mismatch = m.bundle.mismatch;
         const id = (mismatch ? 'PROFILE-' : 'OFF-') + m.id + '-' + (mismatch ? last?.profile_hash : stamp ?? 'waiting');
         const msg = mismatch ? 'Readings paused. Contact HICORE support.' :
-          last ? 'The unit has stopped sending data. Check power and network connectivity.' : 'No readings yet. Check that the unit is connected.';
+          Rig.lastFault(m.bundle) || (last ? 'The unit has stopped sending data. Check power and network connectivity.' : 'No readings yet. Check that the unit is connected.');
         list.push({ id, m: m.id, st: mismatch ? 'sc' : 'nd', s: 'new', live: true,
           t: Number.isFinite(stamp) ? new Date(stamp) : nowD(), msg, ...S.alertState[id] });
       }
@@ -418,7 +424,7 @@
     if (c.act) h.push(`${c.act} ${pl(c.act, 'machine needs', 'machines need')} action now`);
     if (c.plan) h.push(`${c.plan} ${pl(c.plan, 'needs', 'need')} a service planned`);
     $('th').textContent = !all.length ? 'No machines to show yet' : h.length ? h.join(', ') : c.nd ? 'Waiting for machine data' : nsc ? 'Check sensor readings' : 'All machines are healthy';
-    $('ts').textContent = all.length ? `${all.length - c.nd} of ${all.length} machines sending data` + (nsc ? ` · ${nsc} ${pl(nsc, 'sensor needs', 'sensors need')} checking` : '') + (nw ? ` · ${nw} being watched` : '') :
+    $('ts').textContent = all.length ? deliveryText(all) + (nsc ? ` · ${nsc} ${pl(nsc, 'sensor needs', 'sensors need')} checking` : '') + (nw ? ` · ${nw} being watched` : '') :
       'No machines yet. Switch on the sample fleet in Settings to see a demo.';
     $('tk').innerHTML = ['act', 'plan', 'ok', 'nd'].map(s => `<button type="button" class="${s}" data-f="${s}" aria-pressed="${filt === s}" title="${filt === s ? 'Show every machine' : 'Show only these'}">${IC[s]}<b>${c[s]}</b>${SN[s]}</button>`).join('');
     const hit = all.filter(m => (!filt || m.st === filt) && (!query || EX.search(m).includes(query))).sort(byRank);
@@ -535,7 +541,7 @@
     if (node) {
       big = m.bundle ? Rig.summary(m) : 'Connection unavailable';
       sub = m.sensor ? m.sensorWhy : m.bundle?.mismatch ? 'The reading profile does not match this dashboard.' :
-        Rig.outlook(m) || (m.st === 'nd' ? 'Waiting for current telemetry.' : 'Excavator-equivalent readings · Field accuracy unverified');
+        Rig.outlook(m) || Rig.lastFault(m.bundle) || (m.st === 'nd' ? 'Waiting for current telemetry.' : 'Excavator-equivalent readings · Field accuracy unverified');
     } else if (m.demo) {
       big = isFault(m) ? demoIssue(m) : m.st === 'nd' ? 'Updates paused' : m.activity.phase;
       sub = m.demo.name + ' · ' + m.demo.task;
@@ -1031,10 +1037,10 @@
 
   /* ================= UNITS ================= */
   function unitsView() {
-    const all = machines(), on = all.filter(m => m.last != null && m.last <= 15).length;
-    $('sysh').textContent = `${on} of ${all.length} HICORE units sending data`;
+    const all = machines();
+    $('sysh').textContent = deliveryText(all) || 'No machines';
     $('sys').innerHTML = all.slice().sort((a, b) => (b.last == null ? 1e9 : b.last) - (a.last == null ? 1e9 : a.last)).map(m => {
-      return `<tr><td><a href="#m-${esc(m.key)}"><b>${esc(machineName(m.id))}</b></a> <span class="sm mut">${esc(site(m).short)}</span></td><td>${esc(m.unit)}</td><td>${m.last == null || m.last > 15 ? chip('nd') + ' ' : ''}${ago(m.last)}</td><td>${esc(m.sig)}</td><td>${m.q ? `${m.q.toLocaleString('en-IN')} readings, ${m.last > 15 ? 'will upload on reconnect' : 'uploading now'}` : m.src === 'live' ? '—' : 'Nothing'}</td></tr>`;
+      return `<tr><td><a href="#m-${esc(m.key)}"><b>${esc(machineName(m.id))}</b></a> <span class="sm mut">${esc(site(m).short)}</span></td><td>${esc(m.unit)}</td><td>${(isNode(m) ? !reporting(m) : m.last == null || m.last > 15) ? chip('nd') + ' ' : ''}${ago(m.last)}</td><td>${esc(m.sig)}</td><td>${m.q ? `${m.q.toLocaleString('en-IN')} readings, ${m.last > 15 ? 'will upload on reconnect' : 'uploading now'}` : m.src === 'live' ? '—' : 'Nothing'}</td></tr>`;
     }).join('');
   }
 
@@ -1048,12 +1054,14 @@
   }
   function dataView() {
     const a = S.api, u = U() || {}, cu = HC.CUST[u.customer] || {}, clk = clockText(), mc = HC.MECH[u.mechanic], own = u.role === 'customer' || u.role === 'admin';
-    const link = a.state === 'disabled' ? (S.showSample ? 'Showing sample data' : 'Not connected yet') : { connecting: 'Connecting…', ok: Object.values(S.live).some(m => m.st !== 'nd') || !S.showSample ? 'Connected to the HICORE cloud' : 'Connected. No machine has an assessment yet, so you see sample data', partial: 'Connected, some machines not answering', off: 'Not connected yet', paused: 'HICORE cloud disconnected, so you see sample data', down: 'Can’t reach the HICORE cloud right now' }[a.state] || a.state;
+    const link = {disabled:'Cloud link disabled', connecting:'Connecting…', ok:'All five nodes reporting',
+      partial:'Some nodes are offline', idle:'No current node readings', off:'Cloud not configured',
+      paused:'Cloud disconnected', down:'Can’t reach the HICORE cloud right now'}[a.state];
     $('ds').innerHTML = `<dt>Signed in as</dt><dd>${esc(u.name)}, ${esc(u.title)}</dd><dt>Email</dt><dd>${esc(u.email)}</dd>` +
       (u.role === 'customer' ? `<dt>Company</dt><dd>${esc(cu.name)}</dd><dt>Customer code</dt><dd>${esc(cu.code)}</dd>` : u.role === 'site' ? `<dt>Site</dt><dd>${esc(HC.SITE[u.site].name)}</dd><dt>Company</dt><dd>${esc(cu.name)}</dd>` : u.role === 'admin' ? '<dt>Sees</dt><dd>Every customer, machine and mechanic</dd>' : `<dt>Covers</dt><dd>${esc(mc.covers.map(s => HC.SITE[s].name).join('; '))}</dd>`) +
-      `<dt>Records</dt><dd>Jobs and downtime sync through Maintenance. ${esc(siteStatus())}. ${REC.shared()?'Alert updates and job costs sync with site records.':'Alert updates and job costs stay in this browser.'}</dd>` +
+      `<dt>Records</dt><dd>${esc(maintenance.status())}. ${esc(siteStatus())}. ${REC.shared()?'Alert updates and job costs sync with site records.':'Alert updates and job costs stay in this browser.'}</dd>` +
       (!own ? '' : `<dt>Data</dt><dd>${esc(link)}</dd>`) +
-      (a.lastOk ? `<dt>Last update</dt><dd>${ft(a.lastOk)}</dd>` : '') + (clk ? `<dt>Clock</dt><dd>${esc(clk)}</dd>` : '');
+      (a.lastOk ? `<dt>Last live reading</dt><dd>${ft(a.lastOk)}</dd>` : '') + (clk ? `<dt>Clock</dt><dd>${esc(clk)}</dd>` : '');
     document.querySelectorAll('.view[data-v=data] .own').forEach(x => { x.hidden = !own || x.classList.contains('cust') && u.role !== 'customer'; });
     $('rs').hidden=REC.shared();
     $('dm-d').textContent = `Plays ten working days of a pump wearing out on ${demoId()}, in 80 seconds. HICORE watches the first rough spell (a few minutes out of its normal), plans a service on day 4 (about six days before the failure) and calls for action on day 7. Sample data only.`;
@@ -1095,7 +1103,11 @@
     link.click();setTimeout(()=>URL.revokeObjectURL(link.href),4000);
   }
   function recordValues(m,kind,row) {
-    if(kind==='history') return channelsFor(m).map(([,label,unit,dp,key])=>[label+' ('+unit+')',Number.isFinite(row[key])?row[key]:null]);
+    if(kind==='history') {
+      // Legacy packets may carry a held value for an invalid sensor.
+      const values=isNode(m)?Rig.readingsFor(row):row;
+      return channelsFor(m).map(([,label,unit,dp,key])=>[label+' ('+unit+')',Number.isFinite(values[key])?values[key]:null]);
+    }
     const p=row.hydraulic_outlook||row;
     return [...Object.entries(Hydraulics.eventNames).map(([key,label])=>{
       const e=p.events?.[key];
@@ -1146,9 +1158,14 @@
       if(!Array.isArray(data)||data.some(row=>row.asset_id!==m.id||!Number.isSafeInteger(row.ts_epoch_ms)||(m.demo && row.source!=='demo')))throw Error();
       const page=data.filter(row=>row.ts_epoch_ms>=a.start).sort((x,y)=>y.ts_epoch_ms-x.ts_epoch_ms);
       const seen=new Set(a.rows.map(row=>row.ts_epoch_ms));
-      const added=page.filter(r=>!seen.has(r.ts_epoch_ms));
+      const added=page.filter(r=>{
+        if (seen.has(r.ts_epoch_ms)) return false;
+        seen.add(r.ts_epoch_ms);
+        return true;
+      });
       a.rows.push(...added);
-      a.cursor=added.length===120 && added.at(-1).ts_epoch_ms>a.start ? added.at(-1).ts_epoch_ms-1 : null;
+      const oldest=page.at(-1)?.ts_epoch_ms;
+      a.cursor=page.length===120 && oldest>a.start && oldest<=a.cursor ? oldest-1 : null;
       $('hs').textContent=machineName(m.id)+' · '+a.rows.length+(a.rows.length===1?' record':' records');
       $('history-csv').disabled=!a.rows.length;
       $('more-records')?.remove();
@@ -1261,8 +1278,8 @@
     } else $('hcost').innerHTML = '<p class="mut sm">Loading market prices…</p>';
     $('hsl').innerHTML = sites.map(x => `<button type="button" role="listitem" data-gs="${x.id}" class="${x.worst}${x.dim ? ' dim' : ''}" aria-pressed="${gSel === x.id}"><i></i>${esc(x.short)}<b>${x.n}</b></button>`).join('');
     /* status line */
-    const a = S.api, live = Object.values(S.live).filter(m => m.st !== 'nd').length;
-    $('glive').innerHTML = `<i class="${a.state === 'ok' || a.state === 'partial' ? 'on' : ''}"></i>${a.state === 'ok' || a.state === 'partial' ? `Live: ${live} reporting` : S.showSample ? 'Sample fleet' : 'Not connected'}<span>${ft(nowD())}</span>`;
+    const a = S.api, live = Object.values(S.live).filter(reporting).length;
+    $('glive').innerHTML = `<i class="${a.state === 'ok' || a.state === 'partial' ? 'on' : ''}"></i>${a.state === 'ok' || a.state === 'partial' ? `Live: ${live} reporting` : a.state==='idle' ? '0 nodes reporting' : S.showSample ? 'Sample fleet' : 'Not connected'}<span>${ft(nowD())}</span>`;
     /* globe */
     if (!G) {
       G = HC.globe.mount($('gl'), {
@@ -1930,6 +1947,7 @@
     });
     $('nav-home').textContent = adm ? 'Customers' : 'Globe';
     if (mm && isNode(mm) && C.liveData) refreshOne(mm.id).then(render);
+    if (v==='flow') refreshOne($('flow-machine').value).then(render);
     render();
     const key = mm ? h : v === 'home' ? 'c-' + custF : v;
     if (key !== lastKey) {
@@ -1953,7 +1971,9 @@
     const c = $('conn'), a = S.api;
     c.className = 'conn ' + (a.state === 'ok' || a.state === 'partial' ? 'on' : a.state === 'connecting' ? '' : 'off');
     if (a.state === 'disabled') { c.className = 'conn'; c.textContent = DM.on ? (DM.playing ? 'Demo playing' : 'Demo paused') : S.showSample ? 'Sample data' : 'Not connected'; }
-    else c.textContent = a.state === 'ok' || a.state === 'partial' ? (n => n || !S.showSample ? `Live: ${n} of ${a.roster.length} reporting` : 'Cloud linked')(Object.values(S.live).filter(m => m.st !== 'nd').length) : a.state === 'connecting' ? 'Connecting…' : a.state === 'paused' ? 'Cloud disconnected' : S.showSample ? 'Sample data' : 'Not connected';
+    else c.textContent = a.state === 'ok' || a.state === 'partial' ? 'Live: '+Object.values(S.live).filter(reporting).length+' of '+a.roster.length+' reporting' :
+      a.state === 'connecting' ? 'Connecting…' : a.state === 'idle' ? '0 of '+a.roster.length+' reporting' :
+      a.state === 'paused' ? 'Cloud disconnected' : 'Not connected';
     $('av-d').className = c.className.replace('conn', '').trim();
     fitNav();
     const v = (document.querySelector('.view.on') || {}).dataset;
@@ -2008,60 +2028,72 @@
   /* ================= TALKING TO THE CLOUD ================= */
   /* config.js liveMachines lists the cloud machines this dashboard may show, by machine ID. Later the
      HICORE cloud's machine register will supply this list instead. */
-  let busy = false, lastFleet = 0;
-  const metaOf = id => {
-    const sm = sampleIds.has(id) && sample.find(m => m.id === id);   /* a sample-fleet ID keeps its site and model */
-    return Object.assign({ id }, sm ? { site: sm.s, type: sm.type, unit: sm.unit } : {}, (C.liveMachines || {})[id]);
-  };
-  const cloudKnows = id => Object.prototype.hasOwnProperty.call(C.liveMachines || {}, id);
-  async function refreshOne(id) {
-    const res = await API.get('status', id).catch(()=>({ok:false}));
-    if (res.ok && res.data?.machine_id === id) {
-      const m = API.toMachine(metaOf(id), res);
-      if ((m.bundle?.live?.ts_epoch_ms || 0) >= (S.live[id]?.bundle?.live?.ts_epoch_ms || 0)) S.live[id] = trackAlert(m);
+  let busy = false, lastFleet = 0, pushed = false, stopSocket, generation=0, serial=0;
+  const received = new Map();
+  const metaOf = id => ({id,...C.liveMachines[id]});
+  function resetNodes() {
+    S.api = {state:C.liveData?'connecting':'disabled', roster:Object.keys(C.liveMachines), lastOk:null};
+    S.live = Object.fromEntries(S.api.roster.map(id=>[id, API.placeholder(metaOf(id))]));
+    received.clear();
+    Rig.reset();
+  }
+  function displayDelivery(fallback='idle') {
+    const active=Object.values(S.live).filter(reporting);
+    S.api.state = active.length === S.api.roster.length && active.length ? 'ok' : active.length ? 'partial' : fallback;
+    if (active.length) S.api.lastOk=new Date(Math.max(...active.map(m=>m.bundle.live.ts_epoch_ms)));
+  }
+  function acceptNode(id,data,order) {
+    if((received.get(id)||0)>order)return;
+    received.set(id,order);
+    // Preserve history during an outage, but never use it as live telemetry.
+    if (!data?.bundle) {
+      const prior=S.live[id]?.bundle;
+      if (!prior) { S.live[id]=API.toMachine(metaOf(id),null); return; }
+      data=Rig.map({asset_id:id,live:null,history:prior.history,prediction:prior.prediction});
     }
-    return res;
+    S.live[id]=trackAlert(API.toMachine(metaOf(id),{ok:true,data}));
+  }
+  async function refreshOne(id) {
+    if(!U() || !C.liveData || !S.api.roster.includes(id))return;
+    const epoch=generation, order=++serial;
+    const res=await API.get('status',id).catch(()=>({ok:false}));
+    if (epoch===generation && res.ok && res.data?.machine_id===id && res.data.bundle) {
+      acceptNode(id,res.data,order);
+      displayDelivery();
+    }
   }
   async function refreshFleet() {
-    /* Cloud link switched off: show the configured machines as "Not connected" and never call the cloud. */
-    if (!C.liveData) {
-      S.api.state = 'disabled';
-      S.api.roster = Object.keys(C.liveMachines || {});
-      S.live = {};
-      for (const id of S.api.roster) S.live[id] = API.placeholder(metaOf(id));
-      lastFleet = Date.now(); render(); return;
-    }
-    if (busy) return; busy = true; lastFleet = Date.now();
+    if (!U() || !C.liveData || busy) return;
+    busy=true; pushed=false; lastFleet=Date.now();
+    const epoch=generation, order=++serial;
     try {
-      /* One call for the whole fleet: the cloud allows about 5 calls a second, so 22 separate calls would be refused. */
-      const fleet = await API.get('fleet');
-      if (!fleet.ok || !Array.isArray(fleet.data)) { S.api.state = fleet.disconnected ? 'paused' : fleet.status === 503 ? 'off' : 'down';
-        S.live = Object.fromEntries(Object.keys(C.liveMachines || {}).filter(id=>id.startsWith('hicore-node-')).map(id => [id, API.toMachine(metaOf(id),fleet)])); return; }
-      const rows = fleet.data.filter(d => d && typeof d.machine_id === 'string' && cloudKnows(d.machine_id));
-      S.api.roster = Object.keys(C.liveMachines);
-      S.live = Object.fromEntries(S.api.roster.map(id => [id, API.toMachine(metaOf(id), null)]));
-      for (const d of rows) S.live[d.machine_id] = trackAlert(API.toMachine(metaOf(d.machine_id), { ok: true, status: 200, data: d }));
-      S.api.state = 'ok'; S.api.lastOk = nowD();
-    } catch {
-      S.api.state = 'down';
-      S.live = Object.fromEntries(Object.keys(C.liveMachines).map(id => [id, API.toMachine(metaOf(id), null)]));
+      const fleet=await API.get('fleet').catch(()=>({ok:false}));
+      if(epoch!==generation)return;
+      const rows=new Map();
+      if(fleet.ok && Array.isArray(fleet.data)) {
+        for (const d of fleet.data) if(d?.bundle && S.api.roster.includes(d.machine_id)) rows.set(d.machine_id,d);
+      }
+      for(const id of S.api.roster) acceptNode(id,rows.get(id),order);
+      displayDelivery(rows.size?'idle':fleet.disconnected?'paused':fleet.status===503?'off':'down');
     } finally {
-      busy = false; render();
-      /* A link straight to a cloud machine opens once that machine has loaded. */
-      if (location.hash.startsWith('#m-') && !document.querySelector('.view.on[data-v=machine]') && byKey(location.hash.slice(3))) route();
+      if(epoch===generation){ busy=false; render(); }
     }
   }
-  // The initial detail fetch loads history. A single fleet request then
-  // feeds both the active card and owner warnings for the other machines.
   function refreshIfDue() {
-    if (document.hidden || busy || !C.liveData) return;
-    const delay=cur?.bundle && document.querySelector('.view.on[data-v=machine]') ? (C.machineRefreshSec||5) : S.poll;
-    if (Date.now()-lastFleet>=delay*1000) refreshFleet();
+    if (document.hidden || busy || !U() || !C.liveData) return;
+    const seconds=cur?.bundle && document.querySelector('.view.on[data-v=machine]') ? (C.machineRefreshSec||5) : S.poll;
+    // Coalesce socket bursts, including pushes received while a fetch was in flight.
+    if (Date.now()-lastFleet >= (pushed?1000:seconds*1000)) refreshFleet();
   }
-  for (const id of Object.keys(C.liveMachines)) S.live[id] = API.placeholder(metaOf(id));
-  Rig.init(()=>refreshIfDue());
+  function startNodes() {
+    if(!U() || !C.liveData || stopSocket)return;
+    stopSocket=Rig.init(()=>{pushed=true;refreshIfDue();});
+    refreshFleet();
+  }
+  resetNodes();
   setInterval(refreshIfDue,250);
   document.addEventListener('visibilitychange',refreshIfDue);
+  addEventListener('online',()=>{pushed=true;refreshIfDue();});
 
   /* Light / dark theme. With no saved choice the page follows the device setting; the button saves a choice. */
   const root = document.documentElement, darkMq = matchMedia('(prefers-color-scheme: dark)');
@@ -2180,7 +2212,7 @@
       if (result.error) { $('lerr').textContent = result.error; $('lerr').hidden = false; return; }
       {
         const u = result.user; $('lp').value = ''; custF = ''; siteF = ''; filt = ''; sm = ''; tellK = ''; bk = { key: '', mech: '', date: '' }; jdOpen = '';
-        downForm(); maintenance.sync(); refreshExcavators(); loadSite();
+        downForm(); maintenance.sync(); startNodes(); refreshExcavators(); loadSite();
         lastKey = '';
         if (!location.hash.startsWith('#m-')) location.hash = HOME[u.role] === 'customers' ? 'home' : HOME[u.role];
         route();
@@ -2222,6 +2254,8 @@
   function signOut() {
     if (DM.on) demoEnd(true);
     resetArchive(); hm=hf=ht=''; $('history-type').value='events'; $('ht').value=$('hf').value='';
+    generation++; stopSocket?.(); stopSocket=null; busy=pushed=false;
+    resetNodes(); liveSince.clear();
     HC.auth.signOut(); EX.reset(); gSel=gHi=gReg=gHea=query=''; $('q').value=''; cur = null; mtab = 'signs'; custF = ''; bk = { key: '', mech: '', date: '' }; jdOpen = '';
     location.hash = 'login'; route();
   }
@@ -2236,7 +2270,8 @@
   }
   $('cf').addEventListener('change', e => { custF = e.target.value; siteF = ''; render(); });
   $('si').addEventListener('change', e => { siteF = e.target.value; today(); });
-  $('rf').addEventListener('click', async () => { const b = $('rf'); b.disabled = true; try { await Promise.all([refreshFleet(), refreshExcavators()]); } finally { b.disabled = false; } render(); toast(`Updated at ${ft(nowD())}`); });
+  $('flow-machine').addEventListener('change',()=>refreshOne($('flow-machine').value).then(render));
+  $('rf').addEventListener('click', async () => { const b = $('rf'); b.disabled = true; try { await Promise.all([refreshFleet(), refreshExcavators()]); } finally { b.disabled = false; } render(); toast(Object.values(S.live).some(reporting) ? `Updated at ${ft(nowD())}` : $('conn').textContent); });
   $('hm').addEventListener('change', e => { hm = e.target.value; historyView(); });
   $('hf').addEventListener('change', e => { hf = e.target.value; historyView(); });
   $('ht').addEventListener('change', e => { ht = e.target.value; historyView(); });
@@ -2325,7 +2360,7 @@
 
   window.addEventListener('hashchange', route);
   downForm(); route(); maintenance.sync(); loadSite();
-  refreshFleet(); refreshExcavators();
+  startNodes(); refreshExcavators();
   /* Correct the clock from the server, then redraw so every date uses it. Repeat every 10 minutes. */
   const resync = () => API.syncClock().then(ok => { if (ok) render(); });
   /* Prices: built once the clock is right, so "today" is the right day; then every 6 hours. */

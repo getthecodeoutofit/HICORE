@@ -70,7 +70,18 @@ class Tests(unittest.TestCase):
    app.predict(records,None)
   self.assertEqual(broker.publish.call_args.kwargs['topic'],'hicore/'+a+'/alerts')
   status=json.loads(app.api(dict(path='/status',queryStringParameters={'asset':a}),None)['body'])
-  self.assertEqual(len(status['prediction']['curve']),4)
+  # One aggregate cannot establish a calibrated baseline. A four-point
+  # forecast here would mean we had promoted an untrained prediction.
+  prediction=status['prediction']
+  self.assertEqual(prediction['model_version'],'seven-warmup')
+  self.assertFalse(prediction['trained'])
+  self.assertEqual(prediction['curve'],[])
+  self.assertTrue(prediction['reason'])
+  self.assertEqual(prediction['observed_ms'],status['history'][-1]['ts_epoch_ms'])
+  fleet=json.loads(app.api(dict(path='/fleet'),None)['body'])
+  self.assertEqual([r['asset_id'] for r in fleet],app.assets)
+  self.assertEqual(fleet[1]['prediction'],prediction)
+  self.assertEqual(fleet[1]['history'],[])
   self.assertEqual(len(app.rows('Features',a)),1)
   self.assertEqual(len(app.rows('Pred',a)),1)
   self.assertEqual(len(status['history']),31)

@@ -45,7 +45,18 @@
     let data = null;
     try { data = await r.json(); } catch (e) { /* not JSON: treat as an error below */ }
     if (r.ok && data === null) return { ok: false, status: r.status, data: null, error: 'not JSON' };
-    if(r.ok && ['fleet','status'].includes(kind) && (data?.asset_id || data?.[0]?.asset_id)){await Rig.ready;data=Array.isArray(data)?data.map(Rig.map):Rig.map(data)}
+    if (r.ok && ['fleet','status'].includes(kind)) {
+      if (kind==='status' && data?.asset_id && data.asset_id!==machine)
+        return {ok:false,status:502,error:'Wrong node in status response'};
+      if (Array.isArray(data) || data?.asset_id) {
+        await Rig.ready;
+        const adapt = row => {
+          if (!row?.asset_id) return row;
+          try { return Rig.map(row); } catch { return null; }
+        };
+        data=Array.isArray(data)?data.map(adapt):adapt(data);
+      }
+    }
     return { ok: r.ok, status: r.status, data, error: r.ok ? null : (data && data.error) || 'HTTP ' + r.status,
       disconnected: !r.ok && !!(data && data.disconnected) };
   };

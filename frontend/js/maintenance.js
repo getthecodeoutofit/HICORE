@@ -103,15 +103,19 @@ window.HC.maintenance = function (state, previous, scope, refresh, notify) {
     const response = await fetch('/api/maintenance', {...options, cache:'no-store',signal:AbortSignal.timeout(18000)});
     if (!response.ok) throw Error('Sync unavailable');
     const result = await response.json();
-    if (!Array.isArray(result)) throw Error('Invalid response');
+    if (!Array.isArray(result) || (rows && (rows.length!==result.length ||
+      result.some((r,i)=>!r || (!r.conflict && (!r.rev || id(r)!==id(rows[i])))))))
+      throw Error('Invalid maintenance acknowledgement');
     return result;
   }
   async function sync() {
-    if (!HC.auth.user()) return;
+    const user=HC.auth.user();
+    if (!user) return;
     if (busy) { retry = true; return; }
     busy = true;
     try {
       const rows = await request();
+      if (HC.auth.user()!==user) return;
       const before = remote;
       remote = new Map(rows.map(r => [id(r),r]));
       readQueue();
@@ -158,6 +162,7 @@ window.HC.maintenance = function (state, previous, scope, refresh, notify) {
         const result = await request(items.map(({row}) => ({
           customer:row.customer, key:row.key, value:row.value, rev:remote.get(id(row))?.rev || null
         })));
+        if (HC.auth.user()!==user) return;
         result.forEach((r,i) => {
           if (r.conflict) { retry = true; return; }
           remote.set(id(r),r);
@@ -184,5 +189,8 @@ window.HC.maintenance = function (state, previous, scope, refresh, notify) {
   window.addEventListener('online', () => schedule());
   document.addEventListener('visibilitychange', () => { if (!document.hidden) schedule(); });
   setInterval(() => { if (!document.hidden) sync(); }, 20000);
-  return {changed, rate, rateFor, select, sync};
+  const status=()=>warned?'Maintenance unavailable. Retrying automatically':
+    pending.size?pending.size+' maintenance changes waiting to sync':
+    applied?'Maintenance connected':'Checking maintenance connection';
+  return {changed, rate, rateFor, select, sync, status};
 };

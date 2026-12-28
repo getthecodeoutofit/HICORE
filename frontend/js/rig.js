@@ -68,25 +68,31 @@ window.Rig = (() => {
     const saved=cache.get(id)
     const belongs=r=>r&&(!r.asset_id||r.asset_id===id)&&Number.isSafeInteger(r.ts_epoch_ms)&&r.ts_epoch_ms>0
     let l=belongs(b.live)?b.live:null,p=b.prediction
+    // Never let another node, or a clock far in the future, poison this node's cache.
+    if(p && ((p.asset_id && p.asset_id!==id) || !Number.isSafeInteger(p.observed_ms) ||
+      p.observed_ms>HC.api.now()+5000))p=null
     if(l&&saved?.live?.ts_epoch_ms>l.ts_epoch_ms&&saved.live.ts_epoch_ms<=HC.api.now()+5000)l=saved.live
-    if(p&&saved?.prediction?.observed_ms>p.observed_ms)p=saved.prediction
+    if(p&&saved?.prediction?.observed_ms>p.observed_ms&&saved.prediction.stream===p.stream&&
+      saved.prediction.profile_hash===p.profile_hash&&saved.prediction.thresholds_hash===p.thresholds_hash&&
+      saved.prediction.observed_ms<=l?.ts_epoch_ms)p=saved.prediction
     const mismatch=l && (l.profile_hash!==config.profile_hash||l.thresholds_hash!==config.thresholds_hash)
     const rows=new Map()
-    for(const r of [...(saved?.history||[]),...(b.history||[]),l]){
-      if(belongs(r)&&r.profile_hash===config.profile_hash&&(!r.thresholds_hash||r.thresholds_hash===config.thresholds_hash))rows.set(r.ts_epoch_ms,r)
+    for(const r of [...(saved?.history||[]),...(Array.isArray(b.history)?b.history:[]),l]){
+      if(belongs(r)&&r.ts_epoch_ms<=HC.api.now()+5000&&r.profile_hash===config.profile_hash&&(!r.thresholds_hash||r.thresholds_hash===config.thresholds_hash))rows.set(r.ts_epoch_ms,r)
     }
     const history=[...rows.values()].sort((a,b)=>a.ts_epoch_ms-b.ts_epoch_ms).slice(-90)
     const hybrid=/^hicore-7-xgb-lstm-/.test(p?.model_version||'')
     const issue=window.Hydraulics.readingIssue(l,config)
-    const aligned=!issue && l?.pump_on && l?.sensor_ok===127 && !l?.can_fault && !l?.issues?.length &&
+    const complete=l && spec.fields.every(k=>Number.isFinite(l[k]))
+    const aligned=complete && !issue && l?.pump_on && l?.sensor_ok===127 && !l?.can_fault && !l?.issues?.length &&
       p?.thresholds_hash===config.thresholds_hash && p?.profile_hash===config.profile_hash &&
       p?.asset_id===id && p?.stream===l.source+'/'+l.fw_version &&
       p?.observed_ms<=l.ts_epoch_ms && l.ts_epoch_ms-p.observed_ms<=15000
     const now=HC.api.now()
     const timely=ts=>Number.isSafeInteger(ts)&&ts<=now+5000&&now-ts<=30000
     const candidate=hybrid ? aligned&&p.trained&&p.events ? {events:p.events,version:p.model_version,synthetic_training:true,observed_ms:p.observed_ms}:null :
-      p?.model_version==='seven-warmup'?null:Object.hasOwn(b,'hydraulic_outlook')?b.hydraulic_outlook:saved?.outlook
-    const outlook=candidate && timely(candidate.observed_ms) && l && l.pump_on && l.sensor_ok===127 && !l.can_fault && !l.issues?.length &&
+      p?.model_version==='seven-warmup'?null:b.hydraulic_outlook
+    const outlook=candidate && timely(candidate.observed_ms) && complete && !issue && l.pump_on && l.sensor_ok===127 && !l.can_fault && !l.issues?.length &&
       candidate.observed_ms<=l.ts_epoch_ms &&
       l.ts_epoch_ms-candidate.observed_ms<=15000 ? candidate : null
     cache.set(id,{history,live:l,prediction:p,outlook})
@@ -105,14 +111,16 @@ window.Rig = (() => {
     const part=Object.keys(scores).sort((a,b)=>scores[b]-scores[a])[0]
     const readings=readingsFor(l)
     const issues=(l.issues||[]).filter(x=>/^(flat|invalid|spike):/.test(x))
-    const invalid=spec.fields.filter((k,i)=>Number.isInteger(l.sensor_ok)&&!(l.sensor_ok & (1<<i)) || issues.some(x=>x.endsWith(':'+k)))
+    const invalid=spec.fields.filter((k,i)=>Number.isInteger(l.sensor_ok)&&!(l.sensor_ok & (1<<i)) ||
+      ((hybrid||Object.hasOwn(l,k))&&l.sensor_ok===127&&!Number.isFinite(l[k])) || issues.some(x=>x.endsWith(':'+k)))
     const sensorIssue=issue||invalid.length||l.can_fault
     const rank=Math.max(states.indexOf(l.status),sensorIssue?-1:states.indexOf(assessment?.status),
       ...Object.values(comps).map(c=>sensorIssue?-1:states.indexOf(c?.status)),
       !sensorIssue&&(l.fault_flag||(!currentForecast?.components?.[part]?.evidence&&scores[part]>=.5))?1:-1)
     if(issue)result.sensor_fault={sensor:'Pressure and flow',value:issue,reason:issue}
+    else if(l.can_fault)result.sensor_fault={sensor:'CAN',value:'CAN fault',reason:'The gateway lost communication with the sensor board. Check the CAN link.'}
     else if(sensorIssue)result.sensor_fault={
-      sensor:[...(l.can_fault?['CAN']:[]),...invalid.map(k=>names[spec.fields.indexOf(k)])].join(', '),
+      sensor:invalid.map(k=>names[spec.fields.indexOf(k)]).join(', '),
       value:issues.join(', ')||'Check connection',reason:'Verify the connection and readings. Some values may be held from earlier readings.'}
     const condition=['ok','plan','act'][rank]||'nodata'
     const affected=rank>0&&!sensorIssue?focus({bundle,st:condition}):null
@@ -124,7 +132,7 @@ window.Rig = (() => {
   function summary(m){
     if(m.bundle.mismatch)return 'Readings paused. Contact HICORE support.'
     if(!m.bundle.online)return 'Not connected'
-    if(m.sensor&&m.st==='ok')return m.sensor+' · Check the sensor'
+    if(m.sensor)return m.sensor==='CAN'?'CAN communication fault':m.sensor+' · Check the sensor'
     if(m.bundle.staleForecast)return 'Waiting for fresh readings'
     if(m.st==='ok'&&!m.bundle.currentForecast)return !m.bundle.live?.pump_on?'Pump stopped':window.Hydraulics.collecting(m.bundle.assessment)
     const label=m.st==='act'?'Act now':m.st==='plan'?'Plan service':m.st==='ok'?'All normal':'Waiting for readings'
@@ -138,17 +146,28 @@ window.Rig = (() => {
   function readingsFor(row){
     return Object.fromEntries(HC.rigChannels.map(([,,,,k])=>[k,validReading(row,k,spec.fields.indexOf(k))?row[k]:null]))
   }
+  function lastFault(b){
+    const row=b?.live || b?.history?.at(-1)
+    if(!b?.online && row?.can_fault)
+      return 'Last packet ('+stamp(row.ts_epoch_ms)+') reported a CAN communication fault. Check the gateway and sensor board.'
+    return ''
+  }
   function init(refresh){
+    let ws,timer,stopped=false
+    const retry=ms=>{if(!stopped)timer=setTimeout(connect,ms)}
     async function connect(){
       try{
-        const data=await fetch('/api/data?kind=socket').then(r=>r.json())
-        if(!data.url){setTimeout(connect,30000);return}
-        const ws=new WebSocket(data.url)
-        ws.onmessage=()=>refresh(true)
-        ws.onclose=()=>setTimeout(connect,15000)
-      }catch{setTimeout(connect,30000)}
+        const res=await fetch('/api/data?kind=socket',{cache:'no-store',signal:AbortSignal.timeout(12000)})
+        const data=res.ok?await res.json():null
+        if(stopped)return
+        if(!data?.url){retry(30000);return}
+        ws=new WebSocket(data.url)
+        ws.onmessage=()=>{if(!stopped)refresh()}
+        ws.onclose=()=>retry(15000)
+      }catch{retry(30000)}
     }
     connect()
+    return ()=>{stopped=true;clearTimeout(timer);ws?.close()}
   }
-  return {ready,get rules(){return config},map,overviewParts,init,summary,readingsFor,savedForecast,outlook,source,focus,parts}
+  return {ready,lastFault,reset:()=>cache.clear(),get rules(){return config},map,overviewParts,init,summary,readingsFor,savedForecast,outlook,source,focus,parts}
 })()
