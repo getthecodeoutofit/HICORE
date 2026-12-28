@@ -170,10 +170,13 @@ function line(p,s){
      put('clockNote',msg);log(msg);draw();return;
    }
    if(s.startsWith('HICORE Node 1 v20.3 AutoTime'))p.clockVersion=true;
+   const fail=/^AWS (CONNECT_FAIL|LINK_FAIL|PUBLISH_FAIL) port=(\d+) mqtt=(-?\d+) connack=(-?\d+) tls=(-?\d+)/.exec(s);
+   if(p.verified&&fail){log('AWS · '+fail[1]+' on '+fail[2]+' · MQTT '+fail[3]+' · CONNACK '+fail[4]+' · TLS '+fail[5]);return}
+   if(p.verified&&s.startsWith('AWS retry |')){log('AWS · refreshing Wi-Fi after four failures');return}
    const info=/^AWS ([A-Z_]+) wifi=(\d+) port=(\d+) pending=(\d+) ACK=(\d+) last_ack_s=(-?\d+) dropped=(\d+) mqtt=(-?\d+) tls=(-?\d+) worker_ms=(\d+)$/.exec(s);
    if(info&&p.verified){
      const [,state,wifi,port,pending,count,age,dropped,mqtt,tls,worker]=info;
-     if(state!==delivery?.state)log('AWS · '+state.replaceAll('_',' ')+' · port '+port);
+     if(state!==delivery?.state)log('AWS · '+state.replaceAll('_',' ')+(state.endsWith('_FAIL')?' · next port ':' · port ')+port);
      if(state!=='NTP_WAIT'){p.tries=0;p.syncAt=0;p.synced=false;}
      delivery={time:Date.now(),state,wifi,port,pending,count,age,dropped,mqtt,tls,worker};
      draw();return
