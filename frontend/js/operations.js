@@ -6,6 +6,7 @@
   let busy=false, last=null, data=null
   function draw(d) {
     data=d
+    window.dispatchEvent(new CustomEvent('hicore:operations',{detail:d}))
     const active=d?.checks.filter(c=>c.state==='ALARM') || []
     const unknown=d?.checks.filter(c=>c.state==='INSUFFICIENT_DATA') || []
     const queue=d?.counts || {}

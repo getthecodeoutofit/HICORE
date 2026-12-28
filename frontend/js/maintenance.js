@@ -10,7 +10,12 @@ window.HC.maintenance = function (state, previous, scope, refresh, notify) {
   let remote = new Map(), busy = false, retry = false, timer, warned = false;
   const store = fn => { try { return fn(localStorage); } catch {} };
   const queue = (customer, key, value, legacy=false) => {
+    // The maintenance job schema excludes local price overrides and replay metadata.
     const change = {customer, key, value:structuredClone(value), legacy};
+    if (key.startsWith('job#')) {
+      delete change.value.cost;
+      delete change.value.demo;
+    }
     const name = id(change);
     change.rev = remote.get(name)?.rev || null;
     const ticket = prefix + crypto.randomUUID();
@@ -29,7 +34,7 @@ window.HC.maintenance = function (state, previous, scope, refresh, notify) {
   };
   const track = () => {
     local.clear();
-    for (const j of state.jobs) if (!j.demo) local.set(j.id, JSON.stringify(j));
+    for (const j of state.jobs) if (!j.demo) local.set(j.id, JSON.stringify(j, (k,v)=>k==='cost'?undefined:v));
   };
   const rates = Object.fromEntries(tenants.map(c => [c, {...HC.R0}]));
   const select = () => { state.rates = rates[scope()] || rates.HCL; };
@@ -38,7 +43,7 @@ window.HC.maintenance = function (state, previous, scope, refresh, notify) {
   readQueue();
   if (!previous.maintenanceMigrated) {
     const queued = new Set([...pending.values()].map(id));
-    for (const j of state.jobs) if (!j.demo && tenants.includes(owner(j.m)) && !queued.has(owner(j.m) + '/job#' + j.id)) {
+    for (const j of Array.isArray(previous.jobs) ? previous.jobs : []) if (!j.demo && tenants.includes(owner(j.m)) && !queued.has(owner(j.m) + '/job#' + j.id)) {
       queue(owner(j.m), 'job#' + j.id, j, true);
     }
     for (const [k, v] of Object.entries(previous.rates || {})) {
@@ -64,7 +69,7 @@ window.HC.maintenance = function (state, previous, scope, refresh, notify) {
   }
   function changed() {
     for (const j of state.jobs) {
-      if (!j.demo && local.get(j.id) !== JSON.stringify(j)) queue(owner(j.m), 'job#' + j.id, j);
+      if (!j.demo && local.get(j.id) !== JSON.stringify(j, (k,v)=>k==='cost'?undefined:v)) queue(owner(j.m), 'job#' + j.id, j);
     }
     track();
     if (pending.size) schedule();
@@ -89,9 +94,9 @@ window.HC.maintenance = function (state, previous, scope, refresh, notify) {
       else rates[customer][key.slice(5)] = value;
     }
     state.jobs = jobs.concat(state.jobs.filter(j => j.demo));
-    track();
     select();
     refresh();
+    track();
   }
   async function request(rows) {
     const options = rows ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(rows)} : {};

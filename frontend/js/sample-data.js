@@ -6,36 +6,43 @@
   'use strict';
   const HC = (window.HC = window.HC || {});
 
-  /* Problems, in the owner's words. Reading comparisons use the current values and their baselines. */
+  /* Problems, in the owner's words. ev = a reading divided by this machine's normal level (1 = normal). */
   HC.F = {
-    pump: { partLeadDays: 5, pat: 'Pump wear', short: 'Pump wearing out', sent: 'The hydraulic pump is wearing out.', job: 'Inspect and overhaul the main pump',
+    pump: { pat: 'Pump wear', short: 'Pump wearing out', sent: 'The hydraulic pump is wearing out.', job: 'Inspect and overhaul the main pump',
       what: 'The pump is leaking internally, so it works harder for the same output. A worn pump sheds metal into the oil, which spreads the damage to valves and cylinders.',
-      todo: ['Book a pump inspection and overhaul.', 'Until then, keep it on lighter work and avoid long heavy digging.', 'Ask for a metal particle check during service.'] },
-    filter: { partLeadDays: 2, pat: 'Return filter clogging', short: 'Return filter clogging', sent: 'The return filter is clogging.', job: 'Replace the return filter',
+      ev: [['Pump case drain flow (internal leakage)', 1.9], ['Pump vibration', 2.1], ['Pump pressure rise at the same speed', 0.88], ['Oil flow', 0.9]],
+      todo: ['Book a pump inspection and overhaul.', 'Until then, keep it on lighter work and avoid long heavy digging.', 'Ask for an oil sample during the service to check for metal particles.'] },
+    filter: { pat: 'Return filter clogging', short: 'Return filter clogging', sent: 'The return filter is clogging.', job: 'Replace the return filter',
       what: 'The return filter is filling with dirt. Once it blocks, its bypass opens and unfiltered oil goes round the system.',
+      ev: [['Filter pressure drop', 3.5], ['Particles in the oil', 1.6], ['Oil flow', 0.95]],
       todo: ['Replace the return filter at the next stop.', 'Check the filter element for metal or rubber pieces and photograph it.', 'No change to work is needed before then.'] },
-    contam: { partLeadDays: 3, pat: 'Oil contamination', short: 'Dirty hydraulic oil', sent: 'The hydraulic oil is getting dirty.', job: 'Check the oil, change the filter, flush if confirmed',
+    contam: { pat: 'Oil contamination', short: 'Dirty hydraulic oil', sent: 'The hydraulic oil is getting dirty.', job: 'Take an oil sample, change the filter, flush if confirmed',
       what: 'Particles are building up in the oil. Dirty oil wears the pump and valves faster and blocks the filter.',
-      todo: ['Request an oil particle count.', 'Change the return filter.', 'If analysis confirms contamination, change the oil and flush the system.'] },
-    heat: { partLeadDays: 1, pat: 'Overheating', short: 'Oil running hot', sent: 'The hydraulic oil is running hot, even for this site.', job: 'Clean the oil cooler, check the fan belt',
+      ev: [['Particles in the oil', 2.8], ['Filter pressure drop', 1.4], ['Pump vibration', 1.05]],
+      todo: ['Take an oil sample and send it for a particle count.', 'Change the return filter.', 'If the sample confirms contamination, change the oil and flush the system.'] },
+    heat: { pat: 'Overheating', short: 'Oil running hot', sent: 'The hydraulic oil is running hot, even for this site.', job: 'Clean the oil cooler, check the fan belt',
       what: 'Hot oil thins out and ages faster, which raises leakage and wears seals.',
+      ev: [['Oil temperature, against this site’s normal', 1.3], ['Oil thickness', 0.7], ['Pump pressure rise', 0.96]],
       todo: ['Clean the oil cooler fins; dust packs them quickly here.', 'Check the cooling fan and its belt.', 'Check the oil level.'] },
-    cav: { partLeadDays: 2, pat: 'Pump cavitation', short: 'Air getting into the pump', sent: 'Air is getting into the pump.', job: 'Top up the oil, check the suction hose and clamps',
+    cav: { pat: 'Pump cavitation', short: 'Air getting into the pump', sent: 'Air is getting into the pump.', job: 'Top up the oil, check the suction hose and clamps',
       what: 'Bubbles form at the pump inlet and collapse inside it, which erodes the pump. It is usually caused by low oil or a loose suction hose.',
+      ev: [['Air in the oil', 3.0], ['Suction at the pump inlet', 2.1], ['Pump vibration', 1.5]],
       todo: ['Top up the hydraulic oil.', 'Check the suction hose and its clamps for leaks.', 'Watch the trend for a day after the fix.'] },
-    water: { partLeadDays: 3, pat: 'Water ingress', short: 'Water in the oil', sent: 'Water is getting into the hydraulic oil.', job: 'Drain water from the tank, check the breather and seals, test the oil',
+    water: { pat: 'Water ingress', short: 'Water in the oil', sent: 'Water is getting into the hydraulic oil.', job: 'Drain water from the tank, check the breather and seals, test the oil',
       what: 'Rainwater is entering through the tank breather or a worn seal. Water in oil causes rust and breaks down lubrication, which wears the pump.',
-      todo: ['Drain water from the bottom of the tank.', 'Check the tank breather and the cylinder rod seals.', 'Request a water content analysis.'] },
-    oil: { partLeadDays: 4, pat: 'Oil degradation', short: 'Oil condition degrading', sent: 'The hydraulic oil is degrading.', job: 'Arrange oil analysis and check water, oil grade and cooling',
-      what: 'A change in oil contamination can indicate degradation. Confirm the change with oil analysis.',
-      todo: ['Request an oil analysis.', 'Check for water getting in and confirm the oil grade.', 'Check the cooling system.'] }
+      ev: [['Water in the oil', 2.4], ['Particles in the oil', 1.3], ['Oil level', 1.0]],
+      todo: ['Drain water from the bottom of the tank.', 'Check the tank breather and the cylinder rod seals.', 'Send an oil sample to confirm the water content.'] },
+    oil: { pat: 'Oil degradation', short: 'Oil condition degrading', sent: 'The hydraulic oil is degrading.', job: 'Arrange a lab oil analysis; check water, oil grade and cooling',
+      what: 'The oil’s viscosity, water content or acid number is drifting. Degraded oil lubricates poorly and wears the pump faster.',
+      ev: [['Water in the oil', 1.4], ['Oil acid number', 1.3], ['Oil viscosity', 1.1]],
+      todo: ['Send an oil sample for lab analysis.', 'Check for water getting in and confirm the oil grade.', 'Check the cooling system.'] }
   };
 
   /* The parts HICORE scores. Several problem types belong to one part. */
   HC.PARTS = [['pump', 'Pump'], ['filter', 'Return filter'], ['oil', 'Oil condition (cleanliness, water, ageing)'], ['heat', 'Oil temperature'], ['cav', 'Air in the pump']];
   HC.PART_OF = { pump: 'pump', filter: 'filter', contam: 'oil', water: 'oil', oil: 'oil', heat: 'heat', cav: 'cav' };
   /* Fleet learning (Layer 2). A pattern alert names the fault, how many machines of the same model the pattern was
-     learned from, and the model:  "Pump wear pattern detected, learned from 4 20-tonne excavators that developed this issue".
+     learned from, and the model:  "Pump wear pattern, seen before in four 20-tonne excavators".
      The sample fleet stores only each machine's size, so MODEL uses the size until maker and model names are chosen.
      LEARNED = how many machines of each type, across every customer, developed each fault in the fleet's history. */
   HC.MODEL = { '20 t excavator': '20-tonne', '14 t excavator': '14-tonne', '40 t mining excavator': '40-tonne mining' };
@@ -47,18 +54,18 @@
   };
   HC.patternMsg = (f, type) => {
     const n = (HC.LEARNED[f] || {})[type] || 2, model = HC.MODEL[type] || type;
-    return `${HC.F[f].pat} pattern detected, learned from ${n} ${model} excavators that developed this issue`;
+    const word = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'][n] || n;
+    return `${HC.F[f].pat} pattern, seen before in ${word} ${model} excavator${n === 1 ? '' : 's'}`;
   };
 
   /* Customers. Every machine ID starts with its customer's code. HCL is HICORE's own lab (the test rig). */
   HC.CUSTOMERS = [
-    { code: 'SEM', name: 'SEM Earthmovers' }, { code: 'SMN', name: 'SMN Mining' }, { code: 'SIP', name: 'SIP Infra' },
-    { code: 'HCL', name: 'HICORE Operations' }
+    { code: 'SEM', name: 'Sample Earthmovers' }, { code: 'SMN', name: 'Sample Mining' }, { code: 'SIP', name: 'Sample Infra' },
+    { code: 'HCL', name: 'HICORE lab' }
   ];
   HC.CUST = Object.fromEntries(HC.CUSTOMERS.map(c => [c.code, c]));
 
   /* HICORE-certified mechanics. base = where they live and work from; covers = the sites they travel to. */
-  /* Fictional demo numbers. Replace these with approved contacts before use. */
   HC.MECHS = [
     { id: 'M-01', phone: '+1 202 555 0101', name: 'Shyam Sundar', base: 'chn', covers: ['chn', 'lab'] },
     { id: 'M-02', phone: '+1 202 555 0102', name: 'Karthik Subramanian', base: 'mum', covers: ['mum'] },
@@ -81,53 +88,30 @@
     return 'free';
   };
 
+  HC.HEV = [['Pump vibration', 1.02], ['Filter pressure drop', 0.98], ['Particles in the oil', 1.04], ['Oil temperature', 1.01], ['Pump pressure rise', 0.99]];
 
-  /* Owner's rates: sample values, editable on the Savings page. */
-  HC.R0 = { down: 18000, oil: 45000, filter: 4500, ovh: 110000, rep: 320000, cool: 3000, top: 2500 };
-  HC.RL = [['down', 'Machine down, per day'], ['oil', 'Oil change and flush'], ['filter', 'Return filter'], ['ovh', 'Pump overhaul'], ['rep', 'New pump'], ['cool', 'Cooler cleaning'], ['top', 'Top-up and hose clamps']];
+  /* What each problem costs: fixed early (e) against left to break (b), from today's prices r (HC.market.rates: the
+     market-driven price of each item, moved by the costs recorded on jobs, plus the owner's downtime cost r.down).
+     downE = days the machine is down for the early fix (so a recorded job cost, which covers parts and labour, can be
+     compared like for like). */
   HC.COST = {
-    pump: { e: r => r.ovh + r.down, b: r => r.rep + r.oil + 5 * r.down, et: 'Pump overhaul + 1 day down', bt: 'New pump + oil change + 5 days down' },
-    filter: { e: r => r.filter + 0.25 * r.down, b: r => r.oil + r.filter + 2 * r.down, et: 'New filter + 2 hours', bt: 'Filter bypasses: oil change + filter + 2 days down' },
-    contam: { e: r => r.oil + r.filter + r.down, b: r => r.ovh + r.oil + r.filter + 3 * r.down, et: 'Oil change + filter + 1 day', bt: 'Pump overhaul + oil change + filter + 3 days down' },
-    heat: { e: r => r.cool + 0.25 * r.down, b: r => r.oil + 2 * r.down, et: 'Cooler cleaning + 2 hours', bt: 'Oil change + 2 days down' },
-    cav: { e: r => r.top + 0.5 * r.down, b: r => r.ovh + 3 * r.down, et: 'Top-up and clamps + half a day', bt: 'Pump overhaul + 3 days down' },
-    water: { e: r => r.oil / 2 + r.filter + 0.5 * r.down, b: r => r.ovh + r.oil + 3 * r.down, et: 'Drain, part oil change, filter + half a day', bt: 'Pump overhaul + oil change + 3 days down' },
-    oil: { e: r => r.oil + 0.5 * r.down, b: r => r.ovh + r.oil + 3 * r.down, et: 'Oil change + half a day', bt: 'Pump overhaul + oil change + 3 days down' }
+    pump: { e: r => r.ovh + r.down, b: r => r.rep + r.oil + 5 * r.down, downE: 1, et: 'Pump overhaul + 1 day down', bt: 'New pump + oil change + 5 days down' },
+    filter: { e: r => r.filter + 0.25 * r.down, b: r => r.oil + r.filter + 2 * r.down, downE: 0.25, et: 'New filter + 2 hours', bt: 'Filter bypasses: oil change + filter + 2 days down' },
+    contam: { e: r => r.oil + r.filter + r.down, b: r => r.ovh + r.oil + r.filter + 3 * r.down, downE: 1, et: 'Oil change + filter + 1 day', bt: 'Pump overhaul + oil change + filter + 3 days down' },
+    heat: { e: r => r.cool + 0.25 * r.down, b: r => r.oil + 2 * r.down, downE: 0.25, et: 'Cooler cleaning + 2 hours', bt: 'Oil change + 2 days down' },
+    cav: { e: r => r.top + 0.5 * r.down, b: r => r.ovh + 3 * r.down, downE: 0.5, et: 'Top-up and clamps + half a day', bt: 'Pump overhaul + 3 days down' },
+    water: { e: r => r.oil / 2 + r.filter + 0.5 * r.down, b: r => r.ovh + r.oil + 3 * r.down, downE: 0.5, et: 'Drain, part oil change, filter + half a day', bt: 'Pump overhaul + oil change + 3 days down' },
+    oil: { e: r => r.oil + 0.5 * r.down, b: r => r.ovh + r.oil + 3 * r.down, downE: 0.5, et: 'Oil change + half a day', bt: 'Pump overhaul + oil change + 3 days down' }
   };
-
-  /* Spares and repair prices over time: SAMPLE series until a real price feed is connected, labelled as such on
-     every page that shows them. Each item drifts with its usual driver, with the noise and the one-off price
-     revisions such prices show. Today's price is always the owner's own rate (Savings page), so the trend ends
-     where their numbers are. Deterministic: the same series on every visit. */
-  HC.PRICE_ITEMS = [
-    { k: 'oil', name: 'Hydraulic oil change', why: 'Follows crude oil', drift: 0.00055, vol: 0.0055, jump: [-26, 0.045] },
-    { k: 'rep', name: 'New pump', why: 'Imported: follows the rupee', drift: 0.0004, vol: 0.0035, jump: [-14, 0.03] },
-    { k: 'ovh', name: 'Pump overhaul', why: 'Seal kits, steel and labour', drift: 0.0003, vol: 0.0025 },
-    { k: 'filter', name: 'Return filter', why: 'Supplier price list', drift: 0.00008, vol: 0.0012, jump: [-41, 0.08] },
-    { k: 'top', name: 'Top-up and clamps', why: 'Follows oil', drift: 0.0004, vol: 0.004, seed: 'oil' },
-    { k: 'cool', name: 'Cooler cleaning', why: 'Labour', drift: 0.00006, vol: 0.0009 }
-  ];
-  HC.PRICE_W = { oil: 0.35, ovh: 0.25, rep: 0.2, filter: 0.1, top: 0.05, cool: 0.05 };   // share of a typical year's spend
-  HC.priceSeries = function (k, today, days, ahead) {
-    const it = HC.PRICE_ITEMS.find(x => x.k === k);
-    let a = 0x9e3779b9 ^ (it.seed || k).split('').reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261);
-    const rnd = () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-    const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd());
-    const lg = [0];                                          // log price, day -(days-1) .. 0, relative
-    for (let d = 1; d < days; d++) {
-      let step = it.drift + it.vol * gauss();
-      if (it.jump && d === days - 1 + it.jump[0]) step += Math.log(1 + it.jump[1]);
-      lg.push(lg[d - 1] + step);
-    }
-    const end = lg[days - 1], hist = lg.map((v, i) => ({ d: i - (days - 1), v: today * Math.exp(v - end) }));
-    /* Forecast: the typical day-to-day change of the last 90 days (the median, so a one-off price revision is not
-       mistaken for a trend), carried forward, with a band that widens like a random walk (90 % of outcomes). */
-    const ch = hist.slice(-91).map((p, i, x) => i ? Math.log(p.v / x[i - 1].v) : null).slice(1).sort((x, y) => x - y);
-    const med = q => q[Math.floor(q.length / 2)], b = med(ch), sd = 1.4826 * med(ch.map(x => Math.abs(x - b)).sort((x, y) => x - y));
-    const fc = [];
-    for (let h = 1; h <= ahead; h++) { const m = Math.log(today) + b * h, w = 1.64 * sd * Math.sqrt(h); fc.push({ d: h, v: Math.exp(m), lo: Math.exp(m - w), hi: Math.exp(m + w) }); }
-    return { hist, fc, perDay: b };
+  /* A day with the machine down: the owner's own figure (Settings), a sample value until they set it. */
+  HC.DOWN0 = 18000;
+  /* Machine sizes. Prices scale from the 20-tonne class by pump size and oil volume (estimates until jobs are recorded). */
+  HC.CLS = {
+    '14 t excavator': { name: '14-tonne excavators', ex: 'Tata Hitachi EX130 class', f: { oil: 0.7, rep: 0.85, ovh: 0.8, filter: 0.85, top: 0.9, cool: 0.9 } },
+    '20 t excavator': { name: '20-tonne excavators', ex: 'Tata Hitachi EX200, JCB JS200–JS220 class', f: { oil: 1, rep: 1, ovh: 1, filter: 1, top: 1, cool: 1 } },
+    '40 t mining excavator': { name: '40-tonne mining excavators', ex: 'large mining class', f: { oil: 1.8, rep: 2.4, ovh: 2, filter: 1.6, top: 1.3, cool: 1.3 } }
   };
+  HC.clsOf = type => HC.CLS[type] || HC.CLS['20 t excavator'];
 
   /* Sites. lat/lon place them on the home globe; region is the globe's region filter.
      hpd = typical operating hours a day (turns operating hours into dates).
@@ -152,12 +136,13 @@
                    itself, and its identity in AWS IoT (Amazon Web Services Internet of Things) Core. If a unit is swapped, the machine keeps its ID and the record points to the new serial. */
   HC.unitSerial = n => `HCU-26${String(Math.min(11, 1 + Math.floor((n - 1) / 2))).padStart(2, '0')}-${String(40 + n * 7).padStart(4, '0')}`;
 
-  // Keep equipment identifiers stable in routes, API calls and saved jobs.
+  /* Channels for the mechanic's readings table: [key, label, unit, decimals, field name the HICORE unit sends]. */
+  HC.R0 = { down: 18000, oil: 45000, filter: 4500, ovh: 110000, rep: 320000, cool: 3000, top: 2500 };
   HC.machineName = id => String(id).replace(/^hicore-node-([1-5])$/, 'Excavator $1');
 
   // Display order, label, unit, precision, demo field and matching cloud field.
   // The ISO estimate and particle count are different measures of contamination.
-  HC.CH = [
+  const channels = [
     ['flow', 'Oil flow', 'L/min', 1, 'oil_flow_lpm', 'flow_lpm'],
     ['temp', 'Oil temperature', '°C', 1, 'oil_temperature_c', 'oil_temp_c'],
     ['dp', 'Filter pressure differential', 'bar', 2, 'filter_delta_p_bar', 'filter_dp_bar'],
@@ -166,22 +151,45 @@
     ['vib', 'Pump vibration', 'mm/s', 2, 'pump_vibration_rms_mm_s', 'vibration_rms_mms'],
     ['part', 'Oil contamination', 'particles/mL', 0, 'oil_particles_ge_4um_per_ml', 'oil_cleanliness_iso4um']
   ];
-  HC.rigChannels = HC.CH.map(([key, label, unit, precision, , field]) =>
+  HC.rigChannels = channels.map(([key, label, unit, precision, , field]) =>
     [key, label, key === 'part' ? 'ISO (est.)' : unit, key === 'part' ? 1 : precision, field]);
-  HC.demoChannels = HC.CH.map(c => c[0] === 'part' ? HC.rigChannels.find(x => x[0] === 'part') : c);
-  HC.N0 = { temp: 52, flow: 100, level: 75, vib: 1.4, part: 180, dp: 0.4, rise: 205 };
-  HC.FM = { pump: { rise: 0.88, vib: 2.1, flow: 0.9 }, filter: { dp: 3.5, part: 1.6, flow: 0.95 }, contam: { part: 2.8, dp: 1.4 }, heat: { temp: 1.3 }, cav: { vib: 1.5, level: 0.85 }, water: { part: 1.3 } };
+  HC.demoChannels = channels.map(c => c[0] === 'part' ? HC.rigChannels.find(x => x[0] === 'part') : c);
 
+  HC.CH = [
+    /* Measured by sensors on the machine. */
+    ['temp', 'Oil temperature', '°C', 0, 'oil_temperature_c', 'm'], ['flow', 'Oil flow', 'L/min', 0, 'oil_flow_lpm', 'm'], ['level', 'Oil level', '%', 0, 'oil_level_pct', 'm'],
+    ['vib', 'Pump vibration (RMS, root mean square)', 'mm/s', 1, 'pump_vibration_rms_mm_s', 'm'], ['case', 'Pump case drain flow', 'L/min', 1, 'pump_case_drain_flow_lpm', 'm'],
+    ['part', 'Particles ≥ 4 µm', 'per mL', 0, 'oil_particles_ge_4um_per_ml', 'm'],
+    ['pin', 'Pump inlet pressure', 'bar(g)', 2, 'pump_inlet_pressure_bar_g', 'm'], ['pout', 'Pump outlet pressure', 'bar(g)', 0, 'pump_outlet_pressure_bar_g', 'm'],
+    ['fin', 'Filter inlet pressure', 'bar(g)', 2, 'filter_inlet_pressure_bar_g', 'm'], ['fout', 'Filter outlet pressure', 'bar(g)', 2, 'filter_outlet_pressure_bar_g', 'm'],
+    ['water', 'Water in oil', '% saturation', 0, 'oil_water_saturation_pct', 'm'], ['air', 'Air in oil', 'index', 1, 'oil_air_index', 'm'],
+    /* Worked out from the measured values. */
+    ['dp', 'Filter pressure drop (inlet − outlet)', 'bar', 2, 'filter_delta_p_bar', 'w'], ['rise', 'Pump pressure rise (outlet − inlet)', 'bar', 0, 'pump_pressure_rise_bar', 'w'],
+    ['rpm', 'Engine speed (from the vibration spectrum)', 'rpm', 0, 'engine_speed_rpm', 'w']
+  ];
+  /* bar(g) = bar gauge, pressure above the surrounding air. */
+  HC.N0 = { temp: 52, flow: 100, level: 75, vib: 1.4, case: 4.0, part: 180, dp: 0.4, rise: 205, pin: -0.15, fin: 1.6, water: 25, air: 2, rpm: 1850 };
+  HC.FM = { pump: { rise: 0.88, vib: 2.1, flow: 0.9, case: 1.9 }, filter: { dp: 3.5, part: 1.6, flow: 0.95 }, contam: { part: 2.8, dp: 1.4 }, heat: { temp: 1.3 }, cav: { pin: 2.1, vib: 1.5, level: 0.85, air: 3, case: 1.15 }, water: { water: 2.4, part: 1.3 } };
+
+  /* Latest reading and normal level for every channel of a sample machine: { key: [now, normal] }.
+     The worked-out values are calculated from the measured ones, so they always add up. */
   HC.sampleReadings = function (m) {
-    const N = Object.assign({}, HC.N0, HC.SITE[m.s]?.n), mul = (m.st === 'plan' || m.st === 'act') ? HC.FM[m.f] || {} : {};
-    return Object.fromEntries(HC.CH.map(([k]) => [k, [N[k] * (mul[k] || 1), N[k]]]));
+    const N = Object.assign({}, HC.N0, (HC.SITE[m.s] || {}).n), mul = (m.st === 'plan' || m.st === 'act') ? HC.FM[m.f] || {} : {};
+    const more = m.st === 'plan' || m.st === 'act' ? m.also || [] : [];                            /* each further fault adds its own pattern, as far as its part's health has fallen */
+    const sev = m.k == null ? 1 : m.k, v = k => more.reduce((a, x) => a * (1 + (((HC.FM[x.f] || {})[k] || 1) - 1) * Math.min(1, (100 - (x.h == null ? 60 : x.h)) / 60)), N[k] * (1 + ((mul[k] || 1) - 1) * sev)), r = {};   /* m.k: how far the problem has got, 1 = the full pattern */
+    for (const k of ['temp', 'flow', 'level', 'vib', 'case', 'part', 'water', 'air', 'rpm']) r[k] = [v(k), N[k]];
+    const dp = v('dp'), rise = v('rise'), pin = v('pin');
+    const fin = N.fin + (dp - N.dp) * 0.6;
+    r.pin = [pin, N.pin]; r.rise = [rise, N.rise]; r.pout = [pin + rise, N.pin + N.rise];
+    r.dp = [dp, N.dp]; r.fin = [fin, N.fin]; r.fout = [fin - dp, N.fin - N.dp];
+    return r;
   };
 
   /* The three components shown on a machine page, the parts scored for each, and the readings that matter most. */
   HC.COMP = [
-    { key: 'pump', name: 'Hydraulic pump', parts: ['pump', 'cav'], ch: ['rise', 'flow', 'vib'] },
-    { key: 'filter', name: 'Return filter', parts: ['filter'], ch: ['dp', 'flow', 'part'] },
-    { key: 'oil', name: 'Hydraulic oil', parts: ['oil', 'heat'], ch: ['temp', 'level', 'part'] }
+    { key: 'pump', name: 'Hydraulic pump', parts: ['pump', 'cav'], ch: ['case', 'vib', 'rise', 'pin'] },
+    { key: 'filter', name: 'Return filter', parts: ['filter'], ch: ['dp', 'fin', 'part'] },
+    { key: 'oil', name: 'Hydraulic oil', parts: ['oil', 'heat'], ch: ['temp', 'water', 'part', 'level'] }
   ];
   HC.HORIZONS = [10, 25, 50, 100];
   /* Sample risk curve: the chance that a component reaches its service point within t operating hours.
@@ -228,14 +236,14 @@
     { id: 'SIP-0008', fit: 10, s: 'leh', type: T14, hrs: 1980, base: 90, last: 2, today: '6 h, clearing snow', q: 840, sensor: 'Oil temperature', sensorVal: 'No valid reading (−127 °C)', sensorWhy: 'It has read −127 °C for five hours, which means the sensor or its cable is disconnected.' },
     { id: 'SEM-0002', fit: 11, s: 'mum', type: T20, hrs: 5230, base: 93, last: 1, today: '8 h, excavation' },
     { id: 'SEM-0005', fit: 12, s: 'mum', type: T14, hrs: 4760, f: 'filter', base: 94, on: 8, fin: 57, ex: 1, last: 1, today: '8 h, excavation' },
-    { id: 'SEM-0007', fit: 13, s: 'mum', type: T20, hrs: 1460, base: 95, last: 6, today: '6 h, loading' },
+    { id: 'SEM-0007', fit: 13, s: 'mum', type: T20, hrs: 1460, watch: 'filter', base: 90, last: 6, today: '6 h, loading' },
     { id: 'SMN-0001', fit: 14, s: 'kjr', type: T40, hrs: 9120, base: 89, last: 1, today: '11 h, ore loading' },
     { id: 'SMN-0002', fit: 15, s: 'kjr', type: T40, hrs: 8890, base: 92, last: 3, today: '11 h, ore loading', dips: [[24, 66]] },
-    { id: 'SMN-0003', fit: 16, s: 'kjr', type: T40, hrs: 9650, f: 'pump', base: 93, on: 10, fin: 55, ex: 1.1, last: 2, today: '11 h, ore loading', why: 'It is the only one of the five machines on this face that has drifted from the site median, so the problem is this machine, not the site.' },
+    { id: 'SMN-0003', fit: 16, s: 'kjr', type: T40, hrs: 9650, f: 'pump', also: [{ f: 'contam', h: 64 }], base: 93, on: 10, fin: 55, ex: 1.1, last: 2, today: '11 h, ore loading', why: 'It is the only one of the five machines on this face that has drifted from the site median, so the problem is this machine, not the site.' },
     { id: 'SMN-0004', fit: 17, s: 'kjr', type: T40, hrs: 7310, base: 90, last: 1, today: '10.5 h, ore loading' },
     { id: 'SMN-0005', fit: 18, s: 'kjr', type: T40, hrs: 6880, base: 91, last: 2, today: '11 h, ore loading', sensor: 'Oil flow', sensorVal: 'Stuck at 96 L/min for 6 h', sensorWhy: 'The reading has not changed for 6 hours while the pump was working, so the sensor is probably stuck.' },
     { id: 'SIP-0002', fit: 19, s: 'ghy', type: T20, hrs: 3340, f: 'water', base: 95, on: 11, fin: 62, ex: 1, last: 3, today: '7 h, embankment work', why: 'The water reading started rising after three days of heavy rain.' },
-    { id: 'SIP-0006', fit: 20, s: 'ghy', type: T14, hrs: 2870, base: 93, last: 2, today: '7 h, embankment work' },
+    { id: 'SIP-0006', fit: 20, s: 'ghy', type: T14, hrs: 2870, watch: 'cav', base: 89, last: 2, today: '7 h, embankment work' },
     { id: 'SEM-0004', fit: 21, s: 'pdp', type: T20, hrs: 7730, base: 86, last: 4320, today: 'No data', q: 1950 },
     { id: 'SEM-0009', fit: 22, s: 'pdp', type: T14, hrs: 38, base: 94, last: 9, today: '2 h, moving containers', note: 'It is still learning its normal levels: 38 of 50 operating hours recorded. Alerts are held until then.' }
   ];
@@ -259,11 +267,22 @@
       }
       m.hi = a; m.h = a[29];
       m.st = m.last > 15 ? 'nd' : m.h < 40 ? 'act' : m.h < 70 ? 'plan' : 'ok';
+      /* A fixed state (the demo replay) replaces the worked-out history, condition and service window. */
+      if (m.fix) { m.hi = m.fix.hi; m.h = m.fix.h; }
       /* Part scores: health = 100 x (1 - the worst part score). */
       const top = 1 - m.h / 100; m.sc = {}; m.scKind = 'score';
       HC.PARTS.forEach(([p]) => { m.sc[p] = Math.min(top, 0.02 + r() * 0.1); });
       m.sc[m.f ? HC.PART_OF[m.f] : HC.PARTS[Math.floor(r() * HC.PARTS.length)][0]] = top;
-      HC.project(m);
+      (m.also || []).forEach(x => { m.sc[HC.PART_OF[x.f]] = Math.max(m.sc[HC.PART_OF[x.f]], 1 - x.h / 100); });
+      if (m.fix) {
+        m.st = m.fix.st; m.svc = m.fix.svc || null; m.why = m.fix.why || null; m.pr = null;
+        if (m.svc && m.svc.kind === 'days') {
+          /* The chart's projection: health reaches the breakdown line within the service window. */
+          const tg = 20, mid = (m.svc.lo + m.svc.hi) / 2;
+          m.lo = m.svc.lo; m.hiD = m.svc.hi;
+          m.pr = { s: (m.h - tg) / Math.max(0.5, mid), v: m.h, tg, dF: m.svc.lo, dM: mid, dS: m.svc.hi };
+        }
+      } else HC.project(m);
       return m;
     });
   };
@@ -275,19 +294,18 @@
     { id: 'AL-232', ago: 600, m: 'SMN-0005', st: 'sc', msg: 'Oil flow sensor stuck at one value for 6 hours', s: 'new' },
     { id: 'AL-230', ago: 685, m: 'SMN-0003', st: 'plan', f: 'pump', pat: 1, s: 'new' },
     { id: 'AL-229', ago: 1450, m: 'SEM-0005', st: 'plan', f: 'filter', pat: 1, s: 'new' },
-    { id: 'AL-228', ago: 1910, m: 'SIP-0003', st: 'plan', f: 'heat', pat: 1, s: 'job', job: 'JB-105' },
+    { id: 'AL-228', ago: 1910, m: 'SIP-0003', st: 'plan', f: 'heat', pat: 1, s: 'seen' },
     { id: 'AL-227', ago: 2770, m: 'SIP-0002', st: 'plan', f: 'water', pat: 1, s: 'seen' },
     { id: 'AL-226', ago: 3515, m: 'SIP-0001', st: 'plan', f: 'cav', pat: 1, s: 'new' },
-    { id: 'AL-225', ago: 4305, m: 'SEM-0004', st: 'nd', msg: 'The unit has stopped sending data', s: 'new' },
+    { id: 'AL-225', ago: 4305, m: 'SEM-0004', st: 'nd', msg: 'No data for 15 minutes; the unit has been silent since', s: 'new' },
     { id: 'AL-224', ago: 4370, m: 'SEM-0003', st: 'plan', f: 'pump', pat: 1, s: 'job', job: 'JB-104' },
     { id: 'AL-209', ago: 7468, m: 'SMN-0002', st: 'plan', f: 'filter', pat: 1, s: 'closed', job: 'JB-103' },
     { id: 'AL-201', ago: 17263, m: 'SEM-0006', st: 'plan', f: 'cav', pat: 1, s: 'closed', job: 'JB-101' }
   ];
   /* due / done are whole days from today (negative = in the past). */
   HC.J0 = [
-    { id: 'JB-105', m: 'SIP-0003', f: 'heat', task: HC.F.heat.job, dueIn: 3, bookedAgo: 540, mech: 'M-06', who: 'Shubham Gopal', cert: true, conf: false, s: 'sched' },
-    { id: 'JB-104', m: 'SEM-0003', f: 'pump', task: HC.F.pump.job, dueIn: 6, bookedAgo: 180, mech: 'M-01', who: 'Shyam Sundar', cert: true, conf: false, note: 'Pump wear alert. Please check the case drain and vibration.', s: 'sched' },
-    { id: 'JB-103', m: 'SMN-0002', f: 'filter', task: HC.F.filter.job, dueIn: -4, doneIn: -4, mech: 'M-04', who: 'Ghanshyam', cert: true, rep: { found: 'Return filter element loaded with fine dust; bypass valve not yet open.', did: 'Replaced the return filter, checked the breather.', parts: 'Return filter element', fault: 'filter' }, s: 'done' },
-    { id: 'JB-101', m: 'SEM-0006', f: 'cav', task: HC.F.cav.job, dueIn: -11, doneIn: -11, mech: 'M-01', who: 'Shyam Sundar', cert: true, rep: { found: 'Suction hose clamp loose; oil level 12 mm below the mark.', did: 'Tightened the clamp, topped up the oil.', parts: 'Hose clamp', fault: 'cav' }, s: 'done' }
+    { id: 'JB-104', m: 'SEM-0003', f: 'pump', task: HC.F.pump.job, dueIn: 1, mech: 'M-01', who: 'Shyam Sundar', cert: true, conf: true, note: 'Pump wear alert. Please check the case drain and vibration.', s: 'sched' },
+    { id: 'JB-103', m: 'SMN-0002', f: 'filter', task: HC.F.filter.job, dueIn: -4, doneIn: -4, mech: 'M-04', who: 'Ghanshyam', cert: true, rep: { found: 'Return filter element loaded with fine dust; bypass valve not yet open.', did: 'Replaced the return filter, checked the breather.', parts: 'Return filter element', fault: 'filter' }, cost: 5200, s: 'done' },
+    { id: 'JB-101', m: 'SEM-0006', f: 'cav', task: HC.F.cav.job, dueIn: -11, doneIn: -11, mech: 'M-01', who: 'Shyam Sundar', cert: true, rep: { found: 'Suction hose clamp loose; oil level 12 mm below the mark.', did: 'Tightened the clamp, topped up the oil.', parts: 'Hose clamp', fault: 'cav' }, cost: 2200, s: 'done' }
   ];
 })();
