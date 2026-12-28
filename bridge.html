@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101f2c">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>USB bridge · HICORE Node 1</title>
+<style>
+:root{--ink:#112534;--soft:#557080;--line:#d8e2e6;--teal:#00745e;--bg:#f3f6f7;--blue:#2454a4;--amber:#8c5100;font:15px/1.48 Inter,system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+*{box-sizing:border-box}body,h1,h2,h3,p{margin:0}header{background:#101f2c;color:white}main,nav{max-width:1130px;margin:auto;padding:0 30px}nav,.row,.title,.relay{display:flex;align-items:center;justify-content:space-between;gap:12px}nav{height:64px}nav a{color:#edf7fa;text-decoration:none;font-weight:600;font-size:14px}.brand{display:flex;align-items:center;gap:11px;font-weight:800;font-size:20px;letter-spacing:.095em}.brand svg{width:30px;height:30px}.brand span{font-size:12px;letter-spacing:.05em;color:#b2c3d0;font-weight:600;padding-left:14px;border-left:1px solid #52616e}
+main{padding-bottom:44px}.title{margin:29px 0 21px}h1{font-size:clamp(28px,4vw,37px);line-height:1.2;letter-spacing:-1.3px}h2{font-size:18px;letter-spacing:-.4px}h3{font-size:16px}p{color:var(--soft);font-size:14px}.title p{margin-top:7px}.chip,.eyebrow,th,.num,small,time{font:600 11px/1.5 ui-monospace,Consolas,monospace;letter-spacing:.07em;text-transform:uppercase}.eyebrow{color:#637d8a;margin-bottom:4px}.chip{display:inline-flex;align-items:center;gap:7px;border-radius:6px;background:#edf2f4;color:#526977;padding:5px 9px;white-space:nowrap}.chip:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}.chip[data-state=ok]{background:#d8f6eb;color:#00664f}.chip[data-state=warn]{background:#fff1d7;color:var(--amber)}
+section,details{background:white;border:1px solid var(--line);border-radius:14px;box-shadow:0 2px 3px #172b3804;overflow:hidden}.ports{display:grid;grid-template-columns:1fr 1fr 1fr}.unit{min-width:0;padding:21px 23px 20px;display:flex;flex-direction:column;gap:13px}.unit+.unit{border-left:1px solid var(--line)}.unit svg{height:29px;width:32px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;color:var(--teal)}.unit p{font-size:13px;min-height:39px}.unit h2{margin-bottom:3px}.unit button,.cloudnote{margin-top:auto}.cloudnote{padding:11px 0;color:var(--soft);font-size:13px}
+button{font:inherit;font-size:14px;font-weight:650;cursor:pointer;color:#153746;border:1px solid #b9ccd3;border-radius:8px;background:white;padding:10px 15px;min-height:43px;transition:background .15s}button:hover:not(:disabled){background:#e9f1f4}button:disabled{cursor:default;opacity:.58}button.primary{background:#00765d;border-color:transparent;color:white}button.primary:hover:not(:disabled){background:#035947}button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #48b8ec;outline-offset:3px}
+.relay{background:#142e3c;color:white;padding:18px 23px}.relay p{color:#c3d5df;font-size:13px;margin-top:3px}.relay .primary{flex-shrink:0;background:#70e2bd;color:#10382d;min-width:162px}.relay .primary:hover:not(:disabled){background:#98f8d6}.relay button.primary[aria-pressed=true]{background:white;color:#163b47}.relay .primary:disabled{background:#43606f;color:#ecf5f9;opacity:1}.hint{margin:13px 0 22px;font-size:13px}.warn{color:#823f00;background:#fff1d9;border:1px solid #efcf9a;margin:0 0 18px;padding:12px 15px;border-radius:9px}.bottom{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(0,1fr);gap:18px}.heading{padding:18px 21px 14px}.heading p{font-size:12px;margin-top:3px}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{padding:10px 20px;text-align:right;border-top:1px solid #e6edef}td{font-size:14px;height:47px}td:first-child,th:first-child{text-align:left}th{background:#f8fafb;color:var(--soft);font-size:11px}td:last-child{color:var(--teal);font-weight:700}td span{font-size:11px;color:var(--soft);font-weight:500}td:first-child{font-weight:580}.muted{color:#718694!important}.foot{font-size:12px;line-height:1.6;background:#f8fafb;padding:13px 20px;border-top:1px solid var(--line)}.metrics{display:grid;grid-template-columns:repeat(3,1fr);margin:2px 18px 16px;gap:5px}.metrics div{background:#eef4f6;padding:9px;border-radius:7px}.num{display:block;color:var(--soft);font-size:10px;letter-spacing:.02em}.metrics b{font-size:20px;font-variant-numeric:tabular-nums}ul{margin:0;padding:0 20px 16px;list-style:none;max-height:285px;overflow:auto}li{border-top:1px solid #e5ecef;font-size:13px;padding:10px 0;display:flex;gap:11px}time{color:#617582;letter-spacing:0;white-space:nowrap;margin-top:1px}details{margin-top:18px;padding:14px 20px}summary{font-size:14px;font-weight:650;cursor:pointer}ol{font-size:14px;color:#456172;padding-left:20px}ol li{display:list-item;padding:7px 0;border:none;font-size:14px}.red{color:#a64422}
+@media(max-width:900px){.bottom{grid-template-columns:1fr}.unit{padding:16px}.chip{font-size:10px}.title p{max-width:520px}main,nav{padding-left:18px;padding-right:18px}}
+@media(max-width:680px){.ports{grid-template-columns:1fr}.unit{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px 12px}.unit .row{grid-column:1/-1}.unit+.unit{border-left:none;border-top:1px solid var(--line)}.unit p{min-height:0}.unit button{align-self:center;padding:8px 10px}.cloudnote{font-size:12px}.title{align-items:start;flex-direction:column;gap:8px;margin:20px 0 14px}.title button{padding:6px 11px;min-height:34px}.relay{align-items:stretch;flex-direction:column;padding:16px}.brand{font-size:17px}.brand span{display:none}.heading{padding:16px 13px}td,th{padding:10px 9px;font-size:12px}th{font-size:10px}td span{font-size:10px}nav{height:55px}main,nav{padding-left:12px;padding-right:12px}.foot{padding:12px}.hint{margin-bottom:14px}.metrics{margin:0 13px 13px}.bottom{gap:14px}}
+</style>
+</head>
+<body>
+<header><nav><div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#75e3c5" d="M2 5l7-3v11h14V5l7-3v25l-7 3V19H9v8l-7 3z"/><path fill="#101f2c" d="m16 11 4 5-4 5-4-5z"/></svg>HICORE <span>NODE 1 / LAB</span></div><a href="https://hicore.vercel.app/#m-hicore-node-1">Dashboard ↗</a></nav></header>
+<main>
+<div class="title"><div><h1>USB sensor bridge</h1><p>Connect both boards to this computer. The bridge relays readings only when CAN is unavailable.</p></div><button id="all" disabled>Disconnect all</button></div>
+<p class="warn" id="warning" role="alert" hidden></p>
+<section aria-label="Connection path">
+<div class="ports">
+<div class="unit"><div class="row"><svg viewBox="0 0 32 32"><rect x="2" y="5" width="28" height="22" rx="4"/><path d="M8 9h16M8 23h16M2 13h7v6H2m12-6h9v6h-9z"/></svg><span class="chip" id="unoState">Offline</span></div><div><h2>01 &nbsp;Arduino Uno</h2><p id="unoInfo">Select the Uno COM port for the five raw sensors.</p></div><button id="uno">Connect Uno</button></div>
+<div class="unit"><div class="row"><svg viewBox="0 0 32 32"><rect x="6" y="6" width="20" height="20" rx="3"/><path d="M11 11h10v10H11zM11 2v4m5-4v4m5-4v4M11 26v4m5-4v4m5-4v4M2 11h4m-4 5h4m-4 5h4m20-10h4m-4 5h4m-4 5h4"/></svg><span class="chip" id="espState">Offline</span></div><div><h2>02 &nbsp;ESP32 gateway</h2><p id="espInfo">Select the WROOM COM port for calibration and publishing.</p></div><button id="esp">Connect ESP32</button></div>
+<div class="unit"><div class="row"><svg viewBox="0 0 32 32"><path d="M10 25H8a6 6 0 0 1-1-12 9 9 0 0 1 18-1 7 7 0 0 1 0 13h-3m-6 3V14m-5 5 5-5 5 5"/></svg><span class="chip" id="awsState">Unverified</span></div><div><h2>03 &nbsp;AWS IoT</h2><p id="awsInfo">Waiting for a publish acknowledgement from the ESP32.</p></div><div class="cloudnote" id="ack">No acknowledgement yet</div></div>
+</div>
+<div class="relay"><div aria-live="polite"><h3 id="route">Waiting for boards</h3><p id="explain">Connect two different ports at 115200 baud.</p></div><button class="primary" id="relay" aria-pressed="false" disabled>Enable fallback</button></div>
+</section>
+<p class="hint">Use v16 USB firmware on both boards. Close Arduino Serial Monitor first. Opening a port may reset the board. Keep the pump off during setup.</p>
+<div class="bottom">
+<section><div class="heading row"><div><h2>Sensor readings</h2><p id="fresh">Waiting for the first sample</p></div><span class="chip" id="path">No data</span></div>
+<table><thead><tr><th>Channel</th><th>Uno · raw</th><th>ESP32 · calibrated</th></tr></thead><tbody id="readings"></tbody></table>
+<p class="foot">The ESP32 converts water bench measurements to excavator equivalents. Both differential pressures are estimates. A dash means unavailable.</p></section>
+<section><div class="heading"><h2>Bridge activity</h2><p>Current session on this computer</p></div>
+<div class="metrics"><div><span class="num">USB sent</span><b id="sent">0</b></div><div><span class="num">Accepted</span><b id="received">0</b></div><div><span class="num">AWS ACK</span><b id="acks">0</b></div></div>
+<ul id="events" aria-label="Events"></ul></section></div>
+<details><summary>Setup and troubleshooting</summary>
+<ol><li>Use desktop Chrome or Edge over HTTPS or localhost. Flash the v16 USB sketches. Keep the Wi-Fi settings, device certificate and private key on the ESP32.</li>
+<li>Connect both data cables. Identify each COM port in Device Manager and choose it in the browser. Close every serial terminal using either port.</li>
+<li>Click Enable fallback. Keep this tab open and the PC awake. The browser only exchanges freshness tickets and validated sensor packets. It cannot switch the pump or configure Wi-Fi.</li>
+<li>CAN has priority. If no complete CAN exchange arrives, the ESP32 requests USB data in SENSORS mode. Missing probes stay missing. Check the wiring separately.</li>
+<li>Local only means the ESP32 lacks cloud configuration. A broker acknowledgement confirms MQTT delivery, not model acceptance. Open the dashboard to check stored results.</li>
+<li>Disable fallback or disconnect to stop USB relay. This does not stop the pump, CAN or the ESP32's configured publisher.</li></ol></details>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), put=(id,v)=>{if($(id).textContent!==String(v))$(id).textContent=v};
+const boards={uno:'Uno',esp:'ESP32'}, ports={}, encoder=new TextEncoder();
+const labels=['Water temperature','Flow','Optical','Level / echo','Vibration','Filter ΔP','Pump ΔP'];
+const units=['°C','L/min','ADC','µs','mm/s'], calibrated=['°C','L/min','ISO','%','mm/s','bar','bar'];
+const recent=(a,ms=2600)=>!!a&&Date.now()-a.time>=0&&Date.now()-a.time<ms;
+const at=()=>new Date().toLocaleTimeString('en-GB',{hour12:false});
+let raw,reading,beat,ack,enabled=false,sent=0,accepted=0,acks=0,requests=new Map(),lastIssue='';
+const supported=window.isSecureContext && !!navigator.serial;
+function log(s){const li=document.createElement('li'),t=document.createElement('time');t.textContent=at();li.append(t,document.createTextNode(s));$('events').prepend(li);while($('events').children.length>35)$('events').lastChild.remove()}
+function warn(s){put('warning',s);$('warning').hidden=!s;if(s&&s!==lastIssue)log(s);lastIssue=s}
+function chip(id,s,t=''){put(id,s);$(id).dataset.state=t}
+function newCell(tr){const td=tr.insertCell();td.className='muted';td.textContent='—';return td}
+const cells=labels.map(label=>{const tr=$('readings').insertRow();tr.insertCell().textContent=label;return [newCell(tr),newCell(tr)]});
+function showCell(td,value,unit){
+ const val=value==null?'—':value+' '+unit;
+ if(td.textContent===val)return;
+ td.className=value==null?'muted':'';
+ td.replaceChildren(document.createTextNode(value==null?'—':value+' '));
+ if(value!=null){const u=document.createElement('span');u.textContent=unit;td.append(u)}
+}
+function parseUno(hex){
+ if(!/^[0-9A-F]{60}$/.test(hex))return null;
+ const b=Uint8Array.from(hex.match(/../g),v=>parseInt(v,16));
+ let crc=65535;
+ for(const x of b.slice(0,28)){crc^=x<<8;for(let k=0;k<8;k++)crc=((crc<<1)^((crc&32768)?0x1021:0))&65535}
+ if(crc!==b[28]*256+b[29])return null;
+ const d=b.slice(4),u=i=>d[i]+256*d[i+1];
+ if(d[0]!==d[8]||d[0]!==d[16]||d[1]>1||d[9]>15||d[17]>1||u(12)>1023||!(u(22)&32767))return null;
+ const temp=(u(2)<<16>>16)/16;
+ return {time:Date.now(),seq:d[0],ticket:hex.slice(0,8),values:[d[1]?null:temp.toFixed(2),d[9]&1?null:(u(10)/1000).toFixed(3),d[9]&2?null:u(12),d[9]&4?null:u(14),d[17]||u(18)===65535?null:(u(18)/1000).toFixed(3)]};
+}
+function stopRelay(){enabled=false;requests.clear()}
+async function send(key,line){
+ const p=ports[key];
+ if(!enabled||!p?.verified||p.writing||p.closing||!p.port.writable)return false;
+ p.writing=true;
+ let writer;
+ try{writer=p.port.writable.getWriter();await writer.write(encoder.encode(line+'\n'));return true}
+ catch{stopRelay();warn('USB write failed. Reconnect both boards.');return false}
+ finally{writer?.releaseLock();p.writing=false}
+}
+function verify(p){
+ if(!p.verified){p.verified=true;log(boards[p.key]+' verified · v16 USB')}
+}
+function line(p,s){
+ if(p.closing||ports[p.key]!==p)return;
+ const isUno=p.key==='uno';
+ if((isUno&&s.startsWith('HC16E:'))||(!isUno&&s.startsWith('HC16U:'))){
+   warn('Wrong board selected. Reconnect it under '+(isUno?'ESP32.':'Uno.'));closePort(p);return;
+ }
+ if(isUno){
+   if(!s.startsWith('HC16U:'))return;
+   const sample=parseUno(s.slice(6));
+   if(!sample){log('Discarded a damaged Uno packet.');return}
+   verify(p);raw=sample;
+   const issued=requests.get(raw.ticket);requests.delete(raw.ticket);
+   if(enabled&&recent(beat,1500)&&['WAIT','USB'].includes(beat.route)&&recent(issued,1500)){
+     send('esp',s).then(ok=>{if(ok)put('sent',++sent)});
+   }
+ }else{
+   const msg=/^HC16E:([0-9A-F]{8}),(WAIT|CAN|USB|MODE),(ARMED|LOCAL|PAUSED)$/.exec(s);
+   if(msg){
+     verify(p);
+     if(beat?.route!==msg[2])log(({WAIT:'No complete CAN exchange.',CAN:'CAN active. USB relay on standby.',USB:'USB readings accepted by gateway.',MODE:'Select SENSORS mode to use USB.'})[msg[2]]);
+     beat={time:Date.now(),route:msg[2],mode:msg[3]};
+     if(msg[1]==='00000000'){requests.clear()}
+     else if(enabled&&recent(raw)&&['WAIT','USB'].includes(beat.route)){
+       for(const [key,stamp] of requests)if(!recent(stamp,1600))requests.delete(key);
+       requests.set(msg[1],beat);send('uno','?'+msg[1]);
+     }
+   }else if(s.startsWith('HC16R:')&&p.verified){
+     const v=s.slice(6).split(','),mask=Number(v[2]);
+     if(v.length!==10||!['USB','CAN'].includes(v[0])||!Number.isInteger(mask)||mask<0||mask>127||!/^\d{1,3}$/.test(v[1]))return;
+     reading={time:Date.now(),route:v[0],seq:+v[1],mask,values:v.slice(3).map((x,i)=>mask&(1<<i)&&Number.isFinite(+x)?x:null)};
+     if(reading.route==='USB')put('received',++accepted);
+   }else if(p.verified&&/^HC16P:(CAN|USB|FAULT),\d{1,3},\d{1,3},\d{13}$/.test(s)){
+     const [route,seq,mask,stamp]=s.slice(6).split(',');
+     ack={time:Date.now(),route,seq,mask:+mask,stamp,clock:at()};put('acks',++acks);
+     log(route==='FAULT'?'AWS acknowledged a fault report.':'AWS acknowledged '+route+' sample '+seq+'.');
+   }else if(/^MQTT error |^No PUBACK|^Waiting for Wi-Fi|^AWS alerts unavailable/.test(s)){
+     ack=null;log(s.startsWith('Waiting')?'Waiting for Wi-Fi.':'Check the ESP32 network and AWS configuration.');
+   }else return;
+ }
+ draw()
+}
+async function closePort(p){
+ if(!p||p.closing)return;
+ p.closing=true;stopRelay();
+ if(p.key==='esp'){beat=reading=ack=null}else raw=null;
+ draw();
+ try{await p.reader?.cancel()}catch{}
+ try{await p.done}catch{}
+ try{await p.port.close()}catch{}
+ if(ports[p.key]===p)delete ports[p.key];
+ log(boards[p.key]+' disconnected.');draw()
+}
+async function listen(p){
+ let buf='',overflow=false;
+ const dec=new TextDecoder();
+ try{
+   p.reader=p.port.readable.getReader();
+   while(!p.closing){
+     const {value,done}=await p.reader.read();if(done)break;
+     for(const c of dec.decode(value,{stream:true})){
+       if(c==='\n'){if(!overflow)line(p,buf.replace(/\r$/,''));buf='';overflow=false}
+       else if(buf.length<180)buf+=c;else overflow=true;
+     }
+   }
+ }catch{if(!p.closing)warn(boards[p.key]+' stopped responding. Check the USB cable.')}
+ finally{p.reader?.releaseLock();p.reader=null;if(!p.closing)queueMicrotask(()=>closePort(p))}
+}
+async function choose(key){
+ if(ports[key])return closePort(ports[key]);
+ warn('');$(key).disabled=true;
+ let p;
+ try{
+   const port=await navigator.serial.requestPort();
+   if(Object.values(ports).some(q=>q.port===port)){warn('Select a different COM port for each board.');return}
+   p={port,key,time:Date.now()};ports[key]=p;p.opening=true;
+   await port.open({baudRate:115200,bufferSize:8192});p.opening=false;
+   if(p.closing){await port.close();return}
+   log(boards[key]+' port opened. Waiting for firmware.');p.done=listen(p);
+ }catch(e){
+   if(p&&ports[key]===p)delete ports[key];
+   if(e.name!=='NotFoundError')warn('Cannot open '+boards[key]+'. Close Serial Monitor and any other tab using the port, then reconnect.');
+ }finally{draw()}
+}
+function draw(){
+ const ready=recent(raw)&&recent(beat,1800)&&ports.uno?.verified&&ports.esp?.verified;
+ for(const [key,name] of Object.entries(boards)){
+   const p=ports[key],fresh=key==='uno'?recent(raw):recent(beat,1800);
+   $(key).disabled=!supported||!!p?.closing||!!p?.opening;
+   put(key,p?'Disconnect':'Connect '+name);
+   chip(key+'State',!p?'Offline':fresh?'Verified':p.verified?'Stale':'Detecting',fresh?'ok':p?'warn':'');
+   put(key+'Info',!p?(key==='uno'?'Select the Uno COM port for the five raw sensors.':'Select the WROOM COM port for calibration and publishing.'):fresh?(key==='uno'?'Sample '+raw.seq+' · 115200 baud':'v16 USB · '+({LOCAL:'Local only',ARMED:'Publisher armed',PAUSED:'Publisher paused'})[beat.mode]):recent(p,5500)?'Waiting for the board to start…':'No fresh data. Check the v16 sketch and USB cable.');
+ }
+ $('all').disabled=!Object.keys(ports).length;
+ $('relay').disabled=!enabled&&(!ready||beat.route==='MODE');
+ $('relay').setAttribute('aria-pressed',String(enabled));put('relay',enabled?'Disable fallback':'Enable fallback');
+ const route=recent(beat,1800)?beat.route:'';
+ const active=route==='USB'&&recent(reading)&&reading.route==='USB';
+ let headline='Waiting for boards',note='Select two different ports at 115200 baud.';
+ if(route==='CAN'){headline='CAN connected';note=enabled?'USB is on standby. CAN has priority.':'Enable fallback to cover a CAN interruption.'}
+ else if(route==='MODE'){headline='USB fallback unavailable';note='The ESP32 must be in SENSORS mode.'}
+ else if(!ready&&enabled){headline='Relay suspended';note='Waiting for fresh packets from both boards.'}
+ else if(ready){headline=!enabled?'Ready for USB fallback':active?'USB fallback active':'Waiting for the ESP32';note=!enabled?'CAN is unavailable. Enable the bridge to forward fresh Uno samples.':active?'The ESP32 is processing Uno readings. Keep this tab open.':'Synchronizing the boards. Stale packets are discarded.'}
+ put('route',headline);put('explain',note);
+ const cloud=recent(beat,1800)?beat.mode:'',confirmed=cloud==='ARMED'&&recent(ack,12000);
+ const valid=confirmed&&ack.route!=='FAULT'&&ack.mask!==0;
+ chip('awsState',valid?'Acknowledged':confirmed?'Fault report':cloud==='LOCAL'?'Local only':cloud==='PAUSED'?'Paused':'Unverified',valid?'ok':cloud?'warn':'');
+ put('awsInfo',valid?ack.route+' sample '+ack.seq+' · '+(ack.mask===127?'All channels':'Partial readings'):confirmed?'AWS received a fault report. No valid readings.':cloud==='LOCAL'?'Configure the ESP32 Wi-Fi and device certificate.':cloud==='PAUSED'?'Publishing is paused on the ESP32.':'Waiting for an MQTT acknowledgement from the ESP32.');
+ put('ack',ack?'Last ACK · '+ack.clock:'No acknowledgement yet');
+ const current=recent(reading)&&recent(beat,1800);
+ chip('path',current?reading.route+' · '+reading.mask.toString(2).replaceAll('0','').length+'/7':'No data',current?(reading.mask===127?'ok':'warn'):'');
+ put('fresh',current?'ESP32 sample '+reading.seq+(recent(raw)?' · Uno sample '+raw.seq:''):recent(raw)?'Uno sample '+raw.seq+' · Awaiting ESP32':'Waiting for the first sample');
+ cells.forEach(([a,b],i)=>{showCell(a,recent(raw)?raw.values[i]:null,units[i]);showCell(b,current?reading.values[i]:null,calibrated[i])})
+}
+for(const k of Object.keys(boards))$(k).onclick=()=>choose(k);
+$('all').onclick=()=>Object.values(ports).forEach(closePort);
+$('relay').onclick=()=>{if(enabled)stopRelay();else enabled=true;log(enabled?'Automatic USB fallback enabled.':'Automatic USB fallback disabled.');draw()};
+if(supported)navigator.serial.addEventListener('disconnect',e=>{const p=Object.values(ports).find(p=>p.port===e.target);if(p)closePort(p)});
+else warn('Web Serial is unavailable. Open this page in desktop Chrome or Edge over HTTPS or localhost.');
+window.addEventListener('pagehide',()=>Object.values(ports).forEach(closePort));
+log('Bridge ready. No serial ports open.');draw();setInterval(draw,400);
+</script>
+</body>
+</html>
