@@ -25,7 +25,7 @@ button{font:inherit;font-size:14px;font-weight:650;cursor:pointer;color:#153746;
 </style>
 </head>
 <body>
-<header><nav><div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#75e3c5" d="M2 5l7-3v11h14V5l7-3v25l-7 3V19H9v8l-7 3z"/><path fill="#101f2c" d="m16 11 4 5-4 5-4-5z"/></svg>HICORE <span>NODE 1 / PHONE SYNC</span></div><a href="https://hicore.vercel.app/#m-hicore-node-1">Dashboard ↗</a></nav></header>
+<header><nav><div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#75e3c5" d="M2 5l7-3v11h14V5l7-3v25l-7 3V19H9v8l-7 3z"/><path fill="#101f2c" d="m16 11 4 5-4 5-4-5z"/></svg>HICORE <span>NODE 1 / FILTER SIM</span></div><a href="https://hicore.vercel.app/#m-hicore-node-1">Dashboard ↗</a></nav></header>
 <main>
 <div class="title"><div><h1>USB sensor bridge</h1><p>When NTP is unavailable, the bridge gets time from the HICORE server over HTTPS. The bridge relays readings only when CAN is unavailable.</p></div><button id="all" disabled>Disconnect all</button></div>
 <p class="warn" id="warning" role="alert" hidden></p>
@@ -38,7 +38,7 @@ button{font:inherit;font-size:14px;font-weight:650;cursor:pointer;color:#153746;
 <div class="relay"><div aria-live="polite"><h3 id="route">Waiting for boards</h3><p id="explain">Connect two different ports at 115200 baud.</p></div><button class="primary" id="relay" aria-pressed="false" disabled>Enable fallback</button></div>
 </section>
 <section class="pressures" id="syncBox" hidden>
-<h2>ESP32 clock sync</h2><p>The bridge sends server time automatically when v20.3 is waiting for NTP.</p>
+<h2>ESP32 clock sync</h2><p>The bridge sends server time automatically when the gateway is waiting for NTP.</p>
 <button id="clockBtn" type="button">Retry clock sync</button>
 <p id="clockNote" role="status"></p>
 <div style="border-top:1px solid #ddd;padding-top:12px">
@@ -55,8 +55,11 @@ button{font:inherit;font-size:14px;font-weight:650;cursor:pointer;color:#153746;
 </section>
 <section class="pressures"><h2>Simulated pressure</h2>
 <div><label>Hydraulic pump<select id="pumpSim" disabled><option value="0">Normal · automatic</option><option value="5000">Warning · −50 bar</option><option value="10500">Critical · −105 bar</option></select></label>
-<label>Return filter<select id="filterSim" disabled><option value="0">Normal · automatic</option><option value="2200">Warning · 2.2 bar</option><option value="3700">Critical · 3.7 bar</option></select></label></div>
-<p id="simStatus" role="status"></p><p>Targets depend on flow and load. Both channels return to automatic within 3 seconds of losing the bridge. Test readings can trigger cloud alerts.</p></section>
+<label>Return filter<select id="filterSim" disabled><option value="0">Normal · automatic</option><option value="2200">Warning · 2.2 bar</option><option value="3700">Critical · 3.7 bar</option><option id="custom" value="pct" disabled>Custom percentage · v20.4</option></select></label></div>
+<div style="align-items:center"><label style="flex:1;min-width:180px">Filter differential · <output id="target">Automatic</output>
+<input type="range" min="0" max="100" step="1" value="50" id="filterPct" disabled style="width:100%;accent-color:#057a67"></label>
+<button id="autoFilter" disabled>Reset filter to automatic</button></div>
+<p id="pctHelp"></p><p id="simStatus" role="status"></p><p>Preset targets depend on flow and load. Custom filter values also apply at zero flow. Both channels return to automatic within 3 seconds of losing the bridge. Test readings can trigger cloud alerts.</p></section>
 <p class="hint">Use the v20 ESP32 gateway and v20 Uno. Close Arduino Serial Monitor first. Opening a port may reset the board. Keep the pump off during setup.</p>
 <div class="bottom">
 <section><div class="heading row"><div><h2>Sensor readings</h2><p id="fresh">Waiting for the first sample</p></div><span class="chip" id="path">No data</span></div>
@@ -122,9 +125,13 @@ function verify(p){
 }
 let pressureBeat,applied;
 const pumpSim=$('pumpSim'),filterSim=$('filterSim');
+const slider=$("filterPct");
+const selectedFilter=()=>filterSim.value==='pct'?String(10000+Number(slider.value)):filterSim.value;
+slider.oninput=()=>{filterSim.value='pct';applied=null;draw()};
+$('autoFilter').onclick=()=>{filterSim.value='0';applied=null;draw()};
 function pressureFrame(ticket){
  const hex=n=>Number(n).toString(16).padStart(4,'0');
- const data=ticket+hex(filterSim.value)+hex(pumpSim.value);
+ const data=ticket+hex(selectedFilter())+hex(pumpSim.value);
  let crc=65535;
  for(const x of data.match(/../g)){
    crc^=parseInt(x,16)<<8;
@@ -171,6 +178,7 @@ function line(p,s){
      delivery={time:Date.now(),state,wifi,port,pending,count,age,dropped,mqtt,tls,worker};
      draw();return
    }
+   if(p.verified&&s==='HC24F:6000'){p.filterCap={time:Date.now()};return}
    if(p.verified&&/^HC17Q:[0-9A-F]{8}$/.test(s)){
      if(!recent(pressureBeat,2600))pumpSim.value=filterSim.value='0';
      pressureBeat={time:Date.now()};
@@ -258,15 +266,22 @@ function draw(){
  const connected=recent(pressureBeat,2600);
  pumpSim.disabled=filterSim.disabled=!connected;
  if(!connected)pumpSim.value=filterSim.value='0';
- const pressureConfirmed=recent(applied)&&recent(reading)&&reading.seq===applied.seq&&applied.f===filterSim.value&&applied.w===pumpSim.value;
- put('simStatus',recent(level)&&level.source==='idle'?'Zero pulses · idle defaults active':!connected?'Connect the v20 ESP32 in SENSORS mode.':!pressureConfirmed?'Waiting for the ESP32 sample…':(reading.mask&96)!==96?'Pressure inputs incomplete.':reading.route+' · Settings received by ESP32. See calibrated pressures below.');
+ const pressureConfirmed=recent(applied)&&recent(reading)&&reading.seq===applied.seq&&applied.f===selectedFilter()&&applied.w===pumpSim.value;
+ const capable=connected&&recent(ports.esp?.filterCap,2700);
+ slider.disabled=$('custom').disabled=!capable;
+ $('autoFilter').disabled=!connected;
+ if(!capable&&filterSim.value==='pct')filterSim.value='0';
+ const custom=filterSim.value==='pct';
+ put('target',custom?slider.value+'% · '+(slider.value*.06).toFixed(2)+' bar':filterSim.selectedOptions[0].textContent);
+ put('pctHelp',capable?'Move the slider to simulate 0–6 bar. Flow and other sensors stay unchanged.':'Connect the v20.4 ESP32 in SENSORS mode to unlock 0–100%.');
+ put('simStatus',custom?(pressureConfirmed&&(reading.mask&32)?'ESP32 applied · '+Number(reading.values[5]).toFixed(3)+' bar · simulated':'Waiting for ESP32 confirmation…'):recent(level)&&level.source==='idle'?'Zero pulses · idle defaults active':!connected?'Connect the v20 ESP32 in SENSORS mode.':!pressureConfirmed?'Waiting for the ESP32 sample…':(reading.mask&96)!==96?'Pressure inputs incomplete.':reading.route+' · Settings received by ESP32. See calibrated pressures below.');
  const ready=recent(raw)&&recent(beat,1800)&&ports.uno?.verified&&ports.esp?.verified;
  for(const [key,name] of Object.entries(boards)){
    const p=ports[key],fresh=key==='uno'?recent(raw):recent(beat,1800);
    $(key).disabled=!supported||!!p?.closing||!!p?.opening;
    put(key,p?'Disconnect':'Connect '+name);
    chip(key+'State',!p?'Offline':fresh?'Verified':p.verified?'Stale':'Detecting',fresh?'ok':p?'warn':'');
-   put(key+'Info',!p?(key==='uno'?'Select the Uno COM port for the five raw sensors.':'Select the WROOM COM port for calibration and publishing.'):fresh?(key==='uno'?'Sample '+raw.seq+' · 115200 baud':(p.clockVersion?'v20.3':connected?'Gateway':'USB')+' · '+({LOCAL:'Local only',ARMED:'Publisher armed',PAUSED:'Publisher paused'})[beat.mode]):recent(p,5500)?'Waiting for the board to start…':'No fresh data. Check the sketch and USB cable.');
+   put(key+'Info',!p?(key==='uno'?'Select the Uno COM port for the five raw sensors.':'Select the WROOM COM port for calibration and publishing.'):fresh?(key==='uno'?'Sample '+raw.seq+' · 115200 baud':(capable?'v20.4':p.clockVersion?'v20.3':connected?'Gateway':'USB')+' · '+({LOCAL:'Local only',ARMED:'Publisher armed',PAUSED:'Publisher paused'})[beat.mode]):recent(p,5500)?'Waiting for the board to start…':'No fresh data. Check the sketch and USB cable.');
  }
  $('all').disabled=!Object.keys(ports).length;
  $('relay').disabled=!enabled&&(!ready||beat.route==='MODE');
@@ -308,7 +323,7 @@ function draw(){
  put('depth',gap==null?'No valid echo':'Gap '+gap.toFixed(2)+' cm'+(pair?.height!=null?' · Depth '+pair.height.toFixed(2)+' cm':''));
  put('basis',gap==null?'Waiting for echo':pct==null?'Outside tank marks':!pair?(fromCan?'Tank level returned over CAN':'Uno preview · estimated marks'):provisional?'Provisional · verify tank marks':'Using saved tank marks');
  put('guide',!pair?'Connect the ESP32 to see its saved calibration.':provisional||pct==null?'On the ESP32 serial monitor send PAUSE, then TEN at 10% and FULL at the full mark. Send AUTO to resume.':'Percentage measures height between the two marks.');
- put('sim',(pair?pair.source==='idle':recent(raw)&&raw.idle)?'No flow pulses · both pressure defaults are simulated at 0 bar.':pair?'Pressure values are simulated.':'');
+ put('sim',custom?'Custom filter simulation selected. Check the ESP32 confirmation above.':(pair?pair.source==='idle':recent(raw)&&raw.idle)?'No flow pulses · both pressure defaults are simulated at 0 bar.':pair?'Pressure values are simulated.':'');
  cells.forEach(([a,b],i)=>{showCell(a,live[i],units[i]??'bar · sim');showCell(b,current?reading.values[i]:null,calibrated[i])})
 }
 
@@ -366,7 +381,7 @@ function syncClock(manual){
  const now=performance.now();
  if(!manual&&p.tries&&now-p.syncAt<2500)return;
  if(!manual&&p.tries>=3){
-   put('clockNote','No clock confirmation. Close Serial Monitor, verify v20.3 on COM7 and retry.');
+   put('clockNote','No clock confirmation. Close Serial Monitor, verify v20.2 or newer on COM7 and retry.');
    return;
  }
  if(p.gettingTime)return;
