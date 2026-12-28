@@ -15,6 +15,7 @@ button{font:inherit;font-size:14px;font-weight:650;cursor:pointer;color:#153746;
 .relay{background:#142e3c;color:white;padding:18px 23px}.relay p{color:#c3d5df;font-size:13px;margin-top:3px}.relay .primary{flex-shrink:0;background:#70e2bd;color:#10382d;min-width:162px}.relay .primary:hover:not(:disabled){background:#98f8d6}.relay button.primary[aria-pressed=true]{background:white;color:#163b47}.relay .primary:disabled{background:#43606f;color:#ecf5f9;opacity:1}.hint{margin:13px 0 22px;font-size:13px}.warn{color:#823f00;background:#fff1d9;border:1px solid #efcf9a;margin:0 0 18px;padding:12px 15px;border-radius:9px}.bottom{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(0,1fr);gap:18px}.heading{padding:18px 21px 14px}.heading p{font-size:12px;margin-top:3px}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{padding:10px 20px;text-align:right;border-top:1px solid #e6edef}td{font-size:14px;height:47px}td:first-child,th:first-child{text-align:left}th{background:#f8fafb;color:var(--soft);font-size:11px}td:last-child{color:var(--teal);font-weight:700}td span{font-size:11px;color:var(--soft);font-weight:500}td:first-child{font-weight:580}.muted{color:#718694!important}.foot{font-size:12px;line-height:1.6;background:#f8fafb;padding:13px 20px;border-top:1px solid var(--line)}.metrics{display:grid;grid-template-columns:repeat(3,1fr);margin:2px 18px 16px;gap:5px}.metrics div{background:#eef4f6;padding:9px;border-radius:7px}.num{display:block;color:var(--soft);font-size:10px;letter-spacing:.02em}.metrics b{font-size:20px;font-variant-numeric:tabular-nums}ul{margin:0;padding:0 20px 16px;list-style:none;max-height:285px;overflow:auto}li{border-top:1px solid #e5ecef;font-size:13px;padding:10px 0;display:flex;gap:11px}time{color:#617582;letter-spacing:0;white-space:nowrap;margin-top:1px}details{margin-top:18px;padding:14px 20px}summary{font-size:14px;font-weight:650;cursor:pointer}ol{font-size:14px;color:#456172;padding-left:20px}ol li{display:list-item;padding:7px 0;border:none;font-size:14px}.red{color:#a64422}
 @media(max-width:900px){.bottom{grid-template-columns:1fr}.unit{padding:16px}.chip{font-size:10px}.title p{max-width:520px}main,nav{padding-left:18px;padding-right:18px}}
 @media(max-width:680px){.ports{grid-template-columns:1fr}.unit{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px 12px}.unit .row{grid-column:1/-1}.unit+.unit{border-left:none;border-top:1px solid var(--line)}.unit p{min-height:0}.unit button{align-self:center;padding:8px 10px}.cloudnote{font-size:12px}.title{align-items:start;flex-direction:column;gap:8px;margin:20px 0 14px}.title button{padding:6px 11px;min-height:34px}.relay{align-items:stretch;flex-direction:column;padding:16px}.brand{font-size:17px}.brand span{display:none}.heading{padding:16px 13px}td,th{padding:10px 9px;font-size:12px}th{font-size:10px}td span{font-size:10px}nav{height:55px}main,nav{padding-left:12px;padding-right:12px}.foot{padding:12px}.hint{margin-bottom:14px}.metrics{margin:0 13px 13px}.bottom{gap:14px}}
+.pressures{padding:18px 22px;margin-top:16px}.pressures div{display:flex;gap:16px;flex-wrap:wrap;margin:12px 0}.pressures label{flex:1 1 240px;font-weight:600;font-size:14px}.pressures select{display:block;width:100%;margin-top:5px;font:inherit;padding:10px;border-radius:8px;background:white;color:inherit;border:1px solid #bbcbd2}.pressures p{font-size:13px}
 </style>
 </head>
 <body>
@@ -30,7 +31,11 @@ button{font:inherit;font-size:14px;font-weight:650;cursor:pointer;color:#153746;
 </div>
 <div class="relay"><div aria-live="polite"><h3 id="route">Waiting for boards</h3><p id="explain">Connect two different ports at 115200 baud.</p></div><button class="primary" id="relay" aria-pressed="false" disabled>Enable fallback</button></div>
 </section>
-<p class="hint">Use v16 USB firmware on both boards. Close Arduino Serial Monitor first. Opening a port may reset the board. Keep the pump off during setup.</p>
+<section class="pressures"><h2>Simulated pressure</h2>
+<div><label>Hydraulic pump<select id="pumpSim" disabled><option value="0">Normal · automatic</option><option value="5000">Warning · −50 bar</option><option value="10500">Critical · −105 bar</option></select></label>
+<label>Return filter<select id="filterSim" disabled><option value="0">Normal · automatic</option><option value="2200">Warning · 2.2 bar</option><option value="3700">Critical · 3.7 bar</option></select></label></div>
+<p id="simStatus" role="status"></p><p>Targets depend on flow and load. Both channels return to automatic within 3 seconds of losing the bridge. Test readings can trigger cloud alerts.</p></section>
+<p class="hint">Use the v17 ESP32 gateway and v16 USB Uno. Close Arduino Serial Monitor first. Opening a port may reset the board. Keep the pump off during setup.</p>
 <div class="bottom">
 <section><div class="heading row"><div><h2>Sensor readings</h2><p id="fresh">Waiting for the first sample</p></div><span class="chip" id="path">No data</span></div>
 <table><thead><tr><th>Channel</th><th>Uno · raw</th><th>ESP32 · calibrated</th></tr></thead><tbody id="readings"></tbody></table>
@@ -39,9 +44,9 @@ button{font:inherit;font-size:14px;font-weight:650;cursor:pointer;color:#153746;
 <div class="metrics"><div><span class="num">USB sent</span><b id="sent">0</b></div><div><span class="num">Accepted</span><b id="received">0</b></div><div><span class="num">AWS ACK</span><b id="acks">0</b></div></div>
 <ul id="events" aria-label="Events"></ul></section></div>
 <details><summary>Setup and troubleshooting</summary>
-<ol><li>Use desktop Chrome or Edge over HTTPS or localhost. Flash the v16 USB sketches. Keep the Wi-Fi settings, device certificate and private key on the ESP32.</li>
+<ol><li>Use desktop Chrome or Edge over HTTPS or localhost. Use the v17 gateway for pressure controls. Keep the Wi-Fi settings, device certificate and private key on the ESP32.</li>
 <li>Connect both data cables. Identify each COM port in Device Manager and choose it in the browser. Close every serial terminal using either port.</li>
-<li>Click Enable fallback. Keep this tab open and the PC awake. The browser only exchanges freshness tickets and validated sensor packets. It cannot switch the pump or configure Wi-Fi.</li>
+<li>Click Enable fallback. Keep this tab open and the PC awake. The browser exchanges freshness tickets, validated sensor packets and pressure settings. It cannot switch the pump or configure Wi-Fi.</li>
 <li>CAN has priority. If no complete CAN exchange arrives, the ESP32 requests USB data in SENSORS mode. Missing probes stay missing. Check the wiring separately.</li>
 <li>Local only means the ESP32 lacks cloud configuration. A broker acknowledgement confirms MQTT delivery, not model acceptance. Open the dashboard to check stored results.</li>
 <li>Disable fallback or disconnect to stop USB relay. This does not stop the pump, CAN or the ESP32's configured publisher.</li></ol></details>
@@ -82,7 +87,7 @@ function parseUno(hex){
 function stopRelay(){enabled=false;requests.clear()}
 async function send(key,line){
  const p=ports[key];
- if(!enabled||!p?.verified||p.writing||p.closing||!p.port.writable)return false;
+ if((!enabled&&!(key==="esp"&&/^HC17S:[0-9A-F]{20}$/.test(line)))||!p?.verified||p.writing||p.closing||!p.port.writable)return false;
  p.writing=true;
  let writer;
  try{writer=p.port.writable.getWriter();await writer.write(encoder.encode(line+'\n'));return true}
@@ -91,6 +96,18 @@ async function send(key,line){
 }
 function verify(p){
  if(!p.verified){p.verified=true;log(boards[p.key]+' verified · v16 USB')}
+}
+let pressureBeat,applied;
+const pumpSim=$('pumpSim'),filterSim=$('filterSim');
+function pressureFrame(ticket){
+ const hex=n=>Number(n).toString(16).padStart(4,'0');
+ const data=ticket+hex(filterSim.value)+hex(pumpSim.value);
+ let crc=65535;
+ for(const x of data.match(/../g)){
+   crc^=parseInt(x,16)<<8;
+   for(let k=0;k<8;k++)crc=((crc<<1)^((crc&32768)?0x1021:0))&65535
+ }
+ return ('HC17S:'+data+hex(crc)).toUpperCase()
 }
 function line(p,s){
  if(p.closing||ports[p.key]!==p)return;
@@ -108,6 +125,15 @@ function line(p,s){
      send('esp',s).then(ok=>{if(ok)put('sent',++sent)});
    }
  }else{
+   if(p.verified&&/^HC17Q:[0-9A-F]{8}$/.test(s)){
+     if(!recent(pressureBeat,2600))pumpSim.value=filterSim.value='0';
+     pressureBeat={time:Date.now()};
+     send('esp',pressureFrame(s.slice(6)));draw();return
+   }
+   if(p.verified&&/^HC17A:\d+,\d+,\d+$/.test(s)){
+     const [seq,f,w]=s.slice(6).split(',');
+     applied={time:Date.now(),seq:+seq,f,w};draw();return
+   }
    const msg=/^HC16E:([0-9A-F]{8}),(WAIT|CAN|USB|MODE),(ARMED|LOCAL|PAUSED)$/.exec(s);
    if(msg){
      verify(p);
@@ -136,7 +162,7 @@ function line(p,s){
 async function closePort(p){
  if(!p||p.closing)return;
  p.closing=true;stopRelay();
- if(p.key==='esp'){beat=reading=ack=null}else raw=null;
+ if(p.key==='esp'){beat=reading=ack=pressureBeat=applied=null}else raw=null;
  draw();
  try{await p.reader?.cancel()}catch{}
  try{await p.done}catch{}
@@ -175,14 +201,20 @@ async function choose(key){
    if(e.name!=='NotFoundError')warn('Cannot open '+boards[key]+'. Close Serial Monitor and any other tab using the port, then reconnect.');
  }finally{draw()}
 }
+pumpSim.onchange=filterSim.onchange=()=>{applied=null;draw()};
 function draw(){
+ const connected=recent(pressureBeat,2600);
+ pumpSim.disabled=filterSim.disabled=!connected;
+ if(!connected)pumpSim.value=filterSim.value='0';
+ const pressureConfirmed=recent(applied)&&recent(reading)&&reading.seq===applied.seq&&applied.f===filterSim.value&&applied.w===pumpSim.value;
+ put('simStatus',!connected?'Connect the v17 ESP32 in SENSORS mode.':!pressureConfirmed?'Waiting for the ESP32 sample…':(reading.mask&96)!==96?'Pressure inputs incomplete.':reading.route+' · Settings received by ESP32. See calibrated pressures below.');
  const ready=recent(raw)&&recent(beat,1800)&&ports.uno?.verified&&ports.esp?.verified;
  for(const [key,name] of Object.entries(boards)){
    const p=ports[key],fresh=key==='uno'?recent(raw):recent(beat,1800);
    $(key).disabled=!supported||!!p?.closing||!!p?.opening;
    put(key,p?'Disconnect':'Connect '+name);
    chip(key+'State',!p?'Offline':fresh?'Verified':p.verified?'Stale':'Detecting',fresh?'ok':p?'warn':'');
-   put(key+'Info',!p?(key==='uno'?'Select the Uno COM port for the five raw sensors.':'Select the WROOM COM port for calibration and publishing.'):fresh?(key==='uno'?'Sample '+raw.seq+' · 115200 baud':'v16 USB · '+({LOCAL:'Local only',ARMED:'Publisher armed',PAUSED:'Publisher paused'})[beat.mode]):recent(p,5500)?'Waiting for the board to start…':'No fresh data. Check the v16 sketch and USB cable.');
+   put(key+'Info',!p?(key==='uno'?'Select the Uno COM port for the five raw sensors.':'Select the WROOM COM port for calibration and publishing.'):fresh?(key==='uno'?'Sample '+raw.seq+' · 115200 baud':(connected?'v17':'USB')+' · '+({LOCAL:'Local only',ARMED:'Publisher armed',PAUSED:'Publisher paused'})[beat.mode]):recent(p,5500)?'Waiting for the board to start…':'No fresh data. Check the sketch and USB cable.');
  }
  $('all').disabled=!Object.keys(ports).length;
  $('relay').disabled=!enabled&&(!ready||beat.route==='MODE');

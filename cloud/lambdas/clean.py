@@ -2,7 +2,8 @@ from config.core import *
 from cloud.lambdas.seven import homogeneous_tail, stalled, pc_clock, clock_evidence
 import statistics
 assets=['hicore-node-'+str(i) for i in range(1,6)]
-V12={'bench-v12-hybrid','bench-v12-water','bench-v12-pots'}
+WATER={'bench-v12-water','bench-v12-bridge'}
+V12=WATER|{'bench-v12-hybrid','bench-v12-pots'}
 
 def invalidate(d,i):
  d['sensor_ok'] &= ~(1<<i)
@@ -80,6 +81,11 @@ def clean(event,prior):
   if type(y) not in (float,int) or not math.isfinite(y) or abs(d[k]-y)>.011:issues.append('mismatch:'+k)
   if not A[k][0][1]<=y<=A[k][-1][1] if type(y) in (int,float) else True:raise ValueError(k)
   hist=[r[R[i]] for r in prior if r.get('profile_hash')==HASH and r['pump_on']==d['pump_on'] and r['sensor_ok']>>i&1]
+  if (k in frozen and i==5 and v12 and d['fw_version']=='bench-v12-bridge'
+      and event.get('filter_dp_source') in ('sim_warning','sim_critical')
+      and len(frozen)==1 and d[F[1]]>=240 and abs(d[k]-(2.2 if event['filter_dp_source']=='sim_warning' else 3.7))<.02):
+   # A fixed simulated target can plateau as flow varies under load.
+   frozen=frozen-{k}
   if k in frozen:
    issues.append('flat:'+k)
    if v12:invalidate(d,i)
@@ -97,7 +103,7 @@ def clean(event,prior):
   if not mask&2:
    invalidate(d,5)
    invalidate(d,6)
-  if d['fw_version']=='bench-v12-water':
+  if d['fw_version'] in WATER:
    if not mask&4:invalidate(d,5)
    if not mask&16:invalidate(d,6)
   if d['fw_version']=='bench-v12-hybrid' and not mask&1:invalidate(d,5)
