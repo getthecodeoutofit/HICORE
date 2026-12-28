@@ -453,11 +453,12 @@
     const markup = nodes.map(m => {
       const label = Rig.source(m);
       const last = m.bundle?.live || m.bundle?.history.at(-1);
-      const oil = last && !last.can_fault && (last.sensor_ok & 1) && !last.issues?.length && Number.isFinite(last.oil_temp_c) ? ' · Oil ' + Math.round(last.oil_temp_c) + ' °C' : '';
+      const temp = last && !m.bundle.mismatch ? Rig.readingsFor(last).oil_temp_c : null;
+      const oil = Number.isFinite(temp) ? ' · Oil ' + num(temp, 1) + ' °C' : '';
       const line = m.st === 'nd' ? m.linkOff ? 'Check connection' : m.bundle?.mismatch ? 'Readings paused. Contact HICORE support.' : m.last == null ? 'Waiting for data' : 'Last ' + ago(m.last) + oil :
         m.sensor ? m.sensor + ' check' : Rig.outlook(m) || [isFault(m) && Rig.summary(m), 'Forecast not ready yet'].filter(Boolean).join(' · ');
       const status = m.bundle?.mismatch || (m.sensor && m.st === 'ok') ? 'sc' : m.st;
-      return `<a href="#m-${esc(m.key)}"><strong>${esc(machineName(m.id))}</strong><small>${label}</small>${chip(status)}<small>${esc(line)}</small></a>`;
+      return `<a href="#m-${esc(m.key)}"><strong>${esc(machineName(m.id))}</strong><small>${label}</small>${chip(status)}<small>${esc(line + (m.st === 'nd' ? '' : oil))}</small></a>`;
     }).join('');
     // Polling must not remove a focused machine link.
     const active = $('cloud-machines').contains(document.activeElement) && document.activeElement.hash;
@@ -494,6 +495,10 @@
   function machineIssue(m, signal) {
     if (m.bundle?.mismatch) return 'Readings paused';
     if (m.st === 'nd') return m.linkOff ? 'Not connected' : 'No current readings';
+    if (m.sensor === 'Pressure and flow' && m.sensorWhy) {
+      const pressure = m.readings?.pump_dp_bar, limit = Rig.rules?.profile?.relief;
+      return pressure > limit ? 'Pump pressure ' + num(pressure, 2) + ' bar exceeds the ' + limit + ' bar limit. Check the setting and units.' : m.sensorWhy;
+    }
     if (m.sensor) return m.sensor + ' sensor check';
     if (m.bundle && !isFault(m) && !m.bundle.currentForecast) return Rig.summary(m);
     if (isFault(m) && (m.demo || (m.bundle?.outlook && !signal?.issue))) return demoIssue(m);
@@ -617,11 +622,14 @@
   }
 
   function hydraulicReadings(m, signal) {
-    if (m.sensor || m.bundle?.mismatch || m.st === 'nd' || (m.demo && EX.state === 'paused')) return '';
+    const saved = m.st === 'nd';
+    if (m.linkOff || m.bundle?.mismatch || (!m.bundle && (m.sensor || saved)) || (m.demo && EX.state === 'paused')) return '';
+    const last = m.bundle?.live || m.bundle?.history.at(-1);
+    const readings = saved && last ? Rig.readingsFor(last) : m.readings;
     const channels = m.bundle ? HC.rigChannels : channelsFor(m);
     const sample = m.src === 'sample' ? readingsOf(m) : null;
     const values = channels.map(([key, name, unit, dp, field]) => {
-      const v = sample ? sample[key]?.[0] : m.readings?.[field];
+      const v = sample ? sample[key]?.[0] : readings?.[field];
       const label = {rise:'Pump pressure difference', dp:'Filter pressure drop',
         part:field === 'oil_cleanliness_iso4um' ? 'Oil contamination' : name}[key] || name;
       const displayUnit = field === 'oil_cleanliness_iso4um' ? 'ISO (est.)' : unit;
@@ -629,13 +637,13 @@
     });
     const count = values.filter(([,v]) => v !== '—').length;
     if (!count) return '';
-    const keyReading = !underLoadNeeded(m) && signal && values[channels.findIndex(([, name]) => name === signal.name)];
+    const keyReading = !saved && !m.sensor && !underLoadNeeded(m) && signal && values[channels.findIndex(([, name]) => name === signal.name)];
     const summary = keyReading && keyReading[1] !== '—'
       ? `<span>${esc(keyReading[0])}</span><strong>${esc(keyReading[1])}</strong>`
-      : `<span>Hydraulic readings · ${count}</span>`;
+      : `<span>${saved ? 'Last recorded readings' : 'Hydraulic readings'} · ${count}</span>`;
     return `<details class="hydraulic-readings" data-readings="${esc(m.key)}">
       <summary>${summary}</summary>
-      ${underLoadNeeded(m) ? '<p>Forecasts resume when the hydraulics are under load.</p>' : ''}
+      ${!saved && !m.sensor && underLoadNeeded(m) ? '<p>Forecasts resume when the hydraulics are under load.</p>' : ''}
       <dl>${values.map(([label, v]) => `<div><dt>${esc(label)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
     </details>`;
   }
@@ -702,20 +710,23 @@
   function ownerToday(all, rows) {
     const offline = all.filter(m => m.st === 'nd');
     const issues = rows.filter(r => r.m.st !== 'nd' && (isFault(r.m) || r.m.sensor || r.severity));
-    const priority = issues.length ? issues.map(r => r.m) : all.filter(m => m.st !== 'nd');
+    const reporting = all.filter(m => m.bundle?.online && m.st !== 'nd');
+    const priority = issues.length ? [...new Set([...issues.map(r => r.m), ...reporting])] : all.filter(m => m.st !== 'nd');
     const current = (filt ? all.filter(m => cardStatus(m) === filt) : priority).sort(byRank);
     const healthyOnly = filt === 'ok' || (!filt && !issues.length);
-    const extra = healthyOnly ? current.length - healthyLimit : 0;
+    if (!filt && healthyOnly) current.sort((a,b) => !!b.bundle?.online - !!a.bundle?.online);
+    const limit = !filt ? Math.max(healthyLimit, reporting.length) : healthyLimit;
+    const extra = healthyOnly ? current.length - limit : 0;
     const toggle = $('healthy-more');
     toggle.hidden = extra <= 0;
     if (toggle.hidden) healthyExpanded = false;
     toggle.setAttribute('aria-expanded', String(healthyExpanded));
     if (!toggle.hidden) toggle.textContent = healthyExpanded ? 'Show fewer healthy machines' : `Show ${extra} more healthy ${extra === 1 ? 'machine' : 'machines'}`;
-    const visible = extra > 0 && !healthyExpanded ? current.slice(0, healthyLimit) : current;
+    const visible = extra > 0 && !healthyExpanded ? current.slice(0, limit) : current;
     const missing = filt ? [] : offline;
     const waiting = missing.length > 0 && !current.length;
     $('th').textContent = 'Today · ' + HC.CUST[U().customer].name;
-    $('attention').textContent = filt ? SN[filt] : issues.length ? 'Needs your attention' : waiting ? 'Waiting for readings' : 'Machine health';
+    $('attention').textContent = filt ? SN[filt] : issues.length ? (priority.length > issues.length ? 'Machine health & alerts' : 'Needs your attention') : waiting ? 'Waiting for readings' : 'Machine health';
     $('reset-cards').hidden = !filt;
     const foot = $('overview-foot');
     const markup = `<div class="acts"><a class="btn" href="#alerts">Alerts</a><a class="btn" href="#service">Service</a>${offline.length ? '<a class="btn" href="#units">Check units</a>' : ''}</div>`;
@@ -775,7 +786,7 @@
       return `<article class="card ${m.st === 'ok' ? '' : m.st}" data-go="m-${esc(m.key)}" style="--i:${i}">
         <div class="top">${chip(st)}<span class="mut sm">${esc(site(m).short)}</span></div>
         <h3><a href="#m-${esc(m.key)}">${esc(machineName(m.id))}</a>${demoName(m)} · ${esc(what)}</h3>
-        ${details}<div class="acts">${actBtns(m)}${callButton(row)}</div></article>`;
+        ${details}${m.bundle ? hydraulicReadings(m) : ''}<div class="acts">${actBtns(m)}${callButton(row)}</div></article>`;
     }).join('') || `<p class="empty">${blockedOnly ? 'No blocked or delayed machines.' : 'Nothing needs your attention right now.'}</p>`;
     updateList('tc', html);
   }
@@ -880,6 +891,8 @@
 
   /* ================= MACHINE ================= */
   let cur = null, nextMachineTab;
+  let readingsTarget = new URLSearchParams(location.search).get('tab') === 'readings' &&
+    /^#m-hicore-node-[1-5]$/.test(location.hash) ? location.hash : '';
   const tabBar = $('machine-tabs'), machineTabs = [...tabBar.children];
   const activeTab = () => tabBar.querySelector('[aria-selected=true]');
   function revealTab() {
@@ -949,7 +962,7 @@
     const node = m.id.startsWith('hicore-node-'), part = Rig.focus(m);
     if (m.bundle && m.st !== 'nd') {
       big = m.sensor ? (m.st === 'act' ? 'Inspect now. Check the sensor readings.' : 'Check the sensor readings.') : isFault(m) ? Rig.outlook(m) || Rig.summary(m) : 'All normal.';
-      sub = m.sensor ? m.sensorWhy || 'Service forecast paused until the readings are reliable.' :
+      sub = m.sensor ? (m.sensor === 'Pressure and flow' ? machineIssue(m) : m.sensorWhy || 'Service forecast paused until the readings are reliable.') :
         part?.time ? isFault(m) ? 'Estimates use operating hours.' : Rig.outlook(m) : 'Live status only. Service forecast not ready yet.';
       const detail = ownerDetail(m, part);
       if (detail) {
@@ -1833,7 +1846,8 @@
     const pending = mm && nextMachineTab?.hash === location.hash ? nextMachineTab.tab : null;
     nextMachineTab = null;
     if (mm && h !== lastKey) {
-      selectMachineTab(pending || $('tab-early'), false);
+      selectMachineTab(pending || $(readingsTarget === location.hash ? 'tab-readings' : 'tab-early'), false);
+      readingsTarget = '';
       $('mtech').open = false;
     }
     if (mm) { cur = mm; if (mm.src === 'live' && !mm.linkOff) refreshOne(mm.id).then(() => { if (cur?.id === mm.id) render(); }); }
@@ -1938,7 +1952,7 @@
   /* ================= TALKING TO THE CLOUD ================= */
   /* config.js liveMachines lists the cloud machines this dashboard may show, by machine ID. Later the
      HICORE cloud's machine register will supply this list instead. */
-  let busy = false, lastFleet = 0;
+  let busy = false, lastFleet = 0, pushDue = 0;
   const metaOf = id => {
     const sm = sampleIds.has(id) && sample.find(m => m.id === id);   /* a sample-fleet ID keeps its site and model */
     return Object.assign({ id }, sm ? { site: sm.s, type: sm.type, unit: sm.unit } : {}, (C.liveMachines || {})[id]);
@@ -1946,7 +1960,8 @@
   const cloudKnows = id => Object.prototype.hasOwnProperty.call(C.liveMachines || {}, id);
   async function refreshOne(id) {
     const res = await API.get('status', id);
-    S.live[id] = trackAlert(API.toMachine(metaOf(id), res));
+    if (res.ok ? res.data?.machine_id === id : !S.live[id]?.bundle)
+      S.live[id] = trackAlert(API.toMachine(metaOf(id), res));
     return res;
   }
   async function refreshFleet() {
@@ -1958,7 +1973,7 @@
       for (const id of S.api.roster) S.live[id] = API.placeholder(metaOf(id));
       lastFleet = Date.now(); render(); return;
     }
-    if (busy) return; busy = true; lastFleet = Date.now();
+    if (busy) return; busy = true; lastFleet = Date.now(); pushDue = 0;
     try {
       /* One call for the whole fleet: the cloud allows about 5 calls a second, so 22 separate calls would be refused. */
       const fleet = await API.get('fleet');
@@ -1980,9 +1995,13 @@
   function refreshIfDue() {
     if (document.hidden || busy || !C.liveData) return;
     const delay=cur?.bundle ? (C.machineRefreshSec||5) : S.poll;
-    if (Date.now()-lastFleet>=delay*1000) refreshFleet();
+    const now = Date.now();
+    if ((pushDue && now >= pushDue) || now-lastFleet >= delay*1000) refreshFleet();
   }
-  Rig.init(push=>push?refreshIfDue():render(), () => selectMachineTab($('tab-readings'), false));
+  Rig.init(push => {
+    if (!push) return render();
+    if (!pushDue) pushDue = Math.max(Date.now() + 350, lastFleet + 2000);
+  }, () => selectMachineTab($('tab-readings'), false));
   $('rig-asset').addEventListener('change', e => {
     nextMachineTab = {hash: '#m-' + e.target.value, tab: $('tab-readings')};
   });
