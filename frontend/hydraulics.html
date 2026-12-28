@@ -113,15 +113,16 @@ function graph(){
  if(index===-1){
    const rows=current.history.map(r=>({t:r.ts_epoch_ms,v:r}))
    const future=Hydraulics.projectedReadings(current.prediction,rows.at(-1),fields)
-   Hydraulics.combinedPlot(svg,$('signal-tip'),channels,rows,future,current.past?'Saved':current.reading?'Now':'Last')
-   $('readout').textContent=!rows.length?'No valid readings.':'Each line has its own scale. Compare changes over time.'+(future.length?' Solid lines show readings. Dashed lines show estimates at future operating hours.':'')
+   Hydraulics.combinedPlot(svg,$('signal-tip'),channels,rows,future,current.past?'Saved':'Now')
+   $('readout').textContent=!rows.some(row=>fields.some(k=>Number.isFinite(row.v[k])))?'No valid readings.':'Each line has its own scale. Compare changes over time.'+(future.length?' Solid lines show readings. Dashed lines show estimates at future operating hours.':'')
    return
  }
  $('signal-tip').hidden=true
  svg.onpointermove=svg.onpointerdown=svg.onpointerleave=svg.onblur=svg.onkeydown=null
  svg.removeAttribute('tabindex')
  svg.style.removeProperty('height')
- const hist=current.history.map(r=>r[k]).filter(Number.isFinite)
+ const samples=current.history.map(r=>r[k])
+ const hist=samples.slice(samples.findLastIndex(v=>!Number.isFinite(v))+1)
  const f=(current.prediction?.curve||[]).filter(p=>[8,50,250,1000].includes(p.hours)&&p[k]?.length===3&&p[k].every(Number.isFinite))
  const W=Math.max(250,svg.clientWidth),H=svg.clientHeight,top=26,bottom=H-32,left=42,right=W-22
  svg.setAttribute('viewBox','0 0 '+W+' '+H)
@@ -129,7 +130,7 @@ function graph(){
  const all=hist.concat(f.flatMap(p=>p[k])),lo=Math.min(...all),hi=Math.max(...all),pad=Math.max(.01,(hi-lo)*.13)
  const y=v=>top+(hi+pad-v)/(hi-lo+2*pad)*(bottom-top)
  const split=f.length?left+(right-left)*(W<500?.31:.54):right
- const x=i=>split+(right-split)*(i+1)/4
+ const x=i=>split+(right-split)*(i+1)/f.length
  const xy=(x,y)=>x+','+y
  const text=(x,y,t,anchor='middle',color='var(--mut)')=>'<text x="'+x+'" y="'+y+'" fill="'+color+'" text-anchor="'+anchor+'" font-size="'+(W<500?10:12)+'">'+t+'</text>'
  let html=''
@@ -138,10 +139,10 @@ function graph(){
    html+='<path stroke="var(--line)" d="M'+left+' '+y(z)+'H'+right+'"/>'+text(left-6,y(z)+4,fmt(z),'end')
  }
  const pts=hist.map((v,i)=>xy(split-(split-left)*(hist.length-1-i)/Math.max(1,hist.length-1),y(v)))
- html+='<polyline points="'+pts.join(' ')+'" fill="none" stroke="var(--blue)" stroke-width="2"/>'+text(left,bottom+20,'Past','start')+text(split,bottom+20,current.past?'Saved':'Now')
+ html+='<circle cx="'+split+'" cy="'+y(hist.at(-1))+'" r="3" fill="var(--blue)"/><polyline points="'+pts.join(' ')+'" fill="none" stroke="var(--blue)" stroke-width="2"/>'+text(left,bottom+20,'Past','start')+text(split,bottom+20,current.past?'Saved':'Now')
  if(f.length){
    let edge=j=>f.map((p,i)=>xy(x(i),y(p[k][j])))
-   html+='<polygon points="'+[pts.at(-1),...edge(0),...edge(2).reverse()].join(' ')+'" fill="var(--ok)" opacity=".12"/><polyline points="'+[pts.at(-1),...edge(1)].join(' ')+'" fill="none" stroke="var(--ok)" stroke-width="2" stroke-dasharray="5 4"/>'
+   html+='<polygon points="'+[pts.at(-1),...edge(0),...edge(2).reverse()].join(' ')+'" fill="var(--ok)" opacity=".12"/><polyline points="'+[pts.at(-1),...edge(1)].join(' ')+'" fill="none" stroke="var(--ok)" stroke-width="2" class="'+(current.past?'':'forecast-motion')+'" stroke-dasharray="5 5"/>'
    f.forEach((p,i)=>{html+='<circle cx="'+x(i)+'" cy="'+y(p[k][1])+'" r="3" fill="var(--ok)"/>'+text(x(i),bottom+20,'+'+p.hours+'h')+text(x(i),y(p[k][1])-10,fmt(p[k][1]),'middle','var(--ok)')})
  }
  svg.innerHTML=html
@@ -187,14 +188,24 @@ $('cards').onclick=e=>{
  views.set($('asset').value+part,view==='why')
  renderCards()
 }
+const localTime=t=>new Date(t).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST'
 function show(d,fresh,past=false){
  const p=d.prediction,l=d.live
- const reading=fresh&&l?.sensor_ok===127&&!l.issues?.length&&!l.can_fault?l:null
+ const compatible=recorded||profile&&l?.profile_hash===profile.profile_hash&&l?.thresholds_hash===profile.thresholds_hash
+ const reading=fresh&&compatible&&l?.sensor_ok===127&&!l.issues?.length&&!l.can_fault?l:null
  const issue=Hydraulics.readingIssue(reading,profile)||(reading&&p?.observed_ms===l.ts_epoch_ms&&p.evidence?.kind==='sensor_check'?'Check the pressure and flow readings.':'')
  const valid=!issue&&reading?.pump_on&&p?.trained&&/^hicore-7-xgb-lstm-/.test(p.model_version)&&
    p.asset_id===l.asset_id&&p.profile_hash===l.profile_hash&&p.thresholds_hash===l.thresholds_hash&&p.stream===l.source+'/'+l.fw_version&&
    p.observed_ms<=l.ts_epoch_ms&&l.ts_epoch_ms-p.observed_ms<=15000
- current={past:past||!!recorded,reading,issue,history:fresh?d.history.filter(r=>(recorded||(r.asset_id===l.asset_id&&r.source===l.source&&r.fw_version===l.fw_version&&r.profile_hash===l.profile_hash))&&r.sensor_ok===127&&!r.issues?.length&&!r.can_fault&&r.ts_epoch_ms<=l.ts_epoch_ms&&r.ts_epoch_ms>=l.ts_epoch_ms-90000):[],prediction:valid?p:null}
+ const rows=!fresh||!compatible?[]:recorded?d.history:Hydraulics.chartRows(d.history,l)
+ const history=rows.map(row=>{
+   const values={...row}
+   for(const k of fields){
+     if(recorded?row.sensor_ok!==127||row.can_fault||row.issues?.length:!Hydraulics.sensorValid(row,k,profile.spec))values[k]=null
+   }
+   return values
+ })
+ current={past:past||!!recorded,reading,issue,history,values:recorded?reading:history.at(-1),prediction:valid?p:null}
  const snapshot=current
  function updateHistory(){
   if(current!==snapshot)return
@@ -207,7 +218,7 @@ function show(d,fresh,past=false){
    renderCards()
  })
  updateHistory()
- $('status').textContent=recorded?'Recorded readings · '+d.time+' elapsed':fresh?(valid?Hydraulics.phase(p)+' · ':'')+'Latest reading · '+new Date(l.ts_epoch_ms).toLocaleString():'Offline · No recent readings'
+ $('status').textContent=recorded?'Recorded readings · '+d.time+' elapsed':fresh?(valid?Hydraulics.phase(p)+' · ':'')+'Latest reading · '+localTime(l.ts_epoch_ms):'Offline · No recent readings'
  $('subtitle').textContent='Excavator '+$('asset').value
  $('mode').textContent=recorded?'Recorded readings':past?'Forecast history':'Hydraulic monitoring'
  $('alerts').hidden=!!valid&&!past
@@ -216,14 +227,14 @@ function show(d,fresh,past=false){
  $('alerts').textContent=!fresh?'Predictions paused. Check the connection or select Last saved forecast.':
     issue||(!reading?'Check sensor readings before relying on forecasts.':!reading.pump_on?'Waiting for the pump to run.':Hydraulics.collecting(aligned?p:null)+'.')
  if(past){
-  $('status').textContent=valid?'Last saved forecast · '+new Date(p.observed_ms).toLocaleString():'No matched forecast available in recent history.'
-  $('alerts').textContent=valid?($('view').value==='live'?'Showing the last saved assessment until fresh readings resume.':'All estimates and alerts apply to the saved reading. Switch to Live for current status.'):''
+  $('status').textContent=valid?'Last saved forecast · '+localTime(p.observed_ms):l?'Last saved reading · '+localTime(l.ts_epoch_ms):'No matched forecast available in recent history.'
+  $('alerts').textContent=valid?($('view').value==='live'?'Showing the last saved assessment until fresh readings resume.':'All estimates and alerts apply to the saved reading. Switch to Live for current status.'):l?'No matching forecast for this reading. Waiting for fresh data.':''
  }
  renderCards()
  $('signals').replaceChildren(...fields.map((k,i)=>{
    const b=document.createElement('button')
    b.className='signal-key signal-'+i
-   b.innerHTML='<span>'+labels[i]+'</span><strong>'+fmt(current.reading?.[k])+' '+units[i]+'</strong>'
+   b.innerHTML='<span>'+labels[i]+'</span><strong>'+fmt(current.values?.[k])+' '+units[i]+'</strong>'
    b.onclick=()=>{index=i;graph()};return b
  }))
  graph()
@@ -238,20 +249,26 @@ async function update(){
   if(rev!==revision)return
   if(!r.ok||d.asset_id!=='hicore-node-'+n||!Array.isArray(d.history))throw Error()
   const age=(Number(r.headers.get('X-HICORE-Server-Time'))||Date.now())-d.live?.ts_epoch_ms
-  const offline=!d.live||age>120000
-  if($('view').value==='last'||((offline||(age>30000&&d.live?.ts_epoch_ms===d.prediction?.observed_ms))&&d.prediction?.trained)){
+  const latest=d.live||d.history.at(-1)
+  if(latest&&latest.asset_id!==d.asset_id)throw Error()
+  if($('view').value==='live'&&(!d.live||age>30000)){
+   if(!latest){show({},false);return}
+   show({...d,live:latest,prediction:d.prediction?.observed_ms===latest.ts_epoch_ms?d.prediction:null},true,true)
+   return
+  }
+  if($('view').value==='last'){
    const match=p=>p?.trained&&/^hicore-7-xgb-lstm-/.test(p.model_version)&&p.asset_id===d.asset_id&&
      d.history.some(s=>s.ts_epoch_ms===p.observed_ms&&s.asset_id===p.asset_id&&s.sensor_ok===127&&!s.issues?.length&&!s.can_fault&&s.pump_on&&!Hydraulics.readingIssue(s,profile)&&
        s.profile_hash===p.profile_hash&&s.thresholds_hash===p.thresholds_hash&&p.stream===s.source+'/'+s.fw_version)
    let p=d.prediction
-   if(!match(p)&&$('view').value==='last'){
+   if(!match(p)){
     const r2=await fetch('/api/data?kind=predictions&machine='+d.asset_id,{cache:'no-store',signal:AbortSignal.timeout(9000)})
     if(!r2.ok)throw Error()
     const rows=await r2.json()
     if(rev!==revision)return
     p=rows.reverse().find(match)
    }
-   if(!match(p)){show({},false,$('view').value==='last');return}
+   if(!match(p)){show({},false,true);return}
    const history=d.history.filter(s=>s.asset_id===d.asset_id&&s.ts_epoch_ms<=p.observed_ms)
    show({history,prediction:p,live:history.at(-1)},true,true)
    return

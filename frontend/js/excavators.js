@@ -20,7 +20,7 @@
     const parked=m.demo&&sim.state==='ready'&&m.activity?.phase==='Parked'&&m.st!=='nd'&&!m.sensor;
     const paused=!archived&&(m.st==='nd'||!!m.sensor||!Number.isFinite(flow)||flow<=0||
       (m.demo&&(m.activity?.phase==='Parked'||sim.state!=='ready'))||
-      (node&&(!m.bundle?.online||m.bundle.mismatch||!row?.pump_on||row.sensor_ok!==127||row.issues?.length||row.can_fault)));
+      (node&&(!m.bundle?.online||HC.api.now()-row?.ts_epoch_ms>30000||m.bundle.mismatch||!row?.pump_on||row.sensor_ok!==127||row.issues?.length||row.can_fault)));
     const events=!paused&&forecast?.events;
     const parts=node?Rig.overviewParts(m,archived):components.map(({c,st})=>({key:c.key,rank:['ok','plan','act'].indexOf(st)}));
     if(paused)for(const part of parts)part.time=null;
@@ -47,7 +47,7 @@
       return;
     }
     let caption=events?'Operating hours':'Collecting readings';
-    if(archived)caption='Last saved forecast · '+new Date(archived.p.observed_ms).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'});
+    if(archived)caption='Last saved forecast · '+new Date(archived.p.observed_ms).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'})+' IST';
     else if(paused)caption=state.parked?'Parked · last operating assessment':'Forecast paused';
     else if(events&&!m.demo&&Number.isFinite(forecast.observed_ms))caption=Hydraulics.phase(m.bundle.currentForecast)+' · Forecast at '+stamp.format(forecast.observed_ms)+' IST';
     else if(node&&m.bundle?.assessment)caption=Hydraulics.safe(Hydraulics.phase(m.bundle.assessment));

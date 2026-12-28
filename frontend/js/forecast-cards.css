@@ -114,8 +114,12 @@
 @keyframes oil-move{to{stroke-dashoffset:-28}}
 @keyframes pump-turn{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:no-preference){
- .flowing .oil-stream{animation:oil-move .65s linear infinite}
- .flowing .flow-gear{transform-origin:0 0;animation:pump-turn 5s linear infinite}
+ @keyframes forecast-step{to{stroke-dashoffset:-30}}
+ @keyframes reading-pulse{from{r:5px}to{r:2.8px}}
+ .forecast-motion{animation:forecast-step 2s linear infinite}
+ .sample-now{animation:reading-pulse .65s ease-out}
+ .flowing .oil-stream{animation:oil-move var(--flow-speed,.65s) linear infinite}
+ .flowing .flow-gear{transform-origin:0 0;animation:pump-turn calc(8 * var(--flow-speed,.65s)) linear infinite}
  .flowing .flow-gear.reverse{animation-direction:reverse}
  .flow-paused .oil-loop :is(.oil-stream,.flow-gear){animation-play-state:paused}
 }
@@ -162,6 +166,8 @@
 .signal-5{--trace:light-dark(#9a5a00,#ffc156)}
 .signal-6{--trace:light-dark(#af2569,#ff92ca)}
 .signal{color:var(--trace)}
+:is(.machine-card,.quiet-unit) .fleet-metrics:has(> :nth-child(3)){grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}
+.fleet-metrics>.fleet-metric:nth-child(3){grid-column:1/-1;flex-direction:row;align-items:center;flex-wrap:wrap}
 .signal-key>span:before,.signal-value:before{content:"";display:inline-block;vertical-align:middle;height:4px;width:14px;border-radius:2px;margin-right:6px;background:var(--trace)}
 #ex-plot.combined{display:block;position:relative}
 #ex-plot.combined svg{display:block;margin-top:8px}

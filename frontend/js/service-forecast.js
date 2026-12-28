@@ -366,6 +366,29 @@ window.Hydraulics = (() => {
     const scaledText=scaled===null?'':scaled>0&&scaled<1?'Under 1 h':roundHours(scaled)+' h'
     return {mid,scaled,scaledText,planned,basis:planned?plan.basis:null,range,rangeText,short,noDeadline:!planned&&noDeadline,when:!mid?'now':short==='Under 1 min'?'in under a minute':'in about '+estimate}
   }
+  function recentRun(rows,time){
+    if(!rows.length)return []
+    let i=rows.length-1
+    const end=time(rows[i])
+    while(i>0&&end-time(rows[i-1])<=180000&&time(rows[i])-time(rows[i-1])<=15000)i--
+    return rows.slice(i)
+  }
+  function chartRows(history,last){
+    if(!last)return []
+    const rows=new Map()
+    for(const r of [...history,last]){
+      if(r.asset_id===last.asset_id&&r.source===last.source&&r.fw_version===last.fw_version&&
+        r.profile_hash===last.profile_hash&&(!r.thresholds_hash||r.thresholds_hash===last.thresholds_hash)&&
+        Number.isSafeInteger(r.ts_epoch_ms)&&r.ts_epoch_ms<=last.ts_epoch_ms)rows.set(r.ts_epoch_ms,r)
+    }
+    return recentRun([...rows.values()].sort((a,b)=>a.ts_epoch_ms-b.ts_epoch_ms),r=>r.ts_epoch_ms)
+  }
+  function sensorValid(r,k,spec){
+    const i=spec.fields.indexOf(k)
+    return i>=0&&!!r&&Number.isFinite(r[k])&&!r.can_fault&&
+      (!Number.isInteger(r.sensor_ok)||!!(r.sensor_ok&(1<<i)))&&
+      !(r.issues||[]).some(s=>/^(flat|invalid|spike):/.test(s)&&[k,spec.raw[i]].includes(s.split(':')[1]))
+  }
   function projectedReadings(p,latest,fields){
     return (!latest||!p?.trained||!Array.isArray(p.curve)?[]:p.curve)
       .filter(d=>hours.includes(d?.hours))
@@ -416,7 +439,7 @@ window.Hydraulics = (() => {
     }
     const rows=[...entry.rows.values()].sort((a,b)=>a.t-b.t)
     for(const row of rows.slice(0,-120))entry.rows.delete(row.t)
-    return rows.filter(r=>r.t<=p.observed_ms).slice(-120)
+    return recentRun(rows.filter(r=>r.t<=p.observed_ms).slice(-120),r=>r.t)
   }
   function lifeChange(rows){
     if(rows.length<2)return ''
@@ -471,7 +494,7 @@ window.Hydraulics = (() => {
     return rank
   }
   function hydraulicOverview({parts,events,flow,level,stopped,archived,demo,paused,parked}){
-    const unavailable=stopped&&!parked
+    const unavailable=stopped&&!parked&&!archived
     const tones=['ok','plan','act']
     const rows=parts.map(part=>{
       const flags=targets[part.key].map(k=>events?.[k]).filter(e=>Number.isFinite(e?.hours))
@@ -481,7 +504,8 @@ window.Hydraulics = (() => {
         rank===0?(part.rank<0?'Normal':'Healthy'):'Waiting'
       return {...part,tone:tones[rank]||'nd',label}
     })
-    const moving=!stopped&&Number.isFinite(flow)&&flow>0
+    const moving=!stopped&&!archived&&Number.isFinite(flow)&&flow>0
+    const speed=moving&&!demo?Math.max(.42,Math.min(1.6,125/flow)).toFixed(2):'.65'
     const gear='<circle r="9" stroke-width="4" stroke-dasharray="3.53 3.54"/><circle r="7.5" stroke-width="1.5"/><circle r="3" fill="currentColor" stroke-width="1"/>'
     const surface=Number.isFinite(level)?12-24*Math.min(100,Math.max(0,level))/100:null
     const icons={
@@ -513,8 +537,8 @@ window.Hydraulics = (() => {
     const pipe=pipes.map((d,i)=>`<g class="oil-line line-${i}"><path d="${d}" stroke="var(--sf)" stroke-width="15"/>
       <path d="${d}" stroke="currentColor" stroke-width="12"/><path class="oil-stream" d="${d}" stroke="#fff" stroke-opacity=".56" stroke-width="3" stroke-dasharray="5 23"/>
       <path d="${arrows[i]}" stroke="currentColor" stroke-width="6"/><path d="${arrows[i]}" stroke="#fff" stroke-width="2.5"/></g>`).join('')
-    const info=parked?'Parked':stopped?'Flow paused':Number.isFinite(flow)?+flow.toFixed(1)+' L/min':'Flow unavailable'
-    const loop=`<div class="oil-loop${moving?' flowing':''}"><svg viewBox="0 0 372 214" text-anchor="middle" role="img" aria-label="Pump to filter to oil tank and back. ${info}. ${rows.map((r,i)=>labels[i]+' '+(unavailable?'paused':r.label)).join('. ')}">
+    const info=archived&&Number.isFinite(flow)?'Last '+(+flow.toFixed(1))+' L/min':parked?'Parked':stopped?'Flow paused':Number.isFinite(flow)?+flow.toFixed(1)+' L/min':'Flow unavailable'
+    const loop=`<div class="oil-loop${moving?' flowing':''}" style="--flow-speed:${speed}s"><svg viewBox="0 0 372 214" text-anchor="middle" role="img" aria-label="Pump to filter to oil tank and back. ${info}. ${rows.map((r,i)=>labels[i]+' '+(unavailable?'paused':r.label)).join('. ')}">
       <g fill="none" stroke-linejoin="round" stroke-linecap="round">${pipe}</g>${boxes}
       <text x="186" y="30" fill="var(--mut)" font-size="13" font-weight="600">${info}</text></svg>
       ${moving?'<button type="button" class="flow-toggle" aria-label="Pause flow animation" aria-pressed="'+!!paused+'"></button>':''}</div>`
@@ -550,6 +574,7 @@ window.Hydraulics = (() => {
       <small>${scaled?'250 h = full baseline life. Follow the check times in operating hours.':ready?(planned?'Operating hours · Earlier warnings take priority':bandHelp):stopped?'No current forecast':'Waiting for a forecast'}</small></div>
       ${tracks}${ready?`<div class="life-row"><div class="life-axis"><span>${scaled?'0 h':archived?'At reading':'Now'}</span><span>${number(end)} h</span></div></div>`:''}</div>`
   }
+  const drawings=new WeakMap()
   function combinedPlot(svg,tip,channels,history,future,marker){
     const w=Math.round(svg.getBoundingClientRect().width)
     if(!w||!history.length){
@@ -561,6 +586,10 @@ window.Hydraulics = (() => {
       return
     }
     const life=channels===lifeChannels
+    const live=marker==='Latest'||marker==='Now'
+    const signature=JSON.stringify([w,channels,history,future,marker])
+    if(drawings.get(svg)===signature&&svg.querySelector('.signal-cursor'))return
+    drawings.set(svg,signature)
     const narrow=w<540,h=narrow?230:280,left=life?54:38,right=w-(future.length?26:6),bottom=h-30
     const split=future.length?Math.max(left+56,Math.round(w*(narrow ? .48 : .66))):right
     const start=history[0].t,last=history.at(-1).t
@@ -577,15 +606,19 @@ window.Hydraulics = (() => {
       const y=20+(bottom-20)*fraction
       html+=tx(left-6,y+4,name,'end')+`<path d="M${left} ${y}H${right}" stroke="var(--line)"/>`
     }
-    if(last>start)html+=tx(left,h-7,clock(start),'start')
+    if(last>start&&split-left>86)html+=tx(left,h-7,clock(start),'start')
     if(split-left>310&&last>start)html+=tx((split+left)/2,h-7,clock((start+last)/2))
     html+=tx(split,h-7,marker,future.length?'middle':'end')
     if(future.length){
       html+=`<path d="M${split} 14V${bottom}" stroke="var(--mut)" stroke-dasharray="3 4"/>`
-      future.forEach(({h:hour},i)=>{
-        if((right-split)/future.length>=43||i===0||i===future.length-1)
-          html+=tx(xs[history.length+i],h-7,'+'+hour+'h','middle')
-      })
+      html+=tx(left,11,live?'Readings':'Recorded','start')+tx(right,11,live?'Forecast':'Saved forecast','end')
+      let next=right+60
+      for(let i=future.length-1;i>=0;i--){
+        const x=xs[history.length+i]
+        if(x-split<44||next-x<49)continue
+        html+=tx(x,h-7,'+'+future[i].h+'h')
+        next=x
+      }
     }
     if(life)html+=channels.map(([,name],i)=>'<text class="signal signal-'+i+'" x="'+ix(left+(right-left)*i/3)+'" y="11" fill="currentColor" font-size="11">'+['Pump','Filter','Oil'][i]+'</text>').join('')
     const series=channels.map(([key,name,unit,dp,k],i)=>{
@@ -593,7 +626,7 @@ window.Hydraulics = (() => {
       const finite=values.filter(Number.isFinite)
       if(!finite.length)return ''
       const low=Math.min(...finite),high=Math.max(...finite)
-      const y=v=>ix(life?bottom-v/ceiling*(bottom-20):high===low?(bottom+20)/2:bottom-(v-low)*(bottom-20)/(high-low))
+      const y=v=>ix(life?bottom-v/ceiling*(bottom-20):high===low?(bottom+20)/2:bottom-5-(v-low)*(bottom-30)/(high-low))
       let path='',forecast='',dots=''
       values.forEach((v,j)=>{
         if(!Number.isFinite(v))return
@@ -601,11 +634,11 @@ window.Hydraulics = (() => {
         const gap=!j||!Number.isFinite(values[j-1])||j<=latest&&history[j].t-history[j-1].t>(life?15000:120000)
         if(j<=latest)path+=(gap?'M':'L')+xy
         if(future.length&&j>=latest)forecast+=(j===latest||gap?'M':'L')+xy
-        if(j>=latest||gap)dots+=`<circle cx="${ix(xs[j])}" cy="${y(v)}" r="2.8" fill="currentColor" stroke="var(--sf)" stroke-width="1"/>`
+        if(j>=latest||gap)dots+=`<circle class="${live&&j===latest?'sample-now':''}" cx="${ix(xs[j])}" cy="${y(v)}" r="2.8" fill="currentColor" stroke="var(--sf)" stroke-width="1"/>`
       })
       return `<g class="signal signal-${i}" data-series="${key}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <title>${name} · ${+low.toFixed(dp)}–${+high.toFixed(dp)} ${unit}</title><path d="${path}"/>
-        ${forecast?`<path d="${forecast}" stroke-dasharray="5 5"/>`:''}${dots}</g>`
+        ${forecast?`<path class="${live?'forecast-motion':''}" d="${forecast}" stroke-dasharray="5 5"/>`:''}${dots}</g>`
     })
     svg.setAttribute('viewBox',`0 0 ${w} ${h}`)
     svg.style.height=h+'px'
@@ -649,5 +682,5 @@ window.Hydraulics = (() => {
       if(Number.isInteger(i)){e.preventDefault();inspect(i)}
     }
   }
-  return {eventView,readingIssue,safe,lifeChannels,lifeHistory,lifeChange,phase,scoreHelp,helpFor,collecting,bindFlow,serviceTime,projectedReadings,combinedPlot,partRank,hydraulicOverview,guidance,brief,keys,names,label,render,valid,scoreLabel,pending,healthBand,why,bandHelp,eventNames,stateNames,eventState,eventTiming,diagnostic,actionFor,updateCards}
+  return {chartRows,sensorValid,eventView,readingIssue,safe,lifeChannels,lifeHistory,lifeChange,phase,scoreHelp,helpFor,collecting,bindFlow,serviceTime,projectedReadings,combinedPlot,partRank,hydraulicOverview,guidance,brief,keys,names,label,render,valid,scoreLabel,pending,healthBand,why,bandHelp,eventNames,stateNames,eventState,eventTiming,diagnostic,actionFor,updateCards}
 })()

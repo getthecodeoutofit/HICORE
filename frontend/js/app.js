@@ -614,6 +614,11 @@
     else if (now) service = 'Inspect now';
     else if (part?.time && !underLoadNeeded(m)) service = part.name + (part.time.mid > 0 ? (part.time.planned?' · Check within '+part.time.short:' · Est. ' + part.time.short + ' remaining') : ' · Service due now');
     else if (m.svc && !booked) service = 'Service by ' + win(m).split(' – ').pop();
+    if (m.bundle && !m.sensor && !now) {
+      const {saved, score, life} = nodeFigures(m);
+      if (saved && Number.isFinite(score)) outlook = 'Last health ' + score + '/100';
+      if (life && (saved || !isFault(m))) outlook = (saved ? outlook + ' · Last est. life ' : 'Est. life ') + life + ' / 250 h';
+    }
     return `<div class="hydraulic-focus">${cardHealth(m)}<div class="hydraulic-copy">
       <div class="machine-state">${esc(title)}</div>
       ${outlook && outlook !== title ? `<span>${esc(outlook)}</span>` : ''}
@@ -652,16 +657,26 @@
     return `<span class="fleet-metric"><span>${esc(label)}</span><strong>${esc(value ?? '—')}${unit && value != null ? ` <small>${esc(unit)}</small>` : ''}</strong></span>`;
   }
 
+  function nodeFigures(m) {
+    const saved = !m.sensor && Rig.savedForecast(m.bundle);
+    const score = saved ? saved.score : m.h;
+    const parts = !m.sensor && (saved || m.bundle?.currentForecast) ? Rig.overviewParts(m, saved) : [];
+    const lives = parts.filter(x => x.rank >= 0 && Number.isFinite(x.time?.scaled)).sort((a, b) => a.time.scaled - b.time.scaled);
+    const life = lives[0]?.time.scaledText;
+    const component = lives.length > 1 && lives[1].time.scaledText === life ? 'Lowest' : lives[0]?.name;
+    return {saved, score, life, component};
+  }
+
   function cardMetrics(m, signal) {
     if (m.sensor || m.bundle?.mismatch) return '';
     const past = m.st === 'nd';
-    const score = past ? Rig.savedForecast(m.bundle)?.score : m.h;
+    const {saved, score, life} = nodeFigures(m);
     const reading = m.bundle ? signal : past || m.activity?.phase === 'Parked' ? null : fleetReading(m);
     const label = {'Filter pressure differential':'Filter ΔP', 'Pump pressure differential':'Pump ΔP',
       'Hydraulic oil level':'Oil level'}[reading?.name] || reading?.name;
     const cells = [];
-    if (past && Number.isFinite(score)) cells.push(metric('Last health', score, '/ 100'));
-    if (!past) cells.push(metric('Health', score, '/ 100'));
+    if (!past || Number.isFinite(score)) cells.push(metric(saved ? 'Last health' : 'Health', score, '/ 100'));
+    if (life) cells.push(metric(saved ? 'Last life / 250 h' : 'Est. life / 250 h', life));
     if (reading) {
       // Use the last measurement only in the clearly dated, offline state.
       const short = {'Pump vibration':'vibration', 'Oil contamination':'oil ISO', 'Oil temperature':'oil temp', 'Oil flow':'oil flow'};
@@ -978,7 +993,12 @@
     if (m.demo && m.st === 'nd') { big = 'Updates paused.'; sub = m.reason; why = ''; }
     const was = m.hi && m.hi.length >= 15 ? m.hi[m.hi.length - 15] : null;
     const prices = part?.rank > 0 && !part.c?.evidence?.service?.scheduled_due && HC.COST[part.key];
-    const figs = node ? `<dl class="figs"><div><dt>Lowest score / 100</dt><dd class="rg">${ring(m.h, m.h == null ? 'nd' : m.st, 78)}</dd></div><div><dt>${m.st === 'act' ? 'Time to inspection' : part?.time?.planned ? 'Next check' : 'Est. part life'}</dt><dd>${m.st === 'act' ? '0 h' : part?.time?.short || (m.st === 'plan' ? 'Check first' : '—')}</dd></div>
+    const {saved, score, life, component} = node ? nodeFigures(m) : {};
+    const urgent = m.st === 'act';
+    const timeLabel = urgent ? 'Time to inspection' : life ? (saved ? 'Last est. life' : 'Est. life') : part?.time?.planned ? 'Next check' : 'Est. part life';
+    const timeValue = urgent ? '0 h' : life || part?.time?.short || (m.st === 'plan' ? 'Check first' : '—');
+    const basis = life ? `<p>${urgent ? 'Est. life ' + life : component} · 250 h scale</p>` : '';
+    const figs = node ? `<dl class="figs"><div><dt>${saved ? 'Last health' : 'Health'} / 100</dt><dd class="rg">${ring(score, saved || score == null ? 'nd' : m.st, 78)}</dd></div><div><dt>${timeLabel}</dt><dd>${timeValue}</dd>${basis}</div>
       ${prices ? `<div><dt>Fix now (est.)</dt><dd>${inr(prices.e(rateFor(m.id)))}</dd><p>If it breaks: ${inr(prices.b(rateFor(m.id)))}</p></div>` :
         `<div><dt>Last reading</dt><dd>${m.last == null ? '—' : esc(ago(m.last))}</dd></div>`}</dl>` :
       `<dl class="figs"><div><dt>Health out of 100</dt><dd class="rg">${ring(m.h, m.st === 'nd' ? 'nd' : m.st, 78)}</dd><p>${m.h == null ? 'no assessment yet' : was == null ? 'latest assessment' : was - m.h > 5 ? `down from ${was} two weeks ago` : 'steady over two weeks'}</p></div>

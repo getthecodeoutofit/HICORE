@@ -10,7 +10,7 @@ window.Rig = (() => {
     units=spec.fields.map(k=>byField.get(k)?.[2])
   })
   const states=['healthy','warning','critical']
-  const stamp=ms=>new Date(ms).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'medium'})
+  const stamp=ms=>new Date(ms).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'medium',timeZone:'Asia/Kolkata'})+' IST'
   const validRisk=v=>Number.isFinite(v)&&v>=0&&v<=1
   const risk=c=>c.probabilities?.[8]??c.probability
   const partName={pump:'Pump',filter:'Filter',oil:'Hydraulic oil'}
@@ -55,6 +55,9 @@ window.Rig = (() => {
     if(!b||(b.online&&!b.staleForecast)||b.mismatch||!p?.trained||!/^hicore-7-xgb-lstm-/.test(p.model_version)||
       p.asset_id!==b.asset_id||p.profile_hash!==config.profile_hash||p.thresholds_hash!==config.thresholds_hash||
       !Number.isSafeInteger(p.observed_ms)||p.observed_ms>HC.api.now()||!p.events)return null
+    const last=b.live||b.history.at(-1)
+    if(!last||last.source+'/'+last.fw_version!==p.stream||last.ts_epoch_ms<p.observed_ms||last.ts_epoch_ms-p.observed_ms>15000||
+      last.can_fault||last.sensor_ok!==127||last.issues?.length||!last.pump_on||Hydraulics.readingIssue(last,config))return null
     const row=b.history.find(r=>r.ts_epoch_ms===p.observed_ms&&r.asset_id===b.asset_id)
     if(!row?.pump_on||window.Hydraulics.readingIssue(row,config)||row.can_fault||row.sensor_ok!==127||row.issues?.length||
       row.profile_hash!==p.profile_hash||row.thresholds_hash!==p.thresholds_hash||
@@ -136,14 +139,12 @@ window.Rig = (() => {
   const fmt=n=>Number(n.toFixed(3)).toString()
   const reading=(v,unit)=>fmt(v)+' '+unit
   const pct=n=>n>0&&n<.01?'<1%':n<1&&n>.99?'>99%':Math.round(n*100)+'%'
-  const clock=t=>new Date(t).toLocaleTimeString('en-GB',{hour12:false})
-  function validReading(r,k,index=channel){
-    return !!r && !!names[index] && Number.isFinite(r[k]) && !r.can_fault &&
-      (!Number.isInteger(r.sensor_ok)||!!(r.sensor_ok&(1<<index))) &&
-      !(r.issues||[]).some(s=>/^(flat|invalid|spike):/.test(s)&&[spec.fields[index],spec.raw[index]].includes(s.split(':')[1]))
-  }
+  const clock=t=>new Date(t).toLocaleTimeString('en-GB',{hour12:false,timeZone:'Asia/Kolkata'})
   function readingsFor(row){
-    return Object.fromEntries(HC.rigChannels.map(([,,,,k])=>[k,validReading(row,k,spec.fields.indexOf(k))?row[k]:null]))
+    return Object.fromEntries(HC.rigChannels.map(([,,,,k])=>[k,Hydraulics.sensorValid(row,k,spec)?row[k]:null]))
+  }
+  function isRecent(b){
+    return b.online&&HC.api.now()-b.live.ts_epoch_ms<=30000
   }
   function showHistory(m,p){
     const series=Hydraulics.lifeHistory(p)
@@ -155,29 +156,29 @@ window.Rig = (() => {
   }
   function allReadings(m,p){
     const b=m.bundle,last=b.live||b.history.at(-1)
-    const history=b.mismatch?[]:b.history.filter(r=>r.source===last?.source&&r.fw_version===last?.fw_version)
+    const history=b.mismatch?[]:Hydraulics.chartRows(b.history,last)
       .map(r=>({t:r.ts_epoch_ms,v:readingsFor(r)}))
     const latest=history.at(-1)
-    const future=Hydraulics.projectedReadings(b.online&&last?.pump_on?p:null,latest,spec.fields)
+    const future=Hydraulics.projectedReadings(last?.pump_on?p:null,latest,spec.fields)
     const count=history.some(r=>Object.values(r.v).some(Number.isFinite))
-    const note=[!count?'Waiting for valid readings.':!b.online&&'Last recorded readings.',
-      count&&'Each line has its own scale. Compare changes over time. Select a reading for its values.',
-      future.length&&'Solid lines show readings. Dashed lines show estimates at future operating hours.'].filter(Boolean).join(' ')
-    showPlot({multi:true,history,future,marker:b.online?'Latest':'Last',title:'All seven readings',note,count})
+    const note=[!count?'Waiting for valid readings.':!isRecent(b)&&'Last recorded readings.',
+      count&&'Each line uses its own scale. Select a point for values and time.',
+      future.length&&'Dashed lines show '+(isRecent(b)?'':'saved ')+'estimates in operating hours.'].filter(Boolean).join(' ')
+    showPlot({multi:true,history,future,marker:isRecent(b)?'Latest':'Saved',title:'All seven readings',note,count})
   }
   function sensorPlot(m,p,k,unit){
     const b=m.bundle
-    const history=b.mismatch?[]:b.history.map(r=>({t:r.ts_epoch_ms,v:validReading(r,k)?r[k]:null}))
+    const history=b.mismatch?[]:Hydraulics.chartRows(b.history,b.live||b.history.at(-1)).map(r=>({t:r.ts_epoch_ms,v:Hydraulics.sensorValid(r,k,spec)?r[k]:null}))
     const latest=history.at(-1), value=latest?.v
-    const future=(!b.online||!p?.trained||value==null||!Array.isArray(p?.curve)?[]:p.curve)
+    const future=(!p?.trained||value==null||!Array.isArray(p?.curve)?[]:p.curve)
       .filter(v=>config.profile.horizons.includes(v?.hours)&&Array.isArray(v[k])&&v[k].length===3&&
         v[k].every(Number.isFinite)&&v[k][0]<=v[k][1]&&v[k][1]<=v[k][2])
       .map(v=>({h:v.hours,v:v[k][1],range:v[k]})).sort((a,b)=>a.h-b.h)
-    const desc=b.online?'Recorded':'Earlier readings'
+    const desc=isRecent(b)?'Recorded':'Earlier readings'
     const count=history.filter(d=>d.v!=null).length
     const label=names[channel]
     const title=value==null?label+' · '+(count?'Latest reading unavailable':'No readings yet'):
-      (b.online?label+' now: ':'Last '+label.toLowerCase()+': ')+reading(value,unit)
+      (isRecent(b)?label+' now: ':'Last '+label.toLowerCase()+': ')+reading(value,unit)
     const mode=future.length?'Dashes estimate future readings at similar load. Shading shows the range. Time steps vary.':''
     const breaks=history.some((r,i)=>i>0&&(r.t-history[i-1].t>120000||r.v==null))
     const x=focus(m)
@@ -185,11 +186,11 @@ window.Rig = (() => {
     const own=parts(m).find(part=>channels[part.key].includes(channel))
     const service=future.length&&own?.time?.range
     const note=[own?.time&&own.name+(own.time.planned?' check within ':' estimated remaining ')+own.time.short,desc+' · '+count+(count===1?' reading':' readings'),mode,breaks&&'Gaps in history',
-      b.online&&latest&&'Updated '+clock(latest.t)].filter(Boolean).join(' · ')
+      latest&&'Recorded '+clock(latest.t)+' IST'].filter(Boolean).join(' · ')
     const limits=config.thresholds[k]
     const qualified=channel!==5||b.history.at(-1)?.pump_on!==false&&!(b.history.at(-1)?.oil_temp_c<40&&value<config.profile.bypass)
     showPlot({id:m.id+'-'+k,history,future,unit,title,note,limits:qualified&&limits,
-      service,marker:b.online?'Latest':'Last',kind:'Forecast'})
+      service,marker:isRecent(b)?'Latest':'Saved',kind:'Forecast'})
   }
   function showPlot(next){
     if(next.multi||chart?.multi)lastPlot=null
@@ -280,7 +281,7 @@ window.Rig = (() => {
     if(projected.length&&head.v!=null){
       const edge=i=>projected.map(d=>d.x+','+y(d.range[i]))
       html+=`<polygon fill="var(--ink)" opacity=".13" points="${[xy(head),...edge(0),...edge(2).reverse()].join(' ')}"/>`
-      html+=line([head,...projected],'stroke-dasharray="6 5"')
+      html+=line([head,...projected],`class="${marker==='Latest'?'forecast-motion':''}" stroke-dasharray="5 5"`)
       if(Array.isArray(service)&&service.length===2&&service.every(Number.isFinite)&&
         service[0]>=0&&service[0]<service[1]&&service[1]<=projected.at(-1).h){
         const toX=h=>{
@@ -363,7 +364,7 @@ window.Rig = (() => {
     const parts=compatible?Object.keys(channels).filter(k=>states.indexOf(p.components?.[k]?.status)>0)
       .sort((a,c)=>states.indexOf(p.components[c].status)-states.indexOf(p.components[a].status)):[]
     const focusKey=focus(m)?.key||parts[0]
-    const valid=i=>validReading(last,keys[i],i)
+    const valid=i=>Hydraulics.sensorValid(last,keys[i],spec)
     const flagged=i=>{
       const rule=config.thresholds[keys[i]]
       return rule&&valid(i)&&(last[keys[i]]-rule[0])*rule[2]>=0
@@ -396,11 +397,12 @@ window.Rig = (() => {
     }
     $('rig-asset').value=b.asset_id
     const archived=savedForecast(b),historical=!b.online||!!archived
-    $('hydraulic-link').href='/hydraulics.html?asset='+b.asset_id.slice(-1)+(historical?'&view=last':'')
-    $('hydraulic-link').textContent=historical?'View last forecast':'Open forecast view'
+    $('hydraulic-link').href='/hydraulics.html?asset='+b.asset_id.slice(-1)
+    $('hydraulic-link').textContent=historical?'View saved readings':'Open forecast view'
     const last=b.live||b.history.at(-1)
     const p=m.sensor?null:b.currentForecast
     const display=archived?.p||p
+    const plotPrediction=archived&&archived.row.ts_epoch_ms===last?.ts_epoch_ms?archived.p:p
     $('rig-summary').textContent=[source(m),last?'Last reading '+stamp(last.ts_epoch_ms):'Waiting for the first reading'].join(' · ')
     if(selectedAsset!==m.id){
       $('tip').hidden=true
@@ -411,8 +413,8 @@ window.Rig = (() => {
     HC.renderReadings($('rig-values'),HC.rigChannels,b.mismatch?{}:readingsFor(last),channel===-1)
     activePrediction=display
     if(channel===-2)showHistory(m,display)
-    else if(channel===-1)allReadings(m,p)
-    else sensorPlot(m,p,spec.fields[channel],units[channel])
+    else if(channel===-1)allReadings(m,plotPrediction)
+    else sensorPlot(m,plotPrediction,spec.fields[channel],units[channel])
     const cards=$('rig-cards')
     const hybrid=display?.trained&&/^hicore-7-xgb-lstm-/.test(display.model_version)
     if(!hybrid)$('pf-context').textContent=!b.online?'No current forecast. Check the connection.':m.sensor?'Verify the sensor connection before using predictions.':
@@ -514,7 +516,7 @@ window.Rig = (() => {
       menu.focus({preventScroll:true})
     })
     menu.add(new Option('All readings','all'))
-    menu.add(new Option('Forecast history','-2'))
+    menu.add(new Option('Life history · 250 h','-2'))
     ready.then(()=>{
       for(const [,,,,field] of HC.rigChannels){
         const index=spec.fields.indexOf(field)
