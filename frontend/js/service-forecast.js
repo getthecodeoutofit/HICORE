@@ -4,9 +4,16 @@ window.Hydraulics = (() => {
   const names={pump:'Hydraulic pump',filter:'Return filter',oil:'Hydraulic oil'}
   const label={healthy:'Healthy',warning:'Plan service',critical:'Act now'}
   const hours=[8,50,250,1000]
+  const valid=n=>Number.isFinite(n)&&n>=0
+  const lifeScale=250
+  function scaledLife(c){
+    const baseline=c?.evidence?.baseline_hours
+    const life=c?.rul_h??c?.rul?.q50
+    if(c?.evidence?.conflict||!Number.isFinite(baseline)||baseline<=0||!valid(life))return null
+    return lifeScale*Math.min(1,life/baseline)
+  }
   const roundHours=h=>Math.round(h)
   const hourNumber=n=>n.toLocaleString('en-IN',{maximumFractionDigits:n<1?2:0})
-  const valid=n=>Number.isFinite(n)&&n>=0
   function fmt(n){
     if(n===0)return 'Due now'
     if(n>=24)return roundHours(n).toLocaleString('en-IN')+' h'
@@ -29,13 +36,13 @@ window.Hydraulics = (() => {
     const urgent=rank===2||c?.inspect_now
     const remaining=time?.short||'—'
     const title=time?.planned?'Next check':'Est. part life'
-    const showLife=time?.planned&&c?.evidence?.timing==='estimate'&&valid(c.rul_h)&&c.rul_h<=hours.at(-1)&&!urgent&&rank===0
+    const showLife=!!time?.scaledText
     const basis=time?.basis==='inspection'?'Inspection':time?.basis==='scheduled'?'Fleet schedule':'Model estimate'
     const range=time?.rangeText||'—'
     const action=past?'':urgent?actionFor(key,true)+' · 0 h to inspection':rank>0?actionFor(key,false):'Continue routine checks'
     return '<div class="pf-card"><dl class="pf-estimates">'+
       '<div class="pf-tile"><dt>'+title+'</dt><dd class="pf-hours">'+remaining+'</dd></div>'+
-      '<div class="pf-tile"><dt>'+(showLife?'Model life':time?.planned?'Based on':'Estimated range')+'</dt><dd>'+(showLife?fmt(c.rul_h):time?.planned?basis:range)+'</dd></div></dl>'+
+      '<div class="pf-tile"><dt>'+(showLife?'Scaled life · 250 h':time?.planned?'Based on':'Estimated range')+'</dt><dd>'+(showLife?time.scaledText:time?.planned?basis:range)+'</dd></div></dl>'+
       scores(c)+(action?'<div class="pf-action'+(rank===2?' urgent':'')+'">'+action+'</div>':'')+'</div>'
   }
   function healthBand(rank,comps,p){
@@ -299,7 +306,7 @@ window.Hydraulics = (() => {
     const plan=keys.map(k=>p?.components?.[k]?.evidence?.service).find(Boolean)
     if(!plan)return scoreHelp
     const start=plan.verified_start?'since recorded service':'from monitored runtime only · prior hours unknown'
-    return 'Score = estimated life as a percentage of baseline. Fleet check at '+num(plan.target_h)+' h '+start+'. Engine oil is schedule only. Warnings take priority. Estimates lack field validation.'
+    return 'Full baseline life = 250 scaled hours. Fleet check at '+num(plan.target_h)+' h '+start+'. Engine oil is schedule only. Warnings take priority. Estimates lack field validation.'
   }
   const pending=message=>'<div class="pf-pending">'+safe(message)+'</div>'
   // The component order is fixed. Keep tabs, focus and unchanged readings
@@ -355,7 +362,9 @@ window.Hydraulics = (() => {
     const rangeText=range?hourNumber(lo)+'–'+hourNumber(hi)+' h':''
     const n=roundHours(mid),short=mid?fmt(mid):'0 h'
     const estimate=short.endsWith('min')?short:n.toLocaleString('en-IN')+(n===1?' hour':' hours')
-    return {mid,planned,basis:planned?plan.basis:null,range,rangeText,short,noDeadline:!planned&&noDeadline,when:!mid?'now':short==='Under 1 min'?'in under a minute':'in about '+estimate}
+    const scaled=scaledLife(c)
+    const scaledText=scaled===null?'':scaled>0&&scaled<1?'Under 1 h':roundHours(scaled)+' h'
+    return {mid,scaled,scaledText,planned,basis:planned?plan.basis:null,range,rangeText,short,noDeadline:!planned&&noDeadline,when:!mid?'now':short==='Under 1 min'?'in under a minute':'in about '+estimate}
   }
   function projectedReadings(p,latest,fields){
     return (!latest||!p?.trained||!Array.isArray(p.curve)?[]:p.curve)
@@ -381,7 +390,7 @@ window.Hydraulics = (() => {
       timelines.set(key,entry)
     }
     const add=row=>{
-      const v=Object.fromEntries(keys.map(k=>[k,serviceTime(row,row.components?.[k])?.mid??null]))
+      const v=Object.fromEntries(keys.map(k=>[k,serviceTime(row,row.components?.[k])?.scaled??null]))
       entry.rows.set(row.observed_ms,{t:row.observed_ms,v})
     }
     add(p)
@@ -421,7 +430,7 @@ window.Hydraulics = (() => {
       const delta=+(last.v[key]-first.v[key]).toFixed(1)
       return ['Pump','Filter','Oil'][i]+' '+(delta>0?'+':'')+delta.toLocaleString('en-IN')+' h'
     }).filter(Boolean)
-    return changes.length?'Estimate change in '+(seconds<60?seconds+' s':Math.round(seconds/60)+' min')+' · '+changes.join(' · '):''
+    return changes.length?'Scaled life change in '+(seconds<60?seconds+' s':Math.round(seconds/60)+' min')+' · '+changes.join(' · '):''
   }
   function collecting(prediction){
     if(prediction?.model_version==='seven-warmup'){
@@ -510,27 +519,36 @@ window.Hydraulics = (() => {
       <text x="186" y="30" fill="var(--mut)" font-size="13" font-weight="600">${info}</text></svg>
       ${moving?'<button type="button" class="flow-toggle" aria-label="Pause flow animation" aria-pressed="'+!!paused+'"></button>':''}</div>`
     if(demo)return loop
+    const scaled=rows.some(x=>valid(x.time?.scaled))
     const cap=Math.max(1,...rows.map(x=>x.time?.range?.[1]??x.time?.mid??0))
     const step=10**Math.max(0,Math.floor(Math.log10(cap))-1)
-    const end=Math.ceil(cap/step)*step
+    const end=scaled?lifeScale:Math.ceil(cap/step)*step
     const pc=n=>(100*n/end).toFixed(3)+'%'
     const number=n=>Math.round(n).toLocaleString('en-IN')
     const ready=rows.some(x=>x.time)
     const planned=rows.some(x=>x.time?.planned)
     const tracks=rows.map(({key,tone,time,rank},i)=>{
+      const value=scaled?time?.scaled:time?.mid
       const [low,high]=time?.range||[]
-      const range=time?.rangeText
-      const marker=time?`<i class="life-line" style="width:${pc(time.mid)}"></i>
+      const range=scaled?'':time?.rangeText
+      const marker=valid(value)?`<i class="life-line" style="width:${pc(value)}"></i>
         ${range?`<i class="life-interval" style="left:${pc(low)};width:${pc(Math.min(high,end)-low)}"></i>`:''}
-        <i class="life-point" style="left:${pc(time.mid)}"></i>`:''
-      const mid=time?.short||'—'
+        <i class="life-point" style="left:${pc(value)}"></i>`:''
+      let main=time?.short||'—',detail=range
+      if(scaled){
+        const due=rank===2||time?.mid===0
+        const check=due?(archived?'Check due':'Check now'):time?.planned?'Check in '+time.short:''
+        const priority=due||rank===1&&check
+        main=priority?check:time?.scaledText||'—'
+        detail=priority?(time?.scaledText?time.scaledText+' scaled':''):check
+      }
       return `<div class="life-row ${tone}" data-part="${key}">
         <span>${['Pump','Filter','Oil'][i]}</span><div class="life-track" aria-hidden="true">${marker}</div>
-        <div class="life-value"><b>${mid}</b>${range?`<small>${range}</small>`:''}</div></div>`
+        <div class="life-value"><b>${main}</b>${detail?`<small>${detail}</small>`:''}</div></div>`
     }).join('')
-    return loop+`<div class="life-chart"><div class="life-heading"><h3>${planned?'Time to next check':'Estimated remaining life'}</h3>
-      <small>${ready?(planned?'Operating hours · Earlier warnings take priority':bandHelp):stopped?'No current forecast':'Waiting for a forecast'}</small></div>
-      ${tracks}${ready?`<div class="life-row"><div class="life-axis"><span>${archived?'At reading':'Now'}</span><span>${number(end)} h</span></div></div>`:''}</div>`
+    return loop+`<div class="life-chart"><div class="life-heading"><h3>${scaled?'Scaled remaining life':planned?'Time to next check':'Estimated remaining life'}</h3>
+      <small>${scaled?'250 h = full baseline life. Follow the check times in operating hours.':ready?(planned?'Operating hours · Earlier warnings take priority':bandHelp):stopped?'No current forecast':'Waiting for a forecast'}</small></div>
+      ${tracks}${ready?`<div class="life-row"><div class="life-axis"><span>${scaled?'0 h':archived?'At reading':'Now'}</span><span>${number(end)} h</span></div></div>`:''}</div>`
   }
   function combinedPlot(svg,tip,channels,history,future,marker){
     const w=Math.round(svg.getBoundingClientRect().width)
@@ -553,8 +571,7 @@ window.Hydraulics = (() => {
     const tx=(x,y,s,anchor='middle')=>`<text x="${ix(x)}" y="${y}" text-anchor="${anchor}" fill="var(--mut)" font-size="12">${s}</text>`
     const clock=t=>new Date(t).toLocaleTimeString('en-GB',{hour12:false,timeZone:'Asia/Kolkata'})
     let html=future.length?`<rect x="${split}" y="15" width="${w-split}" height="${bottom-15}" fill="var(--lk)" opacity=".06"/>`:''
-    const top=life?Math.max(2,...points.flatMap(d=>keys.map(k=>d.v[k]??0))):0
-    const ceiling=life?2*Math.ceil(top/2):0
+    const ceiling=lifeScale
     const scale=life?[[0,hourNumber(ceiling)],[.5,hourNumber(ceiling/2)],[1,'0']]:[[0,'High'],[.5,'Mid'],[1,'Low']]
     for(const [fraction,name] of scale){
       const y=20+(bottom-20)*fraction
@@ -593,7 +610,7 @@ window.Hydraulics = (() => {
     svg.setAttribute('viewBox',`0 0 ${w} ${h}`)
     svg.style.height=h+'px'
     svg.setAttribute('tabindex','0')
-    svg.setAttribute('aria-label',life?'Forecast in operating hours. Use arrow keys to compare forecasts.':'All readings, each scaled to its own range. Use arrow keys for measured values'+(future.length?' and forecasts.':'.'))
+    svg.setAttribute('aria-label',life?'Remaining life on a 250-hour scale. Use arrow keys to compare forecasts.':'All readings, each scaled to its own range. Use arrow keys for measured values'+(future.length?' and forecasts.':'.'))
     const keepTime=!tip.hidden&&svg.dataset.selectedTime
     svg.innerHTML=html+series.join('')+`<path class="signal-cursor" d="M0 12V${bottom}" stroke="var(--mut)" visibility="hidden"/>`
     const cursor=svg.lastElementChild

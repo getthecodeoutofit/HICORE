@@ -200,7 +200,7 @@
     container.replaceChildren(node('p',stamp(p.observed_ms)+' · '+gap+' earlier','ar-stamp'),list)
     const estimate=Hydraulics.serviceTime(p,p.components?.[part])
     if(part&&estimate){
-      const value=estimate.short
+      const value=estimate.short+(estimate.scaledText?' · Scaled life '+estimate.scaledText+' / 250 h':'')
       container.append(node('p',Hydraulics.names[part]+(estimate?.planned?' check · ':' estimated life · ')+value,'ar-estimate'))
     }
   }
@@ -369,6 +369,7 @@
       const cell=node('span',null,'ar-life')
       const estimate=available&&Hydraulics.serviceTime(d,d.components?.[part])
       cell.append(node('small',lifeLabels[i]),(estimate?.short?(estimate.planned?'Check · ':'Life · ')+estimate.short:'')||(d.components?.[part]?.status==='warning'?'Check advised':'—'))
+      if(estimate?.scaledText)cell.append(node('span','Scaled · '+estimate.scaledText+' / 250 h','mut sm ar-parts'))
       row.append(cell)
     })
     row.append(node('span',null,'ar-arrow'))

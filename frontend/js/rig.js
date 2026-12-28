@@ -149,9 +149,9 @@ window.Rig = (() => {
     const series=Hydraulics.lifeHistory(p)
     const count=series.some(row=>Object.values(row.v).some(Number.isFinite))
     showPlot({multi:true,channels:Hydraulics.lifeChannels,history:series,future:[],marker:m.bundle.currentForecast?'Latest':'Saved',
-      title:'Forecast history',count,note:count?
-        (Hydraulics.lifeChange(series)||'Waiting for consecutive estimates')+' · Operating hours at each forecast. Gaps indicate missing assessments.':
-        'No matching cloud forecast for this machine and sensor stream.'})
+      title:'Scaled life history · 250 h',count,note:count?
+        (Hydraulics.lifeChange(series)||'Waiting for consecutive estimates')+' · 250 h represents full baseline life. Check times are shown separately.':
+        'Waiting for a calibrated life estimate for this machine.'})
   }
   function allReadings(m,p){
     const b=m.bundle,last=b.live||b.history.at(-1)
