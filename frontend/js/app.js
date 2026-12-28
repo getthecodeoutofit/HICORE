@@ -616,7 +616,7 @@
     else if (m.svc && !booked) service = 'Service by ' + win(m).split(' – ').pop();
     return `<div class="hydraulic-focus">${cardHealth(m)}<div class="hydraulic-copy">
       <div class="machine-state">${esc(title)}</div>
-      ${outlook ? `<span>${esc(outlook)}</span>` : ''}
+      ${outlook && outlook !== title ? `<span>${esc(outlook)}</span>` : ''}
       ${service ? `<strong>${esc(service)}</strong>` : ''}
     </div></div>`;
   }
