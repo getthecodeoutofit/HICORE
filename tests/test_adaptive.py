@@ -159,6 +159,9 @@ class ServiceTiming(unittest.TestCase):
         self.assertEqual(service_plan(meter, 'pump', 1, 5508.14)['hours'], 8)
         self.assertEqual(service_plan(meter, 'oil', 0, 1700.92)['hours'], 250)
         self.assertEqual(service_plan(meter, 'filter', 0, 545.54)['basis'], 'scheduled')
+        self.assertEqual(service_plan(meter, 'filter', 0, 545.54)['hours'], 500)
+        self.assertEqual(service_plan(meter, 'oil', 0, 1700.92)['upper_h'], 300)
+        self.assertEqual(service_plan(deepcopy(meter), 'pump', 0, 7529.47)['hours'], 1000)
         meter['ms'] = 3600000
         self.assertEqual(service_plan(meter, 'pump', 1, 5508.14)['hours'], 7)
         self.assertEqual(service_plan(meter, 'pump', 2, 5508.14)['hours'], 0)
@@ -211,6 +214,84 @@ class ServiceTiming(unittest.TestCase):
         self.assertEqual(running_ms(times, times[1][0]), 2988)
         self.assertEqual(running_ms(times[1:] + [(1797997441000, True)], 0), 2988)
         self.assertEqual(running_ms([times[0], (times[1][0], False), times[2]], 0), 0)
+
+
+class HorizonRisk(unittest.TestCase):
+    def test_clock_drift_needs_advancing_pc_data(self):
+        for node in range(1,6):
+            for skew in (-604800000,604800000):
+                rows = []
+                for i in range(3):
+                    r = frame(i, node=node)
+                    t = r['ts_epoch_ms']
+                    packet = dict({k:r[k] for k in F}, topic_asset=r['asset_id'],
+                                  ts_epoch_ms=t+skew, received=t)
+                    if node == 1:
+                        with self.assertRaises(ValueError):
+                            compact(packet, rows)
+                        continue
+                    value = compact(packet, rows)
+                    self.assertEqual(value['ts_epoch_ms'], t)
+                    self.assertEqual(value['device_ms'], t+skew)
+                    self.assertEqual('clock_sync' in value['issues'], i<2)
+                    rows.append(value)
+                if rows:
+                    stalled = compact(dict(packet, received=t+5000), rows)
+                    self.assertIn('clock_sync', stalled['issues'])
+
+    def test_one_curve_for_hours_and_risk(self):
+        from hydraulic.adaptive import horizon_curve
+        raw = dict(rul=dict(q10=4000, q50=7000, q90=9000),
+                   probabilities=dict.fromkeys(('8','50','250','1000'),0.))
+        for damage in (0., .2, .5, .8, .99):
+            rul, risks = horizon_curve(raw, damage)
+            self.assertEqual(list(risks.values()), sorted(risks.values()))
+            self.assertAlmostEqual(risks['250'],damage)
+            for h,v in risks.items():
+                self.assertEqual(v>=.5, int(h)>=rul['q50'])
+        raw['probabilities']['50'] = .75
+        raw['rul'].update(q10=5, q50=32, q90=240)
+        rul, risks = horizon_curve(raw,.25)
+        self.assertEqual(rul['q50'],32)
+        self.assertEqual(risks['50'],.75)
+        self.assertGreaterEqual(risks['250'],.9)
+
+    def test_deterioration_rate_at_equal_recent_readings(self):
+        from hydraulic.adaptive import deterioration, REFERENCE, NOISE
+        center = REFERENCE.copy()
+        center[6] = 180.
+        profile = dict(center=center,scale=NOISE)
+        part = dict(pattern_confirmed=True,rul=dict(q50=7000))
+        def feed(ramping):
+            track = dict(initial_hours=7000,clear_s=0)
+            for i in range(25):
+                change = np.zeros(7)
+                change[4] = min(9.,2+i/3) if ramping else 9.
+                result = deterioration(track,START+i*5000,'pump',change,profile,part,set(),False)
+            return result
+        self.assertGreater(feed(True),feed(False))
+
+    @unittest.skipUnless(Path(FOLDER, 'meta.json').exists(), 'requires deployed weights')
+    def test_live_condition_and_alerts(self):
+        from hydraulic.adaptive import live_forecast
+        for node in range(1,6):
+            state, rows, scores = None, [], []
+            for i in range(99):
+                rows.append(frame(i,node=node,pump=min(1.,max(0,(i-57)/35))))
+                state, p = live_forecast(batch(rows[-20:]), FOLDER, state)
+                if i==56:
+                    self.assertTrue(p['trained'])
+                    self.assertEqual(p['status'],'healthy')
+                    initial=p['components']['pump']['probabilities']
+                if p['trained']:
+                    scores.append(p['health_score'])
+                    self.assertEqual(p['health_score'],min(c['health_score'] for c in p['components'].values() if 'health_score' in c))
+            self.assertLessEqual(max(abs(b-a) for a,b in zip(scores,scores[1:])),2)
+            pump = p['components']['pump']
+            self.assertEqual(pump['status'],'critical')
+            self.assertEqual(pump['evidence']['service']['hours'],0)
+            self.assertTrue(all(v>initial[h] for h,v in pump['probabilities'].items()))
+            self.assertEqual(pump['probability'],pump['probabilities']['8'])
 
 
 if __name__ == '__main__':

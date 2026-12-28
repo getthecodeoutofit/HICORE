@@ -1,5 +1,5 @@
 from config.core import *
-from cloud.lambdas.seven import homogeneous_tail, stalled
+from cloud.lambdas.seven import homogeneous_tail, stalled, pc_clock, clock_evidence
 import statistics
 assets=['hicore-node-'+str(i) for i in range(1,6)]
 V12={'bench-v12-hybrid','bench-v12-water','bench-v12-pots'}
@@ -53,10 +53,17 @@ def clean(event,prior):
  if event.get('profile_hash')!=HASH:issues.append('profile_hash')
  if event.get('thresholds_hash')!=TH:issues.append('thresholds_hash')
  if event.get('units_profile')!=S['profile']:raise ValueError('units_profile')
- if abs(now-d['ts_epoch_ms'])>300000:
+ correction=pc_clock(event)
+ if correction:
+  device=d['ts_epoch_ms']
+  d.update(device_ms=device,ts_epoch_ms=now)
+  clock=clock_evidence(homogeneous_tail(prior,d),device,now)
+  d['evidence']=dict(clock=clock)
+  if clock['consecutive']<3:issues.append('clock_skew')
+ elif abs(now-d['ts_epoch_ms'])>300000:
   d['device_ms']=d['ts_epoch_ms'];d['ts_epoch_ms']=now;issues.append('clock_skew')
  d['timestamp']=iso(d['ts_epoch_ms'])
- if event.get('timestamp')!=d['timestamp']:issues.append('timestamp')
+ if not correction and event.get('timestamp')!=d['timestamp']:issues.append('timestamp')
  v12=a==assets[0] and d['fw_version'] in V12
  if v12:
   convert(d)

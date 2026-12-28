@@ -70,6 +70,12 @@
     time.title=day.format(ms)+' '+time.textContent+' · '+zone
     return time
   }
+  function readingStatus(row){
+    if(row.source==='demo'||row.status!=='healthy')return row.status
+    if(row.can_fault||(Number.isInteger(row.sensor_ok)&&row.sensor_ok!==127)||
+       row.issues?.some(flag=>/^(invalid|flat|spike|mismatch):/.test(flag)))return 'Check sensors'
+    return row.issues?.length?'Check data':row.status
+  }
   function status(value){
     const badge=node('span',value||'—','ar-status')
     badge.dataset.state=String(value).toLowerCase()
@@ -323,7 +329,7 @@
       const row=node('tr')
       row.insertCell().textContent=day.format(d.ts_epoch_ms)
       row.insertCell().append(timeCell(d.ts_epoch_ms))
-      row.insertCell().append(selected.demo&&!forecast?d.phase||'—':status(d.status))
+      row.insertCell().append(selected.demo&&!forecast?d.phase||'—':status(forecast?d.status:readingStatus(d)))
       if(forecast){
         const estimate=d.inspect_now?'Inspect now':d.service_min_h==null?'Routine':d.service_min_h+'–'+d.service_max_h+' h'
         const cells=[estimate,...eventKeys.map(k=>EX.eventLabel(d.hydraulic_outlook?.events?.[k]))]
@@ -430,7 +436,7 @@
     if(!older){
       reset()
       const start=el('from').value?Date.parse(el('from').value):1
-      const end=el('to').value?Date.parse(el('to').value)+999:Date.now()+300000
+      const end=el('to').value?Date.parse(el('to').value)+999:Number.MAX_SAFE_INTEGER
       if(!Number.isFinite(start+end)||start<1||start>end){el('summary').textContent='Check the start and end times.';return}
       selected={asset:el('asset').value,kind:el('kind').value,start,end}
       selected.demo=EX.visible().some(m=>m.id===selected.asset)
@@ -510,13 +516,13 @@
     const header=['machine','ts_epoch_ms','source','status',...(history?keys:selected.demo?
       ['service_min_h','service_max_h','inspect_now',...eventKeys]:['forecast_hours',...fields(projected),...lives.map(k=>k+'_rul_h'),...eventKeys,'model_version'])]
     const rows=data.flatMap(d=>{
-      const base=[HC.machineName(d.asset_id),d.ts_epoch_ms,d.source||d.stream||sourceName(d),d.status]
+      const base=[HC.machineName(d.asset_id),d.ts_epoch_ms,d.source||d.stream||sourceName(d),history?readingStatus(d):d.status]
       if(history){
         const r=selected.demo?d:Rig.readingsFor(d)
         return [[...base,...keys.map(k=>r[k])]]
       }
       return selected.demo?[[...base,d.service_min_h,d.service_max_h,d.inspect_now,...eventKeys.map(k=>EX.eventLabel(d.hydraulic_outlook?.events[k]))]]:
-        (d.curve||[]).map(point=>[...base,point.hours,...fields(projected).map(k=>point[k]?.[1]),...lifeValues(d),...eventKeys.map(k=>d.events?.[k]?.state),d.model_version])
+        (d.curve?.length?d.curve:[{}]).map(point=>[...base,point.hours,...fields(projected).map(k=>point[k]?.[1]),...lifeValues(d),...eventKeys.map(k=>d.events?.[k]?.state),d.model_version])
     })
     const quote=x=>{
       const raw=x==null?'':typeof x==='object'?JSON.stringify(x):String(x)

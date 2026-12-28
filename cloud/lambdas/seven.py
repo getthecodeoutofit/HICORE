@@ -41,7 +41,7 @@ def stalled(last, prior):
 
 def pc_clock(event):
     # Only the PC test stream can use broker time. Preserve physical sensor rules.
-    return ('asset_id' not in event and event['topic_asset'] in
+    return (event['topic_asset'] in
             ('hicore-node-2','hicore-node-3','hicore-node-4','hicore-node-5')
             and abs(event['received'] - event['ts_epoch_ms']) > 5000)
 
@@ -64,12 +64,12 @@ def compact(event, prior):
     asset=event['topic_asset']
     if set(event)!=set(F+['ts_epoch_ms','topic_asset','received']): raise ValueError('seven fields and ts_epoch_ms required')
     ms=event['ts_epoch_ms']
-    if type(ms)!=int or ms<=0 or abs(event['received']-ms)>300000:raise ValueError('stale or invalid timestamp')
+    if type(ms)!=int or not 0<ms<2**53:raise ValueError('stale or invalid timestamp')
     device = ms
     correction = pc_clock(event)
     if correction:
         ms = event['received']
-    elif ms > event['received'] + 5000:
+    elif ms > event['received'] + 5000 or event['received']-ms > 300000:
         raise ValueError('stale or invalid timestamp')
     prior=homogeneous_tail(prior,dict(asset_id=asset,source='real' if asset=='hicore-node-1' else 'sim',fw_version='compact-7-v1',ts_epoch_ms=ms))
     invalid=[]

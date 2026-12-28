@@ -11,7 +11,8 @@ WEIGHTS = os.environ.get('HICORE_MODEL_PATH', '/var/task/hydraulic/weights')
 
 
 def reference(batch):
-    live = infer(batch, WEIGHTS)
+    hold = None if batch[-1].get('valid_input') else 'Waiting for valid readings'
+    live = infer(batch, WEIGHTS, hold=hold)
     result = dict(status=live['status'], trained=live['trained'], model=live['model_version'])
     if live['trained']:
         result['components'] = {key: {k: part[k] for k in ('status', 'rul_h', 'probabilities')}

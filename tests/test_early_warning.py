@@ -29,14 +29,16 @@ class TestEarlyWarning(unittest.TestCase):
         name = 'hicore-node-1'
         sample = dict(readings[0], topic_asset=name, asset_id=name, device_id=name, source='real',
                       received=readings[0]['ts_epoch_ms'], fw_version='hardcoded-test-1')
-        self.assertEqual(clean(sample, [sample] * 20)['issues'], [])
+        def prior(row):
+            return [dict(row, ts_epoch_ms=row['ts_epoch_ms']-5000*i) for i in range(20,0,-1)]
+        self.assertEqual(clean(sample, prior(sample))['issues'], [])
         with self.assertRaises(ValueError):
             frame(1, 0, 1, 'test')
         for version in ['esp32', 'pc-ramp-v1-test']:
             live = dict(sample, fw_version=version)
-            self.assertIn('flat:flow_lpm', clean(live, [live] * 20)['issues'])
+            self.assertIn('flat:flow_lpm', clean(live, prior(live))['issues'])
         invalid = dict(sample, sensor_ok=125)
-        self.assertIn('invalid:flow_lpm', clean(invalid, [sample]*20)['issues'])
+        self.assertIn('invalid:flow_lpm', clean(invalid, prior(sample))['issues'])
 
     def test_session_boundary(self):
         rows = history(4)

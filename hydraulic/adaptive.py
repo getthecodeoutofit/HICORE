@@ -2,7 +2,7 @@
 from copy import deepcopy
 import numpy as np
 
-from config.core import A, F, HASH, P, TH, interp, levels, viscosity
+from config.core import A, F, HASH, P, T, TH, interp, levels, viscosity
 from hydraulic.context import recent
 from hydraulic.runtime import EVENTS, LIMITS, PARTS, infer, severity, window
 
@@ -314,6 +314,8 @@ def assess(batch, folder, previous=None, *, live=False):
                 for track in profile.get('tracks', {}).values():
                     track.update(series=[], adverse_s=0, clear_s=0, at=ts)
                     track.pop('smoothed', None)
+                    track.pop('margin_windows', None)
+                    track.pop('margin_ts', None)
                     track.pop('watch_until', None)
         return state, dict(report, reason=reason)
     mode, times, values, data = obs
@@ -457,6 +459,74 @@ def recent_confirmation(track, ts, patterns, confirmed):
     return None
 
 
+def deterioration(track, ts, key, change, profile, candidate, sustained, critical):
+    """Estimate consumed margin at a comparable load, using operating time only."""
+    center, scale = np.asarray(profile['center']), np.asarray(profile['scale'])
+    p = max(80., center[6])
+    load = p / P['relief']
+    flow = interp(p, P['expected_flow']) * (1 - center[1]*load)
+    # Express the configured limits in the same coordinates as this machine's baseline.
+    limits = {0: T[F[0]][1]-10*load, 1: (1-T['pump_vol_eff_index'][1])/load,
+              2: T[F[2]][1], 3: T[F[3]][1], 4: T[F[4]][1]-.5*load,
+              5: T[F[5]][1]*46*P['flow_ref']/(flow*viscosity(center[0]+10*load))}
+    indices = {'pump': (1,4), 'filter': (5,), 'oil': (2,3,0)}[key]
+    supported = candidate['pattern_confirmed']
+    if key == 'oil' and change[2] < 2 and change[3] < 2 and F[0] not in sustained:
+        indices = (2,3)
+    margin = max(max(0., float(change[i])-1.) * scale[i] /
+                 max(scale[i], abs(limits[i]-center[i])-scale[i]) for i in indices)
+    samples = track.setdefault('margin_windows', [])
+    dt = (ts - track.get('margin_ts', ts)) / 1000
+    if not 0 < dt <= MAX_GAP/1000:
+        samples.clear()
+        track.pop('damage', None)
+        dt = 0.
+    track['margin_ts'] = ts
+    if not samples or ts - samples[-1][0] >= 4500:
+        samples.append([ts, round(min(1., float(margin)), 5)])
+    samples[:] = [r for r in samples[-25:] if ts-r[0] <= 120000]
+    # A median slope over separated observations rejects individual jumps.
+    slopes = [(b[1]-a[1])*30000/(b[0]-a[0]) for i,a in enumerate(samples)
+              for b in samples[i+1:] if b[0]-a[0]>=30000]
+    rate = max(0., float(np.median(slopes))) if len(slopes)>=6 else 0.
+    level = float(np.median([r[1] for r in samples[-3:]]))
+    old = track.get('damage', 0.)
+    if supported or sustained:
+        # The remaining margin at constant load sets the scale. Project only
+        # one window ahead. A threshold crossing still alerts immediately.
+        reference = track.get('initial_hours') or 1.
+        loss = max(0., 1.-candidate['rul']['q50']/reference)
+        target = min(.99, max(loss, level + min(level, rate)))
+        if critical:
+            target = .99
+        damage = old + np.clip(target-old, -dt/300, dt/(90 if critical else 180))
+    elif track['clear_s'] >= 60 or level < .05:
+        damage = max(0., old - dt/180)
+    else:
+        damage = old
+    track['damage'] = round(float(damage), 6)
+    return track['damage']
+
+
+def horizon_curve(candidate, damage):
+    """Conservative CDF envelope of the trained and pattern-based lifetime models."""
+    raw = candidate['rul']
+    # Proportional odds at the reference horizon. T50 and all four probabilities
+    # use the same scale. No service deadline or scheduled interval is a failure label.
+    ref = 250.
+    median = ref*(1.-damage)/damage if damage else float('inf')
+    rul = {k: round(min(raw[k], median*factor), 4)
+           for k, factor in [('q10',1/9), ('q50',1.), ('q90',9.)]}
+    probs = {}
+    for h in P['horizons']:
+        learned = candidate['probabilities'][str(h)]
+        floor = max([0.] + [v for v,k in ((.1,'q10'),(.5,'q50'),(.9,'q90')) if rul[k] <= h])
+        ceiling = min([1.] + [v for v,k in ((.1,'q10'),(.5,'q50'),(.9,'q90')) if rul[k] > h])
+        risk = min(ceiling, max(floor, learned, h/(h+median)))
+        probs[str(h)] = round(float(max([risk, *probs.values()])), 6)
+    return rul, probs
+
+
 def live_forecast(batch, folder, previous=None):
     """Use the live API schema. Baseline and diagnostic state stay private."""
     state, report = assess(batch, folder, previous, live=True)
@@ -479,7 +549,7 @@ def live_forecast(batch, folder, previous=None):
         return state, out
 
     out = report['forecast']
-    out['model_version'] += '-cal2'
+    out['model_version'] += '-cal3'
     # Keep real threshold warnings and their timestamps even during a transient.
     measured_only = infer(batch, folder, hold='Measured status')
     out['patterns'] = measured_only['patterns']
@@ -520,19 +590,31 @@ def live_forecast(batch, folder, previous=None):
             part['evidence'] = dict(timing='withheld', confirmed=False, signals=[], conflict=True)
             part.update(measured_only['components'][key], inspect_now=False)
             continue
+        sustained = {h['field'] for h in out['patterns'].get(key, [])
+                     if h['active'] and h['kind']=='sustained'}
+        damage = deterioration(track, last['observed_ms'], key, evidence,
+                               state['profiles'][report['mode']], candidate, sustained, rank==2)
+        rul, probs = horizon_curve(candidate, damage)
+        if damage:
+            rank = max(rank, 2 if probs['8'] >= .5 else int(probs['50'] >= .5))
         limit = min((v['hours'] for v in events.values()), default=250) if rank else max(P['horizons'])
         timing = ('inspect' if rank == 2 else 'withheld' if rul['q50'] > limit or
                   (rank and not confirmed and probs['50'] < .5) else 'estimate')
-        # Use the same smoothed forecast for the ring and the hours. The separate
-        # risk accumulator can retain an older incident after a disconnected run.
+        # Do not let a single frame swing the score or delay a measured alarm.
         reference = track.get('initial_hours')
-        score = life_score(rul['q50'], reference)
+        score = life_score(candidate['rul']['q50'], reference)
         if score is not None:
-            part['health_score'] = score
+            raw_score = min(score, 100*(1-damage))
+            prev = track.get('published')
+            if prev and 0 < last['observed_ms']-prev[0] <= MAX_GAP:
+                step = (last['observed_ms']-prev[0])/3000
+                raw_score = float(np.clip(raw_score,prev[1]-step,prev[1]+step))
+            track['published'] = [last['observed_ms'],raw_score]
+            part['health_score'] = round(raw_score)
         plan = service_plan(meter, key, rank, rul['q50'])
         if plan['due']:
             rank = max(rank, 1)
-        part['evidence'] = dict(service=plan, score_basis='calibrated_life', baseline_hours=reference,
+        part['evidence'] = dict(service=plan, score_basis='calibrated_condition', baseline_hours=reference,
                                 signals=candidate['evidence'], trend=candidate['trend'],
                                 seconds=candidate['evidence_s'], confirmed=confirmed, watch=developing,
                                 measured=levels[measured_rank], timing=timing)

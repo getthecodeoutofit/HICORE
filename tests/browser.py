@@ -32,7 +32,7 @@ with sync_playwright() as p:
  assert 'If it breaks' not in page.inner_text('#rig-cards')
  labels=['Oil flow','Oil temperature','Filter pressure differential','Pump pressure differential','Hydraulic oil level','Pump vibration','Oil contamination']
  assert page.is_visible('#rig-sensor')
- assert page.locator('#rig-sensor option').all_text_contents()==['All readings','Forecast history']+labels
+ assert page.locator('#rig-sensor option').all_text_contents()==['All readings','Service forecast history']+labels
  assert page.locator('#rig-values span').all_text_contents()==labels
  assert page.locator('#rig-asset option').all_text_contents()==['Excavator '+str(i) for i in range(1,6)]
  assert 'Excavator 2' in page.inner_text('#mh') and 'hicore-node-' not in page.inner_text('.view.on')
@@ -44,6 +44,8 @@ with sync_playwright() as p:
     'events':{k:{'state':'elevated' if k=='pump_failure' else 'low','hours':50 if k.startswith('filter') else 250}
      for k in ['pump_wear','pump_failure','filter_clogging','filter_failure','oil_degradation']}}
  prediction=fixture['prediction']
+ fields=json.load(open('frontend/spec.json'))['spec']['fields']
+ prediction['curve']=[dict({k:[fixture['live'][k]-.1,fixture['live'][k],fixture['live'][k]+.1] for k in fields},hours=h) for h in (8,50,250,1000)]
  prediction.update(trained=True,model_version='test',status='warning')
  prediction['components']['pump'].update(status='warning',probabilities={'8':.42,'50':1},rul_h=9,rul={'q10':5,'q90':14})
  page.reload()
@@ -53,11 +55,12 @@ with sync_playwright() as p:
  assert page.locator('.loop-part[data-part=pump].plan').count()==1
  page.select_option('#rig-sensor',label='Pump vibration')
  page.wait_for_selector('#hc polygon',timeout=5000)
- assert 'Pump needs service in about 9 hours (5–14 h).' in page.inner_text('#mh')
+ assert 'Plan a pump inspection' in page.inner_text('#mh') and '9 h' in page.inner_text('#mh')
  assert 'Pump vibration' in page.inner_text('#cht')
  assert page.locator('#event-outlook .event-bands>div').count()==5
  assert 'Pump failure' in page.inner_text('#event-outlook .elevated')
  page.click('#tab-parts')
+ assert 'Needs service in about 9 hours (5–14 h).' in page.inner_text('#rig-cards')
  assert '42%' not in page.inner_text('#rig-cards')
  page.click('#rig-cards summary')
  assert '42%' in page.inner_text('#rig-cards')
@@ -139,7 +142,8 @@ with sync_playwright() as p:
  page.click('#tab-parts')
  assert page.is_visible('#rig-cards') and not page.is_visible('#rig-values')
  assert page.locator('#rig-cards .ring text').all_text_contents()==['50','95','95']
- assert 'Lowest score / 100' in page.inner_text('#machine-summary')
+ assert 'Health / 100' in page.inner_text('#machine-summary')
+ assert page.locator('#machine-summary .ring text').text_content()=='50'
  assert 'High pump vibration for 30 s · now back in range' in page.inner_text('#machine-summary')
  assert 'Signs now' in page.inner_text('#event-outlook .indicated')
  assert 'A breakdown could cost' in page.inner_text('#rig-cards')
@@ -177,7 +181,7 @@ with sync_playwright() as p:
  assert 'Signs recorded' in page.inner_text('#event-outlook .indicated')
  assert not page.locator('#rig-cards .pf-action, #rig-cards .pf-footer small').count()
  assert not page.locator('.oil-loop.flowing').count()
- assert page.locator('.loop-part.nd').count()==3
+ assert page.locator('#event-outlook .loop-part').count()==3 and 'Last ' in page.inner_text('#event-outlook .oil-loop')
  assert page.locator('.life-point').count()==3
  assert 'Offline' in page.inner_text('#mh') and page.locator('#hc polygon').count()==0
  page.goto(origin+'/#alerts')
@@ -194,7 +198,7 @@ with sync_playwright() as p:
  assert 'Signs recorded' in page.inner_text('#events .event:has-text("Pump wear")')
  assert not page.locator('#cards .pf-action').count()
  assert page.locator('#plot .signal').count()==7
- assert page.locator('#hydraulic-summary .loop-part.nd').count()==3
+ assert page.locator('#hydraulic-summary .loop-part').count()==3 and not page.locator('#hydraulic-summary .oil-loop.flowing').count()
  assert page.locator('#hydraulic-summary .life-point').count()==3
  page.click('#signals button:first-child')
  assert not page.locator('#plot .signal').count()

@@ -70,10 +70,28 @@ class Tests(unittest.TestCase):
    app.predict(records,None)
   self.assertEqual(broker.publish.call_args.kwargs['topic'],'hicore/'+a+'/alerts')
   status=json.loads(app.api(dict(path='/status',queryStringParameters={'asset':a}),None)['body'])
-  self.assertEqual(len(status['prediction']['curve']),4)
+  self.assertFalse(status['prediction']['trained'])
+  self.assertEqual(status['prediction']['curve'],[])
   self.assertEqual(len(app.rows('Features',a)),1)
   self.assertEqual(len(app.rows('Pred',a)),1)
   self.assertEqual(len(status['history']),31)
+  from tests.test_adaptive import frame,FOLDER
+  if Path(FOLDER,'meta.json').exists():
+   with patch.dict(os.environ,HICORE_MODEL_PATH=FOLDER),patch.object(boto3,'client',side_effect=lambda k,**opts:broker if k=='iot-data' else real(k,**opts)):
+    for i in range(60):
+     t=ms+300000+5000*i
+     reading=frame(i,node=2)
+     packet=dict({k:reading[k] for k in F},ts_epoch_ms=t-604800000,received=t,topic_asset=a)
+     self.assertEqual(app.ingest(packet,None),'stored')
+     if i>=8 and ((i-8)%7==0 or i==59):
+      records['Records'][0]['dynamodb']['Keys']['ts_epoch_ms']['N']=str(t)
+      app.aggregate(records,None)
+      app.predict(records,None)
+    calibrated=app.latest(a)
+    self.assertTrue(calibrated['trained'],calibrated.get('reason'))
+    self.assertEqual(len(calibrated['curve']),4)
+    self.assertEqual(calibrated['observed_ms'],t)
+    self.assertEqual(json.loads(broker.publish.call_args.kwargs['payload'])['components'],calibrated['components'])
   db.create_table(TableName='clients',KeySchema=[dict(AttributeName='id',KeyType='HASH')],AttributeDefinitions=[dict(AttributeName='id',AttributeType='S')],BillingMode='PAY_PER_REQUEST')
   os.environ.update(Clients='clients',Signing=os.urandom(16).hex(),WsHttp='https://socket.invalid')
   ws=dict(requestContext=dict(routeKey='$connect',connectionId='test'))

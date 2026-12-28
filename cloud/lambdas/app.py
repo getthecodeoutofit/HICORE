@@ -129,6 +129,7 @@ def current_rows(a,observed=0):
 def bundle(a,n):
  prediction=latest(a)
  live=current_rows(a,(prediction or {}).get('observed_ms',0))
+ if not live and not n:n=1
  return dict(asset_id=a,live=live[-1] if live else None,history=rows('History',a,n) if n else [],prediction=prediction)
 def reply(body,code=200):
  return dict(statusCode=code,headers={'Access-Control-Allow-Origin':env['Origin'],'Content-Type':'application/json'},body=json.dumps(body))

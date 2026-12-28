@@ -51,7 +51,15 @@ with sync_playwright() as p:
  page.emulate_media(media='screen')
  page.evaluate("document.body.classList.remove('print-archive')")
  page.select_option('#ar-kind','predictions')
- page.wait_for_function("document.querySelectorAll('#ar-table tbody tr').length===4")
+ page.locator('#ar-snapshots .ar-point').wait_for()
+ if not b['prediction']['curve']:
+  page.locator('#ar-snapshots .ar-missing').wait_for()
+  with page.expect_download() as dl:page.click('#ar-csv')
+  assert len(Path(dl.value.path()).read_text().splitlines())==2
+  b['prediction']['curve']=[{'hours':h} for h in (8,50,250,1000)]
+  page.click('#ar-fetch')
+ page.locator('#ar-snapshots summary').click()
+ page.wait_for_function("document.querySelectorAll('#ar-snapshots tbody tr').length===4")
  page.select_option('#ar-kind','history')
  page.select_option('#ar-asset','hicore-node-3')
  page.click('#ar-more')
