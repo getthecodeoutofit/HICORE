@@ -178,11 +178,41 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  <a href="#today" class="back">&larr; All machines</a>
  <div id="mh">
  <div id="machine-heading"></div>
- <section class="cbx" id="event-outlook" hidden aria-label="Hydraulic forecasts"></section>
  <div id="machine-summary"></div>
  </div>
+ <div id="machine-tabs" role="tablist" aria-label="Machine details">
+  <button type="button" role="tab" id="tab-early" aria-controls="pane-early" aria-selected="true">Early signs</button>
+  <button type="button" role="tab" id="tab-parts" aria-controls="pane-parts" aria-selected="false" tabindex="-1">Parts</button>
+  <button type="button" role="tab" id="tab-wait" aria-controls="pane-wait" aria-selected="false" tabindex="-1">Fix or wait</button>
+  <button type="button" role="tab" id="tab-service" aria-controls="msvc" aria-selected="false" tabindex="-1">Service</button>
+  <button type="button" role="tab" id="tab-readings" aria-controls="pane-readings" aria-selected="false" tabindex="-1">Readings</button>
+  <button type="button" role="tab" id="tab-site" aria-controls="mcx" aria-selected="false" tabindex="-1">Machine and site</button>
+ </div>
+ <div id="machine-panels">
+ <div id="pane-early" role="tabpanel" aria-labelledby="tab-early" tabindex="0">
+  <section class="cbx" id="event-outlook" hidden aria-label="Hydraulic forecasts"></section>
+  <div class="cbx" id="mdo"></div>
+ </div>
+ <div id="pane-parts" role="tabpanel" aria-labelledby="tab-parts" tabindex="0" hidden>
  <section class="comp" id="standard-components" aria-labelledby="comp-h"><h2 id="comp-h">Pump, filter and hydraulic oil</h2><div class="cg" id="mcomp"></div></section>
  <section class="comp" id="rig-outlook" hidden aria-labelledby="rig-parts-title"><div class="ex-head"><h2 id="rig-parts-title">Pump, filter and hydraulic oil</h2><a class="btn" id="hydraulic-link" href="/hydraulics.html">Open forecast view</a></div><div class="pf-context" id="pf-context"></div><p id="rig-alert" role="status"></p><div class="cg" id="rig-cards"></div></section>
+ </div>
+ <div id="pane-wait" role="tabpanel" aria-labelledby="tab-wait" tabindex="0" hidden>
+  <h2>Repair now or wait?</h2>
+  <div id="machine-cost"></div>
+ </div>
+ <div class="cbx" id="msvc" role="tabpanel" aria-labelledby="tab-service" tabindex="0" hidden>
+  <h2 id="svc-h">Service</h2>
+  <div id="svc-status"></div>
+  <div class="bk" id="svc-book" hidden>
+   <h3>Book a HICORE-certified mechanic</h3>
+   <div id="svc-days"></div>
+   <div id="svc-request"></div>
+  </div>
+  <div id="svc-report"></div>
+  <div id="svc-history"></div>
+ </div>
+ <div id="pane-readings" role="tabpanel" aria-labelledby="tab-readings" tabindex="0" hidden>
  <section id="ex-panel" hidden aria-label="Excavator readings">
   <div class="ex-head"><div><h2 id="ex-work"></h2><div class="sm mut" id="ex-time"></div></div>
    <div class="acts"><a class="btn" id="ex-locate" href="#home">Show on globe</a><a class="btn" id="ex-records" href="#history">Reading history</a></div>
@@ -211,20 +241,10 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
   <div class="cb" id="cb"><svg id="hc" role="img"></svg><div class="tip" id="tip" hidden></div></div>
   <div id="mrisk"></div>
  </div>
- <div class="cbx" id="mdo"></div>
- <div class="cbx" id="msvc">
-  <h2 id="svc-h">Service</h2>
-  <div id="svc-status"></div>
-  <div class="bk" id="svc-book" hidden>
-   <h3>Book a HICORE-certified mechanic</h3>
-   <div id="svc-days"></div>
-   <div id="svc-request"></div>
-  </div>
-  <div id="svc-report"></div>
-  <div id="svc-history"></div>
- </div>
- <details class="fold"><summary>Machine and site details</summary><div id="mcx"></div></details>
  <details class="fold" id="mtech"><summary>Technical readings</summary><div><div id="mtd"></div></div></details>
+ </div>
+ <div id="mcx" role="tabpanel" aria-labelledby="tab-site" tabindex="0" hidden></div>
+ </div>
 </div></section>
 
 <section class="view" data-v="shift"><div class="wrap pg">

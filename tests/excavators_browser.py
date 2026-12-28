@@ -33,6 +33,17 @@ server.listen(0,'127.0.0.1',()=>console.log(server.address().port));
 
 def exercise(page, url):
     errors = []
+    records = {}
+    def maintenance(route):
+        if route.request.method == 'GET':
+            return route.fulfill(json=list(records.values()))
+        rows = route.request.post_data_json
+        for row in rows:
+            key = row['customer'], row['key']
+            row['rev'] = str(int(row['rev'] or 0) + 1)
+            records[key] = row
+        route.fulfill(json=rows)
+    page.route('**/api/maintenance', maintenance)
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.set_default_timeout(8000)
     page.goto(url)
@@ -63,6 +74,7 @@ def exercise(page, url):
     expect(find('#gsite')).to_contain_text('Jharkhand')
     expect(find('#gsite')).to_contain_text('SMN-0007')
     page.click('#gsite a')
+    page.click('#tab-readings')
     expect(find('#ex-place')).to_contain_text('West cut')
     for width in [360,390,820,1440]:
         page.set_viewport_size({'width':width,'height':900})
@@ -78,7 +90,14 @@ def exercise(page, url):
     expect(find('#mcx')).to_contain_text('HCU-2612-0301')
     expect(find('#event-outlook .event-bands>div')).to_have_count(5)
     expect(find('#mcomp .cc')).to_have_count(3)
-    assert find('#event-outlook').bounding_box()['y'] < find('#machine-summary').bounding_box()['y'] < find('#ex-values').bounding_box()['y']
+    expect(find('#machine-tabs [role=tab]')).to_have_text(['Early signs','Parts','Fix or wait','Service','Readings','Machine and site'])
+    expect(find('#tab-early')).to_have_attribute('aria-selected','true')
+    assert find('#machine-summary').bounding_box()['y'] < find('#machine-tabs').bounding_box()['y'] < find('#event-outlook').bounding_box()['y']
+    expect(find('#machine-panels [role=tabpanel]:visible')).to_have_count(1)
+    page.press('#tab-early','End')
+    expect(find('#mcx')).to_be_visible()
+    page.press('#tab-site','ArrowLeft')
+    expect(find('#ex-panel')).to_be_visible()
     assert not any(word in find('.view.on').inner_text().lower() for word in ['demo','sample','test rig','simulat','synthetic'])
     labels=['Oil flow','Oil temperature','Filter pressure differential','Pump pressure differential','Hydraulic oil level','Pump vibration','Oil contamination']
     assert find('#ex-values span').all_text_contents()==labels
@@ -93,16 +112,23 @@ def exercise(page, url):
         page.select_option('#ex-channel',str(channel))
         assert labels[channel-1] in find('#ex-plot svg').get_attribute('aria-label')
     page.select_option('#ex-channel','3')
+    page.click('#tab-parts')
     page.click('#mcomp [data-cv="pump:why"]')
     tab=page.query_selector('#mcomp [data-cv="pump:why"]')
     first = find('#ex-time').inner_text()
     expect(find('#ex-time')).not_to_have_text(first,timeout=11000)
     expect(find('#ex-channel')).to_have_value('3')
     assert tab.evaluate("e=>e===document.activeElement && e.getAttribute('aria-pressed')==='true'")
+    expect(find('#tab-parts')).to_have_attribute('aria-selected','true')
+    page.click('#tab-wait')
+    expect(find('#machine-cost .wn')).to_contain_text('Repair now')
+    page.click('#tab-readings')
+    expect(find('#ex-channel')).to_have_value('3')
     page.click('#ex-locate')
     expect(find('#gsite .ex-row')).to_have_count(2)
     expect(find('#gsite .hi')).to_contain_text('Sahyadri')
     page.click('#gsite .hi a')
+    page.click('#tab-readings')
     page.click('#ex-records')
     expect(find('#ar-table tbody tr')).to_have_count(120)
     assert find('#ar-asset option').count()==9
@@ -123,9 +149,13 @@ def exercise(page, url):
     go('today')
     if not find('#fall').evaluate('e=>e.open'): page.click('#fall-s')
     page.click('#tb a[href="#m-sem-0010"]')
+    page.click('#tab-service')
     page.click('#msvc [data-bk]')
     find('#msvc button[data-pick]').first.click()
     page.fill('#bk-note','Inspect the drain line')
+    page.click('#tab-parts')
+    page.click('#tab-service')
+    expect(find('#bk-note')).to_have_value('Inspect the drain line')
     page.click('#bk-submit')
     expect(find('#msvc')).to_contain_text('Inspect the drain line')
     logout()
@@ -140,9 +170,11 @@ def exercise(page, url):
     page.click('#msvc [data-cf]')
     page.click('[data-jdf] button[type=submit]')
     expect(find('#mh')).to_contain_text('Working normally')
+    page.wait_for_function("!Object.keys(localStorage).some(k=>k.startsWith('hicore-maintenance-pending:'))")
     page.reload()
+    page.click('#tab-service')
     expect(find('#msvc .jdl')).to_contain_text('Replaced seal')
-    expect(find('#mh')).to_contain_text('Working normally')
+    expect(find('#mh')).to_contain_text('Working normally',timeout=11000)
     logout()
     login('aravind@smn.example')
     expect(find('#ex-fleet, #tc .oil-loop')).to_have_count(0)

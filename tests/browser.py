@@ -25,12 +25,14 @@ with sync_playwright() as p:
  assert not errors and page.locator('#hc polygon').count()==0 and page.locator('#rig-cards .cc').count()==3 and page.locator('#rig-cards .ring text').all_text_contents()==['—']*3
  assert page.locator('#rig-cards .pf-pending').count()==3
  assert page.locator('.life-point').count()==0
+ page.click('#tab-readings')
+ page.wait_for_selector('#hc .signal')
  assert page.locator('#hc .signal').count()==7
  assert page.locator('#hc .signal path[stroke-dasharray]').count()==0
  assert 'If it breaks' not in page.inner_text('#rig-cards')
  labels=['Oil flow','Oil temperature','Filter pressure differential','Pump pressure differential','Hydraulic oil level','Pump vibration','Oil contamination']
  assert page.is_visible('#rig-sensor')
- assert page.locator('#rig-sensor option').all_text_contents()==['All readings']+labels
+ assert page.locator('#rig-sensor option').all_text_contents()==['All readings','Forecast history']+labels
  assert page.locator('#rig-values span').all_text_contents()==labels
  assert page.locator('#rig-asset option').all_text_contents()==['Excavator '+str(i) for i in range(1,6)]
  assert 'Excavator 2' in page.inner_text('#mh') and 'hicore-node-' not in page.inner_text('.view.on')
@@ -45,20 +47,23 @@ with sync_playwright() as p:
  prediction.update(trained=True,model_version='test',status='warning')
  prediction['components']['pump'].update(status='warning',probabilities={'8':.42,'50':1},rul_h=9,rul={'q10':5,'q90':14})
  page.reload()
+ page.click('#tab-readings')
  page.wait_for_selector('#hc .signal',timeout=5000)
  assert page.locator('.life-row[data-part=pump] .life-value b').inner_text()=='9 h'
  assert page.locator('.loop-part[data-part=pump].plan').count()==1
  page.select_option('#rig-sensor',label='Pump vibration')
  page.wait_for_selector('#hc polygon',timeout=5000)
- assert 'Pump needs service in about 9 hours (between 5 and 14).' in page.inner_text('#mh')
+ assert 'Pump needs service in about 9 hours (5–14 h).' in page.inner_text('#mh')
  assert 'Pump vibration' in page.inner_text('#cht')
  assert page.locator('#event-outlook .event-bands>div').count()==5
  assert 'Pump failure' in page.inner_text('#event-outlook .elevated')
+ page.click('#tab-parts')
  assert '42%' not in page.inner_text('#rig-cards')
  page.click('#rig-cards summary')
  assert '42%' in page.inner_text('#rig-cards')
  assert page.inner_text('#rig-cards').count('If it breaks')==1
  assert not page.is_visible('#mtech')
+ page.click('#tab-readings')
  page.select_option('#rig-sensor','5')
  assert 'Filter' in page.locator('#cht').inner_text()
  page.set_viewport_size({'width':390,'height':844})
@@ -103,6 +108,7 @@ with sync_playwright() as p:
  assert not page.locator('.owner-board .machine-trend').count()
  clean()
  page.goto(origin+'/#m-hicore-node-2')
+ page.click('#tab-parts')
  page.wait_for_selector('#rig-cards .pf-risk')
  assert page.locator('#rig-cards .pf-risk .pf-tile').count()==12
  assert page.locator('#rig-cards .pf-estimates .pf-tile').count()==6
@@ -111,12 +117,15 @@ with sync_playwright() as p:
  assert page.locator('#machine-summary .ring').count()==1
  assert page.locator('.life-point').count()==3
  assert page.locator('#event-outlook .flowing .loop-part').count()==3
+ page.click('#tab-early')
  loop=page.locator('#event-outlook .oil-loop')
  assert loop.locator('.loop-part.plan[data-part=pump]').count()==1
  assert loop.locator('.loop-part.ok').count()==2
  loop.locator('button').click()
  assert loop.locator('button').get_attribute('aria-pressed')=='true'
  loop.locator('button').click()
+ page.click('#tab-readings')
+ page.wait_for_selector('#hc .signal')
  assert page.locator('#hc .signal').count()==7
  assert page.locator('#hc .signal path[stroke-dasharray]').count()==7
  assert page.locator('#hc .signal').evaluate_all('els=>new Set(els.map(e=>getComputedStyle(e).color)).size')==7
@@ -126,9 +135,11 @@ with sync_playwright() as p:
  page.keyboard.press('Escape')
  assert not page.is_visible('#tip')
  def top(selector):return page.locator(selector).bounding_box()['y']
- assert top('#event-outlook')<top('#machine-summary')<top('#rig-cards')<top('#rig-values')
- assert page.locator('#rig-cards .ring text').all_text_contents()==['50','100','100']
- assert 'Condition score / 100' in page.inner_text('#machine-summary')
+ assert top('#machine-summary')<top('#machine-tabs')<top('#rig-values')
+ page.click('#tab-parts')
+ assert page.is_visible('#rig-cards') and not page.is_visible('#rig-values')
+ assert page.locator('#rig-cards .ring text').all_text_contents()==['50','95','95']
+ assert 'Lowest score / 100' in page.inner_text('#machine-summary')
  assert 'High pump vibration for 30 s · now back in range' in page.inner_text('#machine-summary')
  assert 'Signs now' in page.inner_text('#event-outlook .indicated')
  assert 'A breakdown could cost' in page.inner_text('#rig-cards')
@@ -157,9 +168,10 @@ with sync_playwright() as p:
    assert (str(95-i)+' h' if view=='pred' else ('%.2f'%(4.21+i))) in panel.inner_text(),panel.inner_text()
  clean()
  page.click('#rig-cards [data-channel="5"]')
- assert page.input_value('#rig-sensor')=='5'
+ assert page.is_visible('#rig-sensor') and page.input_value('#rig-sensor')=='5'
  now+=121000
  page.reload()
+ page.click('#tab-parts')
  page.wait_for_selector('#rig-cards .pf-risk')
  assert 'Last saved forecast' in page.inner_text('#event-outlook')
  assert 'Signs recorded' in page.inner_text('#event-outlook .indicated')
@@ -175,6 +187,7 @@ with sync_playwright() as p:
  assert 'Excavator 2' in page.inner_text('#machine-heading')
  page.locator('#machine-summary').get_by_role('button', name='Check the unit').click()
  assert page.is_visible('#mcx') and 'Excavator 2' in page.inner_text('#mcx')
+ page.click('#tab-parts')
  page.click('#hydraulic-link')
  page.wait_for_selector('#cards .pf-risk')
  assert 'Last saved forecast' in page.inner_text('#status')
@@ -212,6 +225,7 @@ with sync_playwright() as p:
  assert 'No valid readings' in page.inner_text('#cards')
  trained['stream']='other/device'
  page.goto(origin+'/#m-hicore-node-2')
+ page.click('#tab-parts')
  page.wait_for_selector('#rig-cards .cc')
  assert page.locator('#rig-cards .ring text').all_text_contents()==['—']*3
  assert 'Last saved forecast' not in page.inner_text('#event-outlook')
@@ -316,7 +330,8 @@ with sync_playwright() as p:
  assert 'Confirmed' in page.inner_text('#msvc')
  page.click('[data-jdf="JB-104"] button[type=submit]')
  assert 'Found: Leak at pump · Done: Replaced seal · Parts: Seal' in page.inner_text('#msvc .jdl')
- job=page.evaluate("JSON.parse(localStorage.getItem('hicore-dashboard-v2')).jobs.find(j=>j.id==='JB-104')")
+ job=page.evaluate("""Object.keys(localStorage).filter(k=>k.startsWith('hicore-maintenance-pending:'))
+   .map(k=>JSON.parse(localStorage.getItem(k)).value).find(j=>j.id==='JB-104' && j.s==='done')""")
  assert job['done']=='2025-01-02' and job['rep']['fault']=='filter'
  page.click('.back')
  page.wait_for_selector('.view.on[data-v="jobs"]')

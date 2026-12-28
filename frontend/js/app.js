@@ -879,7 +879,58 @@
   }
 
   /* ================= MACHINE ================= */
-  let cur = null;
+  let cur = null, nextMachineTab;
+  const tabBar = $('machine-tabs'), machineTabs = [...tabBar.children];
+  const activeTab = () => tabBar.querySelector('[aria-selected=true]');
+  function revealTab() {
+    const rect = activeTab().getBoundingClientRect(), bar = tabBar.getBoundingClientRect();
+    if (rect.left < bar.left || rect.right > bar.right)
+      tabBar.scrollBy({left: rect.left - bar.left - (bar.width - rect.width) / 2});
+  }
+  if (window.ResizeObserver) new ResizeObserver(revealTab).observe(tabBar);
+  function selectMachineTab(tab, focus = true) {
+    const previous = activeTab();
+    $('machine-panels').style.setProperty('--slide', machineTabs.indexOf(tab) > machineTabs.indexOf(previous) ? '12px' : '-12px');
+    for (const item of machineTabs) {
+      item.tabIndex = item === tab ? 0 : -1;
+      item.setAttribute('aria-selected', String(item === tab));
+      $(item.getAttribute('aria-controls')).hidden = item !== tab;
+    }
+    if (tab === $('tab-wait') && cur) machineCost(cur);
+    if (focus) tab.focus({ preventScroll: true });
+    revealTab();
+  }
+  function jumpToTab(tab, hash = location.hash) {
+    if (hash !== location.hash) { nextMachineTab = {hash, tab}; return; }
+    selectMachineTab(tab);
+    const inset = getComputedStyle(hd).position === 'sticky' ? hd.offsetHeight : 0;
+    window.scrollBy({top: tabBar.getBoundingClientRect().top - inset - 12});
+  }
+  tabBar.addEventListener('click', e => {
+    const tab = e.target.closest('[role=tab]');
+    if (tab) selectMachineTab(tab);
+  });
+  tabBar.addEventListener('keydown', e => {
+    const n = machineTabs.length, i = machineTabs.indexOf(activeTab());
+    const target = {ArrowLeft: (i+n-1)%n, ArrowRight: (i+1)%n, Home: 0, End: n-1}[e.key];
+    if (target == null || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    selectMachineTab(machineTabs[target]);
+  });
+  let swipe;
+  $('machine-panels').addEventListener('touchcancel', () => { swipe = null; });
+  $('machine-panels').addEventListener('touchstart', e => {
+    swipe = e.touches.length === 1 && !e.target.closest('a,button,input,textarea,select,summary,svg,.scroll,.cb,.ex-graph') ? e.touches[0] : null;
+  }, {passive:true});
+  $('machine-panels').addEventListener('touchend', e => {
+    const start = swipe;
+    swipe = null;
+    if (!start || e.touches.length) return;
+    const end = e.changedTouches[0], dx = end.clientX - start.clientX;
+    if (Math.abs(dx) < 56 || Math.abs(dx) < 2 * Math.abs(end.clientY - start.clientY)) return;
+    const tab = machineTabs[machineTabs.indexOf(activeTab()) - Math.sign(dx)];
+    if (tab) jumpToTab(tab);
+  }, {passive:true});
   const rel = r => Math.abs(r - 1) < 0.06 ? 'normal' : r >= 1.95 ? `${r.toFixed(1)}× normal` : r > 1 ? `${Math.round((r - 1) * 100)}% above normal` : `${Math.round((1 - r) * 100)}% below normal`;
   function machineView(m) {
     cur = m;
@@ -967,6 +1018,7 @@
       if (m.st === 'act') todo.unshift('Contact the site supervisor now to arrange an inspection.');
     }
     $('mdo').innerHTML = `<h2>What to do</h2><ol class="do">${todo.map(t => `<li>${esc(t)}</li>`).join('')}</ol>`;
+    if (!$('pane-wait').hidden) machineCost(m);
     svcView(m);
 
     /* Where and how it works */
@@ -1596,16 +1648,31 @@
     bigChart(ser[pk], HC.PRICE_ITEMS.find(x => x.k === pk));
     const open = machines().filter(m => (m.st === 'act' || m.st === 'plan') && m.f && HC.COST[m.f]);
     const rows = open.map(m => { const pts = waitCurve(m, R0, fcs); return { m, pts, extra: pts[4].cost - pts[0].cost }; }).sort((a, b) => b.extra - a.extra);
-    $('waits').innerHTML = rows.map(({ m, pts }) => {
-      const wait4 = roundEstimate(pts[4].cost), extra = wait4 - Math.round(pts[0].cost);
-      const mx = Math.max(...pts.map(p => p.cost)), mn = Math.min(...pts.map(p => p.cost)), W = 240, H = 64;
-      const X = w => 4 + w / 12 * (W - 8), Y = v => H - 6 - (v - mn) / ((mx - mn) || 1) * (H - 14);
-      const line = pts.map(p => `${X(p.w).toFixed(1)},${Y(p.cost).toFixed(1)}`).join(' ');
-      return `<a class="wc ${m.st}" href="#m-${esc(m.key)}"><span class="wh">${IC[m.st]}<b>${esc(machineName(m.id))}</b><span>${esc(HC.F[m.f].short)}</span></span>
-        <span class="wn"><span><em>Repair now</em><b>${inr(pts[0].cost)}</b></span><span><em>Wait 4 weeks (estimate)</em><b>${inr(wait4)}</b><i>${extra >= 0 ? '+' : '−'}${inr(Math.abs(extra))}</i></span></span>
-        <svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" preserveAspectRatio="none" role="img" aria-label="Expected cost rises from ${inr(pts[0].cost)} now to ${inr(roundEstimate(pts[12].cost))} if it waits 12 weeks"><line x1="${X(0)}" x2="${X(12)}" y1="${Y(pts[0].cost)}" y2="${Y(pts[0].cost)}" stroke="var(--line)" stroke-dasharray="3 3"/><polyline points="${line}" fill="none" stroke="var(--lk)" stroke-width="1.8" vector-effect="non-scaling-stroke"/><circle cx="${X(0)}" cy="${Y(pts[0].cost)}" r="3.5" fill="var(--ok)"/><circle cx="${X(4)}" cy="${Y(pts[4].cost)}" r="3.5" fill="var(--${m.st})"/></svg>
-        <span class="wx"><span>now</span><span>4 wk</span><span>12 wk</span></span></a>`;
-    }).join('') || '<p class="empty">No open problems: nothing is waiting on a repair.</p>';
+    $('waits').innerHTML = rows.map(({ m, pts }) => waitCard(m, pts, true)).join('') || '<p class="empty">No open problems: nothing is waiting on a repair.</p>';
+  }
+  function machineCost(m) {
+    const part = Rig.focus(m);
+    const fault = m.bundle ? part?.key : m.f;
+    if (!isFault(m) || !HC.COST[fault] || m.sensor || part?.c?.evidence?.service?.scheduled_due) {
+      $('machine-cost').textContent = m.st === 'nd' || m.sensor || (m.bundle && !m.bundle.currentForecast) ? 'Check the readings before comparing repair costs.' :
+        isFault(m) ? 'No repair estimate is available for this inspection.' : 'No repair is currently recommended.';
+      return;
+    }
+    const rates = rateFor(m.id), fcs = {};
+    for (const it of HC.PRICE_ITEMS) fcs[it.k] = HC.priceSeries(it.k, rates[it.k] || 1, 180, 84).fc;
+    const machine = {...m, f:fault};
+    $('machine-cost').innerHTML = waitCard(machine, waitCurve(machine, rates, fcs), false);
+  }
+  function waitCard(m, pts, linked) {
+    const wait4 = roundEstimate(pts[4].cost), extra = wait4 - Math.round(pts[0].cost);
+    const mx = Math.max(...pts.map(p => p.cost)), mn = Math.min(...pts.map(p => p.cost)), W = 240, H = 64;
+    const X = w => 4 + w / 12 * (W - 8), Y = v => H - 6 - (v - mn) / ((mx - mn) || 1) * (H - 14);
+    const line = pts.map(p => `${X(p.w).toFixed(1)},${Y(p.cost).toFixed(1)}`).join(' ');
+    const tag = linked ? 'a' : 'div';
+    return `<${tag} class="wc ${m.st}"${linked ? ` href="#m-${esc(m.key)}"` : ''}><span class="wh">${IC[m.st]}<b>${esc(machineName(m.id))}</b><span>${esc(HC.F[m.f].short)}</span></span>
+      <span class="wn"><span><em>Repair now</em><b>${inr(pts[0].cost)}</b></span><span><em>Wait 4 weeks (estimate)</em><b>${inr(wait4)}</b><i>${extra >= 0 ? '+' : '−'}${inr(Math.abs(extra))}</i></span></span>
+      <svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" preserveAspectRatio="none" role="img" aria-label="Expected cost rises from ${inr(pts[0].cost)} now to ${inr(roundEstimate(pts[12].cost))} if it waits 12 weeks"><line x1="${X(0)}" x2="${X(12)}" y1="${Y(pts[0].cost)}" y2="${Y(pts[0].cost)}" stroke="var(--line)" stroke-dasharray="3 3"/><polyline points="${line}" fill="none" stroke="var(--lk)" stroke-width="1.8" vector-effect="non-scaling-stroke"/><circle cx="${X(0)}" cy="${Y(pts[0].cost)}" r="3.5" fill="var(--ok)"/><circle cx="${X(4)}" cy="${Y(pts[4].cost)}" r="3.5" fill="var(--${m.st})"/></svg>
+      <span class="wx"><span>now</span><span>4 wk</span><span>12 wk</span></span></${tag}>`;
   }
   function bigChart(s, it) {
     const h = s.hist.slice(-cr), f = s.fc.slice(0, Math.min(60, Math.round(cr / 2))), all = h.map(p => p.v).concat(f.map(p => p.hi), f.map(p => p.lo));
@@ -1763,6 +1830,12 @@
       a.hidden = !(a.dataset.r || '').includes(RL[u.role]);
       if (a.getAttribute('href') === '#' + (mm ? home : v)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
+    const pending = mm && nextMachineTab?.hash === location.hash ? nextMachineTab.tab : null;
+    nextMachineTab = null;
+    if (mm && h !== lastKey) {
+      selectMachineTab(pending || $('tab-early'), false);
+      $('mtech').open = false;
+    }
     if (mm) { cur = mm; if (mm.src === 'live' && !mm.linkOff) refreshOne(mm.id).then(() => { if (cur?.id === mm.id) render(); }); }
     render();
     const key = mm ? h : v;
@@ -1771,6 +1844,7 @@
       if (sec) { sec.classList.remove('enter'); void sec.offsetWidth; sec.classList.add('enter'); clearTimeout(enterT); enterT = setTimeout(() => sec.classList.remove('enter'), 1400); }
     }
     if (lastKey && key !== lastKey) window.scrollTo(0, 0); lastKey = key;
+    if (pending) jumpToTab(pending);
     document.title = (mm ? machineName(mm.id) + ' · ' : '') + 'HICORE fleet dashboard';
   }
   const dismissed = new Set();
@@ -1908,7 +1982,10 @@
     const delay=cur?.bundle ? (C.machineRefreshSec||5) : S.poll;
     if (Date.now()-lastFleet>=delay*1000) refreshFleet();
   }
-  Rig.init(push=>push?refreshIfDue():render());
+  Rig.init(push=>push?refreshIfDue():render(), () => selectMachineTab($('tab-readings'), false));
+  $('rig-asset').addEventListener('change', e => {
+    nextMachineTab = {hash: '#m-' + e.target.value, tab: $('tab-readings')};
+  });
   setInterval(refreshIfDue,250);
   document.addEventListener('visibilitychange',refreshIfDue);
 
@@ -1939,15 +2016,15 @@
     if (e.target.closest('[data-blocked]')) {
       blockedOnly = true; filt = ''; siteF = ''; query = ''; $('q').value = ''; return;
     }
-    const jl = e.target.closest('a[data-jdgo]'); if (jl) { jdOpen = jl.dataset.jdgo; setTimeout(() => { const x = $('svc-h'); if (x) x.scrollIntoView({ block: 'start' }); }, 80); }
-    const sl = e.target.closest('a[data-svc]'); if (sl) setTimeout(() => { const x = $('svc-h'); if (x) x.scrollIntoView({ block: 'start' }); }, 80);
+    const service = e.target.closest('a[data-jdgo],a[data-svc]');
+    if (service) {
+      if (service.dataset.jdgo) jdOpen = service.dataset.jdgo;
+      jumpToTab($('tab-service'), service.hash);
+    }
     const lu = e.target.closest('[data-lu]'); if (lu) { $('le').value = lu.dataset.lu; $('lp').value = HC.auth.DEMO_PASSWORD; $('lerr').hidden = true; $('lf').querySelector('button[type=submit]').focus(); return; }
     const t = e.target.closest('button,[data-go]'); if (!t) return;
     if (t.hasAttribute('data-check-unit')) {
-      const details = $('mcx').closest('details');
-      details.open = true;
-      details.querySelector('summary').focus({ preventScroll: true });
-      details.scrollIntoView({ block: 'start' });
+      jumpToTab($('tab-site'));
       return;
     }
     if (t.dataset.brief) {
@@ -1994,11 +2071,17 @@
     if (t.dataset.af) { af = t.dataset.af; alertsView(); return; }
     if (t.dataset.ack) { const a = alerts().find(x => x.id === t.dataset.ack); if (!a) return; S.alertState[a.id] = Object.assign({}, S.alertState[a.id], { s: 'seen' }); save(); render(); toast(`${machineName(a.m)} alert marked as seen`); return; }
     /* Service: open the booking panel on the machine's page, pick a mechanic's day, cancel, confirm, job done. */
-    const toSvc = () => setTimeout(() => { const e = $('svc-h'); if (e) e.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60);
-    if (t.dataset.bk) { bk = { key: t.dataset.bk, mech: '', date: '' }; jdOpen = ''; if (location.hash !== '#m-' + t.dataset.bk) location.hash = 'm-' + t.dataset.bk; else render(); toSvc(); return; }
+    if (t.dataset.bk) {
+      bk = { key: t.dataset.bk, mech: '', date: '' }; jdOpen = '';
+      const hash = '#m-' + bk.key;
+      if (location.hash === hash) render();
+      jumpToTab($('tab-service'), hash);
+      location.hash = hash;
+      return;
+    }
     if (t.dataset.pick) { const [mech, date] = t.dataset.pick.split('|'); bk.mech = mech; bk.date = date; render(); setTimeout(() => { const n = $('bk-note'); if (n) n.focus({ preventScroll: true }); n && n.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 60); return; }
     if (t.dataset.bkx) { bk = { key: '', mech: '', date: '' }; render(); return; }
-    if (t.dataset.jd) { jdOpen = t.dataset.jd; bk = { key: '', mech: '', date: '' }; render(); toSvc(); return; }
+    if (t.dataset.jd) { jdOpen = t.dataset.jd; bk = { key: '', mech: '', date: '' }; render(); jumpToTab($('tab-service')); return; }
     if (t.dataset.jdx) { jdOpen = ''; render(); return; }
     if (t.dataset.cf) { const j = S.jobs.find(x => x.id === t.dataset.cf); if (!j) return; j.conf = true; save(); render(); toast(`${j.id} confirmed for ${fd(pd(j.due))}`); return; }
     if (t.dataset.cx) {

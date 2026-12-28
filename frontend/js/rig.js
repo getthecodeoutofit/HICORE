@@ -501,12 +501,13 @@ window.Rig = (() => {
     const alert=archived||hybrid?'':summary(m)
     if($('rig-alert').textContent!==alert)$('rig-alert').textContent=alert
   }
-  function init(refresh){
+  function init(refresh,openReadings){
     redraw=refresh
     const menu=$('rig-sensor')
     $('rig-cards').addEventListener('click',event=>{
       const button=event.target.closest('button[data-channel]')
       if(!button)return
+      openReadings()
       menu.value=button.dataset.channel
       menu.dispatchEvent(new Event('change'))
       $('cht').scrollIntoView({block:'center'})
