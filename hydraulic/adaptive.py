@@ -321,6 +321,64 @@ def node1_evidence(values, z, profile, delta):
     return []
 
 
+def node1_transitions(values, times, z, profile):
+    """Short-range advisories and independently verified return to baseline."""
+    center, scale = np.asarray(profile['center']), np.asarray(profile['scale'])
+    residual = (z - center) / scale
+    residual[:, 3] *= -1
+    p = values[:, 6]
+    flow = interp(p, P['expected_flow']) * (1-center[1]*p/P['relief'])
+    factor = viscosity(center[0]+10*p/P['relief'])*flow/(P['viscosity'][0]*P['flow_ref'])
+    residual[:, 5] = np.minimum(residual[:, 5], (values[:, 5]/factor-center[5])/scale[5])
+    alerts = {}
+    # Project only a short, consistent rise at comparable load. Do not infer a
+    # slope from one spike, a step, a burst of queued samples or a load swing.
+    def rising(series, noise, warning):
+        x = series[-3:]
+        dt = np.diff(times[-3:])/1000
+        if min(dt) < 2 or max(dt) > 9 or np.ptp(p[-3:]) > 15:
+            return False
+        return bool(np.all(np.diff(x) > noise) and x[-1] < warning and
+                    x[-1] + 15*min(np.diff(x)/dt) >= warning)
+    heat, loss, dirt, level, vibration, restriction, _ = residual[-1]
+    if restriction >= 3 and rising(values[:, 5], .04, T[F[5]][0]):
+        alerts['filter'] = ['restriction']
+    if dirt >= 2 and max(heat, level) >= 1.5 and rising(values[:, 2], .15, T[F[2]][0]):
+        alerts['oil'] = ['contamination', 'heat' if heat >= level else 'level_loss']
+    ineff = 1-values[:, 1]/interp(p, P['expected_flow'])
+    steps = np.diff(residual[-3:, 4])
+    vibrating = vibration >= 1.5 and np.all((steps > .25) & (steps <= 4))
+    if (loss >= 1.5 and (vibrating or (heat >= 2 and restriction < 1.5))
+            and rising(ineff, .003, 1-T['pump_vol_eff_index'][0])):
+        alerts['pump'] = ['flow_loss', 'vibration' if vibrating else 'heat']
+    # A near-limit pump can cross before a three-point slope is available.
+    # Use a one-interval advisory only if independent signals agree and
+    # the load is steady. This is never a confirmed diagnosis by itself.
+    limit = 1 - T['pump_vol_eff_index'][0]
+    if (limit > ineff[-1] >= .9*limit and 2 <= (times[-1]-times[-2])/1000 <= 9
+            and 2*ineff[-1]-ineff[-2] >= limit and abs(p[-1]-p[-2]) < 5
+            and loss >= 1 and vibration >= 2 and heat > 0
+            and 1.5 <= residual[-1,4]-residual[-2,4] <= 4  # larger steps need persistence
+            and residual[-1,0] > residual[-2,0] and restriction < 1.5):
+        alerts['pump'] = ['flow_loss', 'vibration', 'heat']
+    critical = [T[F[0]][1]-10*p[-1]/P['relief'],
+                (1-T['pump_vol_eff_index'][1])*P['relief']/p[-1],
+                T[F[2]][1], T[F[3]][1], T[F[4]][1]-.5*p[-1]/P['relief'],
+                T[F[5]][1]/factor[-1]]
+    info = {}
+    for key, indices in {'pump': (1,4), 'filter': (5,), 'oil': (2,3,0)}.items():
+        ranks = [severity(dict(zip(F, row), pump_on=True,
+                               pump_vol_eff_index=1-ineff[j]), key)
+                 for j, row in enumerate(values)]
+        normal = (residual[:, indices] < 2).all(axis=1) & (np.array(ranks) == 0)
+        margin = max(float(residual[-1,i]*scale[i]) /
+                     max(scale[i], abs(critical[i]-center[i])) for i in indices)
+        info[key] = dict(normal=bool(normal[-1]), clean=bool(normal.all()),
+                         margin=max(0., min(1., margin)),
+                         persistent=bool(min(ranks[-2:]) > 0), watch=alerts.get(key))
+    return info
+
+
 def assess(batch, folder, previous=None, *, live=False):
     """Return durable state and a separate report, without issuing alerts."""
     last = batch[-1]
@@ -382,6 +440,7 @@ def assess(batch, folder, previous=None, *, live=False):
     pump_present = True
     if compact and mode == 'excavator':
         report['pump_watch'] = node1_evidence(values, z, profile, delta)
+        report['transition'] = node1_transitions(values, times, z, profile)
         # A trailing median can stay elevated after a valve transient ends.
         # Require ongoing loss and an independent symptom before confirming.
         current = (z[-1] - profile['center']) / profile['scale']
@@ -409,8 +468,22 @@ def assess(batch, folder, previous=None, *, live=False):
     drift = trends(profile, ts, delta)
     tracks = profile.setdefault('tracks', {})
     for k in PARTS:
-        report['components'][k] = component(tracks.setdefault(k, {}), ts, k, forecast, delta,
-                                             drift.get(k), present=k != 'pump' or pump_present)
+        track = tracks.setdefault(k, {})
+        signal = report.get('transition', {}).get(k)
+        present = k != 'pump' or pump_present
+        if signal:
+            present = present and not signal['normal']
+            if not signal['normal'] or signal['watch']:
+                track['disturbed'] = True
+            elif signal['clean'] and track.pop('disturbed', False):
+                # Re-evaluate from a complete clean window, retaining the learned
+                # baseline, service meter and the published score's rate limit.
+                for field in ('watch_until','smoothed','series','margin_windows','damage',
+                              'urgent_seen','urgent_updated','confirmed_windows','margin_ts'):
+                    track.pop(field, None)
+                track.update(adverse_s=0, status='healthy')
+        report['components'][k] = component(track, ts, k, forecast, delta,
+                                             drift.get(k), present=present)
     report['health_score'] = min(v['health_score'] for v in report['components'].values())
     if live:
         report['forecast'] = forecast
@@ -604,7 +677,7 @@ def live_forecast(batch, folder, previous=None):
         return state, out
 
     out = report['forecast']
-    out['model_version'] += '-cal3'
+    out['model_version'] += '-cal4' if 'transition' in report else '-cal3'
     # Keep real threshold warnings and their timestamps even during a transient.
     measured_only = infer(batch, folder, hold='Measured status')
     out['patterns'] = measured_only['patterns']
@@ -617,6 +690,9 @@ def live_forecast(batch, folder, previous=None):
         rul = {k: round(v, 2) for k, v in candidate['rul'].items()}
         probs = candidate['probabilities']
         watch = report.get('pump_watch') if key == 'pump' else None
+        signal = report.get('transition', {}).get(key)
+        if signal:
+            watch = signal['watch'] or watch
         measured_rank = levels.index(measured_only['components'][key]['status'])
         events = candidate['events']
         # A shared symptom alone cannot corroborate another component's alarm.
@@ -664,9 +740,27 @@ def live_forecast(batch, folder, previous=None):
         score = life_score(candidate['rul']['q50'], reference)
         if score is not None:
             raw_score = min(score, 100*(1-damage))
+            continuing = signal and measured_rank and 0 < last['observed_ms'] - track.get('advisory_ms', 0) <= MAX_GAP
+            if watch:
+                track['advisory_ms'] = last['observed_ms']
+            if signal and (signal['persistent'] or watch or continuing):
+                # Severity belongs to the measured channel, not the probability.
+                # Use the fraction of the calibrated operating margin consumed.
+                raw_score = min(raw_score, 100*(1-signal['margin']))
             prev = track.get('published')
             if prev and 0 < last['observed_ms']-prev[0] <= MAX_GAP:
                 step = (last['observed_ms']-prev[0])/3000
+                if signal:
+                    # Scores describe condition. Alert thresholds still act on
+                    # the very first reading. Require persistence for acceleration.
+                    if signal['normal'] and not signal['clean'] and not watch:
+                        raw_score = prev[1]
+                    elif signal['persistent'] or confirmed or watch or continuing:
+                        step *= 3
+                    elif signal['clean'] and raw_score > prev[1]:
+                        step *= 3
+                    if measured_rank and raw_score > prev[1]:
+                        raw_score = prev[1]
                 raw_score = float(np.clip(raw_score,prev[1]-step,prev[1]+step))
             track['published'] = [last['observed_ms'],raw_score]
             part['health_score'] = round(raw_score)

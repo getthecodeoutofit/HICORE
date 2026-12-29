@@ -286,7 +286,12 @@ class HorizonRisk(unittest.TestCase):
                 if p['trained']:
                     scores.append(p['health_score'])
                     self.assertEqual(p['health_score'],min(c['health_score'] for c in p['components'].values() if 'health_score' in c))
-            self.assertLessEqual(max(abs(b-a) for a,b in zip(scores,scores[1:])),2)
+            # Node 1 can now move one point per second under corroborated
+            # deterioration. The other four nodes retain their earlier cap.
+            steps = [abs(b-a) for a,b in zip(scores,scores[1:])]
+            self.assertLessEqual(max(steps), 5 if node == 1 else 2)
+            if node == 1:
+                self.assertGreater(max(steps), 2)
             pump = p['components']['pump']
             self.assertEqual(pump['status'],'critical')
             self.assertEqual(pump['evidence']['service']['hours'],0)
