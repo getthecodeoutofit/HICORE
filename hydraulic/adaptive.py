@@ -486,6 +486,7 @@ def assess(batch, folder, previous=None, *, live=False):
                                              drift.get(k), present=present)
     report['health_score'] = min(v['health_score'] for v in report['components'].values())
     if live:
+        report['approaching'] = approaching(times, z, profile)
         report['forecast'] = forecast
         report['offset'] = (values[-1] - adjusted[-1]).tolist()
     return state, report
@@ -494,10 +495,23 @@ def assess(batch, folder, previous=None, *, live=False):
 # Fleet inspection policy in operating hours. These are not failure labels.
 # A verified service record can supply (UTC completion ms, known hours at handoff).
 SERVICE_START = {}
+# Hours each part had worked when monitoring began, from the hour meter and service book.
+# {asset_id: {'pump': h, 'filter': h, 'oil': h}}. Leave a machine or part out when unknown.
+# Example hours for the four simulated excavators, approved 2026-12-30. Not from real machines.
+PART_HOURS = {
+    'hicore-node-2': {'pump': 2500, 'filter': 150, 'oil': 600},
+    'hicore-node-3': {'pump': 7200, 'filter': 420, 'oil': 1500},
+    'hicore-node-4': {'pump': 5400, 'filter': 650, 'oil': 900},
+    'hicore-node-5': {'pump': 8800, 'filter': 300, 'oil': 1900},
+}
 OIL_TARGET_H, OIL_UPPER_H = 250, 300
 # Bench and simulator inspection intervals, never component lifetimes.
 CHECK_TARGET_H = {'oil': OIL_TARGET_H, 'filter': 500, 'pump': 1000}
 CHECK_WINDOW_H = 8
+# Seconds of running time. Warn when a steady change would reach a limit this soon.
+AHEAD_S = 45
+# Time for hours, risks and score to agree with a limit that stays crossed.
+CATCH_UP_S = 20
 
 
 def running_ms(points, after):
@@ -587,16 +601,56 @@ def recent_confirmation(track, ts, patterns, confirmed):
     return None
 
 
-def deterioration(track, ts, key, change, profile, candidate, sustained, critical):
-    """Estimate consumed margin at a comparable load, using operating time only."""
-    center, scale = np.asarray(profile['center']), np.asarray(profile['scale'])
+def baseline_limits(center, level):
+    """Warning (0) or critical (1) limits in the coordinates of this machine's baseline."""
     p = max(80., center[6])
     load = p / P['relief']
     flow = interp(p, P['expected_flow']) * (1 - center[1]*load)
-    # Express the configured limits in the same coordinates as this machine's baseline.
-    limits = {0: T[F[0]][1]-10*load, 1: (1-T['pump_vol_eff_index'][1])/load,
-              2: T[F[2]][1], 3: T[F[3]][1], 4: T[F[4]][1]-.5*load,
-              5: T[F[5]][1]*46*P['flow_ref']/(flow*viscosity(center[0]+10*load))}
+    return {0: T[F[0]][level]-10*load, 1: (1-T['pump_vol_eff_index'][level])/load,
+            2: T[F[2]][level], 3: T[F[3]][level], 4: T[F[4]][level]-.5*load,
+            5: T[F[5]][level]*46*P['flow_ref']/(flow*viscosity(center[0]+10*load))}
+
+
+def approaching(times, z, profile):
+    """Parts whose load-corrected signal is moving steadily towards its warning limit.
+
+    One spike, a step or a load change cannot trigger this. Real wear over days moves far
+    too slowly to trigger it, so it only shortens the wait during a fast change.
+    """
+    if len(times) < 6:
+        return {}
+    center, scale = np.asarray(profile['center']), np.asarray(profile['scale'])
+    limits = baseline_limits(center, 0)
+    t = np.array(times, float) / 1000
+    a, b = np.triu_indices(len(t), 1)
+    found = {}
+    now = np.median(z[-3:], axis=0)
+    away = (now - center) / scale
+    away[3] *= -1
+    for key, indices in {'pump': (1, 4), 'filter': (5,), 'oil': (2, 0, 3)}.items():
+        for i in indices:
+            sign = -1 if i == 3 else 1
+            y = sign * z[:, i]
+            gap = sign * limits[i] - y[-1]
+            slopes = (y[b] - y[a]) / (t[b] - t[a])
+            slope = np.median(slopes)
+            # Nearly every pair of readings must agree on the direction.
+            if (away[i] < 1.5 or slope <= 0 or np.mean(slopes > 0) < .85
+                    or y[-3:].mean() - y[:3].mean() < 1.5 * scale[i] or gap > AHEAD_S * slope):
+                continue
+            # A worn pump and a blocked filter also heat the oil and disturb the flow.
+            if i == 0 and (away[1] >= 1.5 or away[4] >= 1.5 or away[5] >= 1.5):
+                continue
+            if i == 1 and away[5] >= 2 and away[4] < 1.5:
+                continue
+            found.setdefault(key, []).append(NAMES[i])
+    return found
+
+
+def deterioration(track, ts, key, change, profile, candidate, sustained, critical):
+    """Estimate consumed margin at a comparable load, using operating time only."""
+    center, scale = np.asarray(profile['center']), np.asarray(profile['scale'])
+    limits = baseline_limits(center, 1)
     indices = {'pump': (1,4), 'filter': (5,), 'oil': (2,3,0)}[key]
     supported = candidate['pattern_confirmed']
     if key == 'oil' and change[2] < 2 and change[3] < 2 and F[0] not in sustained:
@@ -624,16 +678,47 @@ def deterioration(track, ts, key, change, profile, candidate, sustained, critica
         # one window ahead. A threshold crossing still alerts immediately.
         reference = track.get('initial_hours') or 1.
         loss = max(0., 1.-candidate['rul']['q50']/reference)
-        target = min(.99, max(loss, level + min(level, rate)))
+        # Below .95 the 8 h risk stays under one half. Only a crossed limit or a
+        # confirmed failure pattern may call for an inspection now.
+        target = min(.95, max(loss, level + min(level, rate)))
         if critical:
             target = .99
-        damage = old + np.clip(target-old, -dt/300, dt/(90 if critical else 180))
+        # A limit crossed on two readings in a row is not noise. Let the hours catch up.
+        held = track['critical_s'] = track.get('critical_s', 0) + dt if critical else 0
+        # Readings that hover at the limit must not make the forecast swing back.
+        if target < old and level >= .8:
+            target = old
+        damage = old + np.clip(target-old, -dt/300, dt/(CATCH_UP_S if held >= 5 else 90))
     elif track['clear_s'] >= 60 or level < .05:
         damage = max(0., old - dt/180)
     else:
         damage = old
     track['damage'] = round(float(damage), 6)
     return track['damage']
+
+
+def aged(candidate, key, asset, meter, reference):
+    """Remaining life of a part that has already worked a known number of hours.
+
+    Life is uniform over the configured range. Surviving so far rules out shorter lives.
+    A measured loss of condition shortens what is left. Never lengthens the learned estimate.
+    """
+    prior = PART_HOURS.get(asset, {}).get(key)
+    if prior is None:
+        return candidate, None
+    used = prior + meter['ms'] / 3600000
+    low, high = P['operating'][key + '_life_h']
+    first = max(low, used)
+    # A part past the range is overdue, not certain to fail in the next hour.
+    width = max(high - first, .05 * high)
+    keep = max(.001, min(1., candidate['rul']['q50'] / reference)) if reference else 1.
+    raw = candidate['rul']
+    rul = {q: min(raw[q], (first - used + v * width) * keep)
+           for q, v in (('q10', .1), ('q50', .5), ('q90', .9))}
+    probs = {str(h): max(candidate['probabilities'][str(h)],
+                         min(1., max(0., (h / keep - (first - used)) / width)))
+             for h in P['horizons']}
+    return dict(candidate, rul=rul, probabilities=probs), used
 
 
 def horizon_curve(candidate, damage):
@@ -693,6 +778,8 @@ def live_forecast(batch, folder, previous=None):
         signal = report.get('transition', {}).get(key)
         if signal:
             watch = signal['watch'] or watch
+        else:
+            watch = report['approaching'].get(key) or watch
         measured_rank = levels.index(measured_only['components'][key]['status'])
         events = candidate['events']
         # A shared symptom alone cannot corroborate another component's alarm.
@@ -732,6 +819,10 @@ def live_forecast(batch, folder, previous=None):
         rul, probs = horizon_curve(candidate, damage)
         if damage:
             rank = max(rank, 2 if probs['8'] >= .5 else int(probs['50'] >= .5))
+        # Hours worked change the estimate, never the alarm. Alarms follow the readings.
+        older, used = aged(candidate, key, last['asset_id'], meter, track.get('initial_hours'))
+        if used is not None:
+            rul, probs = horizon_curve(older, damage)
         limit = min((v['hours'] for v in events.values()), default=250) if rank else max(P['horizons'])
         timing = ('inspect' if rank == 2 else 'withheld' if rul['q50'] > limit or
                   (rank and not confirmed and probs['50'] < .5) else 'estimate')
@@ -747,9 +838,14 @@ def live_forecast(batch, folder, previous=None):
                 # Severity belongs to the measured channel, not the probability.
                 # Use the fraction of the calibrated operating margin consumed.
                 raw_score = min(raw_score, 100*(1-signal['margin']))
+            # The score must agree with the status shown beside it.
+            raw_score = min(raw_score, {0: 100, 1: 79, 2: 39}[rank])
             prev = track.get('published')
             if prev and 0 < last['observed_ms']-prev[0] <= MAX_GAP:
                 step = (last['observed_ms']-prev[0])/3000
+                if raw_score < prev[1] and not signal and rank:
+                    # The same rate as Node 1, one point a second.
+                    step *= 3
                 if signal:
                     # Scores describe condition. Alert thresholds still act on
                     # the very first reading. Require persistence for acceleration.
@@ -765,6 +861,8 @@ def live_forecast(batch, folder, previous=None):
             track['published'] = [last['observed_ms'],raw_score]
             part['health_score'] = round(raw_score)
         plan = service_plan(meter, key, rank, rul['q50'])
+        if used is not None:
+            plan['used_h'] = round(used, 1)
         if plan['due']:
             rank = max(rank, 1)
         part['evidence'] = dict(service=plan, score_basis='calibrated_condition', baseline_hours=reference,
