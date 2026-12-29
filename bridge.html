@@ -42,12 +42,12 @@ button{font:inherit;font-size:14px;font-weight:650;cursor:pointer;color:#153746;
 <body>
 <header><nav><div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#75e3c5" d="M2 5l7-3v11h14V5l7-3v25l-7 3V19H9v8l-7 3z"/><path fill="#101f2c" d="m16 11 4 5-4 5-4-5z"/></svg>HICORE <span>NODE 1 / SEVEN</span></div><a href="https://hicore.vercel.app/#m-hicore-node-1">Dashboard ↗</a></nav></header>
 <main>
-<div class="title"><div><h1>USB sensor bridge</h1><p>The ESP32 checks network time over Wi-Fi and publishes every five seconds. USB can supply server time or relay readings when CAN is unavailable.</p></div><div class="clockBar"><button id="timeStatus" type="button">Checking HICORE time…</button><button id="all" disabled>Disconnect all</button></div></div>
+<div class="title"><div><h1>USB sensor bridge</h1><p>The ESP32 checks network time over Wi-Fi and publishes every five seconds. Connecting both boards automatically forwards fresh Uno readings to the ESP32 when CAN is unavailable. An armed gateway sends them to AWS.</p></div><div class="clockBar"><button id="timeStatus" type="button">Checking HICORE time…</button><button id="all" disabled>Disconnect all</button></div></div>
 <p class="warn" id="warning" role="alert" hidden></p>
 <section aria-label="Connection path">
 <div class="ports">
 <div class="unit"><div class="row"><svg viewBox="0 0 32 32"><rect x="2" y="5" width="28" height="22" rx="4"/><path d="M8 9h16M8 23h16M2 13h7v6H2m12-6h9v6h-9z"/></svg><span class="chip" id="unoState">Offline</span></div><div><h2>01 &nbsp;Arduino Uno</h2><p id="unoInfo">Select the Uno COM port for the five raw sensors.</p></div><button id="uno">Connect Uno</button></div>
-<div class="unit"><div class="row"><svg viewBox="0 0 32 32"><rect x="6" y="6" width="20" height="20" rx="3"/><path d="M11 11h10v10H11zM11 2v4m5-4v4m5-4v4M11 26v4m5-4v4m5-4v4M2 11h4m-4 5h4m-4 5h4m20-10h4m-4 5h4m-4 5h4"/></svg><span class="chip" id="espState">Offline</span></div><div><h2>02 &nbsp;ESP32 gateway</h2><p id="espInfo">Select the WROOM COM port for calibration and publishing.</p></div><button id="esp">Connect ESP32</button></div>
+<div class="unit"><div class="row"><svg viewBox="0 0 32 32"><rect x="6" y="6" width="20" height="20" rx="3"/><path d="M11 11h10v10H11zM11 2v4m5-4v4m5-4v4M11 26v4m5-4v4m5-4v4M2 11h4m-4 5h4m-4 5h4m20-10h4m-4 5h4m-4 5h4"/></svg><span class="chip" id="espState">Offline</span></div><div><h2>02 &nbsp;ESP32 gateway</h2><p id="espInfo">Select the WROOM COM port for calibration and publishing.</p><p id="ledInfo">LED outputs available with v20.6</p></div><button id="esp">Connect ESP32</button></div>
 <div class="unit"><div class="row"><svg viewBox="0 0 32 32"><path d="M10 25H8a6 6 0 0 1-1-12 9 9 0 0 1 18-1 7 7 0 0 1 0 13h-3m-6 3V14m-5 5 5-5 5 5"/></svg><span class="chip" id="awsState">Unverified</span></div><div><h2>03 &nbsp;AWS IoT</h2><p id="awsInfo">Waiting for a publish acknowledgement from the ESP32.</p></div><div class="cloudnote" id="ack">No acknowledgement yet</div></div>
 </div>
 <div class="relay"><div aria-live="polite"><h3 id="route">Waiting for boards</h3><p id="explain">Connect two different ports at 115200 baud.</p></div><button class="primary" id="relay" aria-pressed="false" disabled>Enable fallback</button></div>
@@ -96,7 +96,7 @@ button{font:inherit;font-size:14px;font-weight:650;cursor:pointer;color:#153746;
 <details><summary>Setup and troubleshooting</summary>
 <ol><li>Use desktop Chrome or Edge over HTTPS or localhost. Use the v20 gateway for pressure controls. Keep the Wi-Fi settings, device certificate and private key on the ESP32.</li>
 <li>Connect both data cables. Identify each COM port in Device Manager and choose it in the browser. Close every serial terminal using either port.</li>
-<li>Click Enable fallback. Keep this tab open and the PC awake. The browser exchanges freshness tickets, validated sensor packets and pressure settings. It cannot switch the pump or configure Wi-Fi.</li>
+<li>Fallback starts automatically after both boards are verified. Use Disable fallback to stop USB forwarding. Keep this tab open and the PC awake. The browser exchanges freshness tickets, validated sensor packets and pressure settings. It cannot switch the pump or configure Wi-Fi.</li>
 <li>CAN has priority. If no complete CAN exchange arrives, the ESP32 requests USB data in SENSORS mode. Missing probes stay missing. Check the wiring separately.</li>
 <li>Local only means the ESP32 lacks cloud configuration. A broker acknowledgement confirms MQTT delivery, not model acceptance. Open the dashboard to check stored results.</li>
 <li>Disable fallback or disconnect to stop USB relay. This does not stop the pump, CAN or the ESP32's configured publisher.</li></ol></details>
@@ -172,6 +172,7 @@ const units=['°C','L/min','ADC','µs','mm/s'], calibrated=['°C','L/min','ISO',
 const recent=(a,ms=2600)=>!!a&&mono()-a.time>=0&&mono()-a.time<ms;
 let serverRef;
 const at=()=>usableRef(serverRef)?new Date(serverRef.epoch+mono()-serverRef.mid).toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour12:false}):'+'+Math.floor(mono()/1000)+'s';
+let panel,manualStop=false;
 let delivery,level,raw,reading,beat,ack,enabled=false,sent=0,accepted=0,acks=0,requests=new Map(),lastIssue='';
 const supported=window.isSecureContext && !!navigator.serial;
 function log(s){const li=document.createElement('li'),t=document.createElement('time');t.textContent=at();li.append(t,document.createTextNode(s));$('events').prepend(li);while($('events').children.length>35)$('events').lastChild.remove()}
@@ -201,7 +202,12 @@ function stopRelay(){enabled=false;requests.clear()}
 function send(key,line){
  const p=ports[key],queued=mono();
  if(!p||p.closing)return Promise.resolve(false);
- const write=()=>ports[key]===p&&mono()-queued<500?writeLine(key,line):false;
+ const write=()=>{
+   if(ports[key]!==p||mono()-queued>=500)return false;
+   if((key==='uno'||line.startsWith('HC16U:'))&&
+     (!enabled||!recent(beat,1500)||!['WAIT','USB'].includes(beat.route)||!recent(raw)))return false;
+   return writeLine(key,line);
+ };
  return p.queue=(p.queue||Promise.resolve()).then(write,write);
 }
 async function writeLine(key,line){
@@ -210,7 +216,7 @@ async function writeLine(key,line){
  p.writing=true;
  let writer;
  try{writer=p.port.writable.getWriter();await writer.write(encoder.encode(line+'\n'));return true}
- catch{stopRelay();warn('USB write failed. Reconnect both boards.');return false}
+ catch{manualStop=true;stopRelay();warn('USB write failed. Reconnect both boards.');return false}
  finally{writer?.releaseLock();p.writing=false}
 }
 function verify(p){
@@ -265,7 +271,7 @@ function line(p,s){
      return;
    }
    if(p.verified && s.startsWith('AWS JSON ')){
-     p.build='20.5';
+     p.build=p.build||'20.5';
      p.json=null;
      try{
        const x=JSON.parse(s.slice(9)), keys=['ts_epoch_ms','oil_temp_c','flow_lpm','oil_cleanliness_iso4um','oil_level_pct','vibration_rms_mms','filter_dp_bar','pump_dp_bar'];
@@ -316,11 +322,19 @@ function line(p,s){
      const [seq,f,w]=s.slice(6).split(',');
      applied={time:mono(),seq:+seq,f,w};draw();return
    }
+   const lamps=/^HC26L:(\d{1,2}),([01]),([01])$/.exec(s);
+   if(p.verified&&lamps&&+lamps[1]<=15){
+     p.build='20.6';panel={time:mono(),bits:+lamps[1],running:+lamps[2],complete:+lamps[3]};
+     draw();return
+   }
    const msg=/^HC16E:([0-9A-F]{8}),(WAIT|CAN|USB|MODE),(ARMED|LOCAL|PAUSED)$/.exec(s);
    if(msg){
      verify(p);
      if(beat?.route!==msg[2])log(({WAIT:'No complete CAN exchange.',CAN:'CAN active. USB relay on standby.',USB:'USB readings accepted by gateway.',MODE:'Select SENSORS mode to use USB.'})[msg[2]]);
      beat={time:mono(),route:msg[2],mode:msg[3]};
+     if(!manualStop&&!enabled&&ports.uno?.verified&&!ports.uno.closing&&recent(raw)&&beat.route!=='MODE'){
+       enabled=true;log('Automatic USB fallback ready. CAN has priority.')
+     }
      if(msg[1]==='00000000'){requests.clear()}
      else if(enabled&&recent(raw)&&['WAIT','USB'].includes(beat.route)){
        for(const [key,stamp] of requests)if(!recent(stamp,1600))requests.delete(key);
@@ -353,7 +367,7 @@ function line(p,s){
 }
 async function closePort(p){
  if(!p||p.closing)return;
- p.closing=true;stopRelay();
+ p.closing=true;stopRelay();if(p.key==='esp')panel=null;
  if(p.key==='esp'){put('packetTime','Waiting for v20.5');put('packet','No confirmed payload in this session.');put('clockNote','');put('indiaMsg','');delivery=level=beat=reading=ack=pressureBeat=applied=null}else raw=null;
  draw();
  try{await p.reader?.cancel()}catch{}
@@ -470,6 +484,11 @@ function draw(){
    chip(key+'State',!p?'Offline':fresh?'Verified':p.verified?'Stale':'Detecting',fresh?'ok':p?'warn':'');
    put(key+'Info',!p?(key==='uno'?'Select the Uno COM port for the five raw sensors.':'Select the WROOM COM port for calibration and publishing.'):fresh?(key==='uno'?'Sample '+raw.seq+' · 115200 baud':(p.build?'v'+p.build:p.legacy?'Upgrade required':p.clockVersion?'USB clock supported':connected?'Gateway':'USB')+' · '+({LOCAL:'Local only',ARMED:'Publisher armed',PAUSED:'Publisher paused'})[beat.mode]):recent(p,5500)?'Waiting for the board to start…':'No fresh data. Check the sketch and USB cable.');
  }
+ if(recent(panel,2000)&&recent(beat,1800)){
+   const b=panel.bits;
+   const verdict=b&2?'Red · critical':b&8?'Yellow · warning':b&4?'Green · healthy':panel.complete?'Awaiting verdict':'Waiting for complete readings under load';
+   put('ledInfo',panel.running?'LED outputs · Blue '+(b&1?'on':'off')+' · '+verdict:'LED task unavailable. Restart gateway.');
+ }else put('ledInfo',ports.esp?.build==='20.6'?'Waiting for LED status':'LED outputs available with v20.6');
  $('all').disabled=!Object.keys(ports).length;
  $('relay').disabled=!enabled&&(!ready||beat.route==='MODE');
  $('relay').setAttribute('aria-pressed',String(enabled));put('relay',enabled?'Disable fallback':'Enable fallback');
@@ -478,6 +497,7 @@ function draw(){
  let headline='Waiting for boards',note='Select two different ports at 115200 baud.';
  if(route==='CAN'){headline='CAN connected';note=enabled?'USB is on standby. CAN has priority.':'Enable fallback to cover a CAN interruption.'}
  else if(route==='MODE'){headline='USB fallback unavailable';note='The ESP32 must be in SENSORS mode.'}
+ else if(ready&&beat.mode!=='ARMED'){headline=active?'USB fallback active':'USB available';note=beat.mode==='LOCAL'?'Local only. Check credentials in Node1Settings.h.':'Publisher paused. Send AUTO from the ESP32 Serial Monitor to resume.'}
  else if(!ready&&enabled){headline='Relay suspended';note='Waiting for fresh packets from both boards.'}
  else if(ready){headline=!enabled?'Ready for USB fallback':active?'USB fallback active':'Waiting for the ESP32';note=!enabled?'CAN is unavailable. Enable the bridge to forward fresh Uno samples.':active?'The ESP32 is processing Uno readings. Keep this tab open.':'Synchronizing the boards. Stale packets are discarded.'}
  put('route',headline);put('explain',note);
@@ -499,7 +519,7 @@ function draw(){
  put('ack',ack?'Last ACK · '+ack.clock:'No acknowledgement yet');
  if(recent(delivery,11000)&&cloud==='ARMED'){
    const z=delivery;
-   const detail={WIFI_WAIT:'Check Wi-Fi name, password and 2.4 GHz coverage.',NTP_WAIT:ports.esp?.legacy?'Gateway update required for USB time.':ports.esp?.synced?'Clock confirmed. Waiting for MQTT.':ports.esp?.tries>=3?'No USB clock reply. See ESP32 clock below.':usableRef(serverRef)?'Waiting for the ESP32 to confirm time.':pendingClock?'Checking the HICORE clock…':'Waiting for time. See ESP32 clock below.',MQTT_CONNECT:'Connecting to AWS IoT on '+z.port,CONNECT_FAIL:'MQTT '+z.mqtt+' · TLS '+z.tls+' · check certificate and network.',LINK_FAIL:'Connection lost. Retrying.',PUBLISH_FAIL:'Sending again with the same timestamp.',ENCODE_FAIL:'Check serial output for payload errors.',CONNECTED:'Connected. Waiting for first publish.'};
+   const detail={WIFI_WAIT:'Check Wi-Fi name, password and 2.4 GHz coverage.',NTP_WAIT:ports.esp?.legacy?'Gateway update required for USB time.':ports.esp?.synced?'Clock confirmed. Waiting for MQTT.':ports.esp?.tries>=3?'No USB clock reply. See ESP32 clock below.':usableRef(serverRef)?'Waiting for the ESP32 to confirm time.':pendingClock?'Checking the HICORE clock…':'Waiting for time. See ESP32 clock below.',MQTT_CONNECT:'Connecting to AWS IoT on '+z.port,CONNECT_FAIL:'MQTT '+z.mqtt+' · TLS '+z.tls+' · check certificate and network.',LINK_FAIL:'Connection lost. Retrying.',PUBLISH_FAIL:'Sending again with the same timestamp.',ENCODE_FAIL:'Check serial output for payload errors.',CONNECTED:route==='WAIT'?'Connected to AWS. Waiting for sensor data from CAN or USB.':'Connected. Waiting for first publish.'};
    if(detail[z.state]&&(!confirmed||delivery.time>ack.time)){
      chip('awsState',z.state.replaceAll('_',' '),'warn');put('awsInfo',detail[z.state]);
    }
@@ -518,7 +538,7 @@ function draw(){
  $('fill').style.height=(pct??0)+'%';
  put('depth',gap==null?'No valid echo':'Gap '+gap.toFixed(2)+' cm'+(pair?.height!=null?' · Depth '+pair.height.toFixed(2)+' cm':''));
  put('basis',gap==null?'Waiting for echo':pct==null?'Outside tank marks':!pair?(fromCan?'Tank level returned over CAN':'Uno preview · estimated marks'):provisional?'Provisional · verify tank marks':'Using saved tank marks');
- put('guide',!pair?'Connect the ESP32 to see its saved calibration.':provisional||pct==null?'On the ESP32 serial monitor send PAUSE, then TEN at 10% and FULL at the full mark. Send AUTO to resume.':'Percentage measures height between the two marks.');
+ put('guide',!pair?(ports.esp?.verified?(!recent(beat,1800)?'ESP32 data is stale. Check the USB port.':!enabled&&route==='WAIT'?'ESP32 connected. Enable fallback to receive tank readings.':'ESP32 connected. Waiting for a matching tank reading.'):'Connect the ESP32 to see its saved calibration.'):provisional||pct==null?'On the ESP32 serial monitor send PAUSE, then TEN at 10% and FULL at the full mark. Send AUTO to resume.':'Percentage measures height between the two marks.');
  put('sim',custom?'Custom filter simulation selected. Check the ESP32 confirmation above.':(pair?pair.source==='idle':recent(raw)&&raw.idle)?'No flow pulses · both pressure defaults are simulated at 0 bar.':pair?'Pressure values are simulated.':'');
  cells.forEach(([a,b],i)=>{showCell(a,live[i],units[i]??'bar · sim');showCell(b,current?reading.values[i]:null,calibrated[i])})
 }
@@ -622,7 +642,7 @@ window.addEventListener('online',()=>{if(!usableRef(serverRef))prepareTime(true)
 window.addEventListener('pageshow',e=>{if(e.persisted)prepareTime(true)});
 for(const k of Object.keys(boards))$(k).onclick=()=>choose(k);
 $('all').onclick=()=>Object.values(ports).forEach(closePort);
-$('relay').onclick=()=>{if(enabled)stopRelay();else enabled=true;log(enabled?'Automatic USB fallback enabled.':'Automatic USB fallback disabled.');draw()};
+$('relay').onclick=()=>{manualStop=enabled;if(enabled)stopRelay();else enabled=true;log(enabled?'Automatic USB fallback enabled.':'Automatic USB fallback disabled.');draw()};
 if(supported)navigator.serial.addEventListener('disconnect',e=>{const p=Object.values(ports).find(p=>p.port===e.target);if(p)closePort(p)});
 else warn('Web Serial is unavailable. Open this page in desktop Chrome or Edge over HTTPS or localhost.');
 window.addEventListener('pagehide',()=>Object.values(ports).forEach(closePort));
