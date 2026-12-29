@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HICORE: early warning for excavators</title>
+<meta name="description" content="Excavators ask for help before they break. HICORE hears them.">
+<meta name="theme-color" content="#062a33">
+<link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="pitch.css">
+</head>
+<body data-tone="dark">
+<canvas id="gl" aria-hidden="true"></canvas>
+<div id="still" aria-hidden="true"></div>
+<div id="shade" aria-hidden="true"></div>
+
+<main id="deck" aria-live="polite">
+
+<section data-id="open" data-name="Title" class="left">
+  <h1 class="h xl"><span>Excavators ask</span><span>for help before</span><span>they break.</span></h1>
+  <p class="p big" style="--d:.7s">HICORE hears them.</p>
+  <p class="hint" style="--d:1.5s"><kbd>→</kbd><span class="k">Press the right arrow to begin</span><span class="tp">Tap to begin</span></p>
+</section>
+
+<section data-id="rush" data-name="9:10 am" data-steps="2" class="left alt">
+  <p class="clock"><b>9:10</b> am</p>
+  <h2 class="h l" data-s="0" data-until="0"><span>The whole city</span><span>is on the road.</span></h2>
+  <h2 class="h l" data-s="1"><span>One excavator</span><span>stops.</span></h2>
+  <p class="p" data-s="0" data-until="0">At this hour ten kilometres take 34 minutes. In the middle of it, a new metro line is being built.</p>
+  <p class="p" data-s="1">Last evening it was working. Nobody said anything was wrong, because nobody knew.</p>
+  <p class="src" data-s="0" data-until="0">Chennai, morning rush hour, 2025: TomTom Traffic Index</p>
+</section>
+
+<section data-id="chain" data-name="Everything waits" data-steps="4" class="left top alt">
+  <h2 class="h l falls"><span data-s="0">No hole.</span><span data-s="1">No pillar.</span><span data-s="2">No track.</span><span data-s="3">No train.</span></h2>
+  <p class="p" data-s="0" data-until="0">Six lorries stand in line for earth that isn’t coming.</p>
+  <p class="p" data-s="1" data-until="1">The crane holds a steel cage with nowhere to put it. The concrete has two hours, then it is waste.</p>
+  <p class="p" data-s="2" data-until="2">The machine that lays the track can’t cross a gap with no pillar in it.</p>
+  <div class="meter" data-s="3"><b class="num" id="meter">₹0</b><p class="p">a day, for everything that waits</p></div>
+  <p class="src" data-s="1" data-until="1">Two hours from mixing: Indian Standard 4926, ready-mixed concrete</p>
+  <p class="src" data-s="3">Our estimate: one excavator, six lorries, a crane and thirty people</p>
+  <div class="pin lab w" id="w-lorry"><span>Six lorries, waiting</span></div><div class="pin lab w" id="w-crane"><span>Crane, waiting</span></div><div class="pin lab w" id="w-mix"><span>Concrete, two hours left</span></div><div class="pin lab w" id="w-girder"><span>Nowhere to go</span></div><div class="pin lab w" id="w-gap"><span>One missing pillar</span></div>
+</section>
+
+<section data-id="stuck" data-name="Nobody can move it" data-steps="3" class="left top alt">
+  <p class="clock" id="lapse"><b>9:10</b> am</p>
+  <h2 class="h l" data-s="0" data-until="0"><span>And nobody</span><span>can take it away.</span></h2>
+  <h2 class="h l" data-s="1" data-until="1"><span>Then it takes</span><span>the road with it.</span></h2>
+  <h2 class="h l" data-s="2"><span>It has</span><span>happened here.</span></h2>
+  <p class="p" data-s="0" data-until="0">Trailers are kept off roads like this from 7 in the morning until 9 at night.</p>
+  <p class="p" data-s="1" data-until="1">One lane closes for the trailer. Everyone behind it waits as well.</p>
+  <ul class="news" data-s="2">
+    <li><b>22 July 2025, Nungambakkam</b>A metro building machine broke down on the road. Traffic crawled for hours.</li>
+    <li><b>10 July 2026, Dr Radhakrishnan Salai</b>A giant crane for metro work stopped mid-road in the morning rush.</li>
+  </ul>
+  <p class="src" data-s="0" data-until="0">Chennai police order for main roads, April 2025: DT Next</p>
+  <p class="src" data-s="2">Reported by LiveChennai</p>
+  <div class="pin lab w" id="w-bed"><span>One lane closed</span></div>
+</section>
+
+<section data-id="bill" data-name="The bill" data-steps="3" class="left top narrow">
+  <h2 class="h l"><span>Then the bill</span><span>arrives.</span></h2>
+  <p class="p big" data-s="2"><b class="num mg">₹1,87,000</b> more, for the same pump. And that is only the owner’s part.</p>
+  <p class="src">Main pump of a 20-tonne excavator. Our estimate, from Indian supplier listings.</p>
+  <div class="pin tag" id="t-early"><b class="num">₹78,000</b><span>caught early<br>one day stopped</span></div>
+  <div class="pin tag" id="t-late" data-s="1"><b class="num">₹2,65,000</b><span>after it breaks<br>five days stopped</span></div>
+</section>
+
+<section data-id="signs" data-name="It had been asking" data-steps="3" class="full">
+  <h2 class="h m"><span>It had been asking for help for days.</span></h2>
+  <figure class="chart" id="c1" role="img" aria-label="Rough spells of a pump over ten working days: none on day 1, one on day 2, growing to nine on day 9, then failure on day 10"></figure>
+  <p class="p" data-s="1" data-until="1">Each dot is one <b>rough spell</b>: a few minutes when the pump shakes or leaks more than it normally does, then settles. So nobody noticed.</p>
+  <p class="p" data-s="2">No single dot is an alarm. <b>The pattern is.</b></p>
+  <p class="src">One example, simulated. This pump lasted ten working days from its first signs; others take weeks. Ten is not a limit.</p>
+</section>
+
+<section data-id="inside" data-name="Inside the machine" data-steps="7" class="left">
+  <h2 class="h l" data-s="0" data-until="0"><span>The pump is</span><span>the heart.</span><span class="mg">The oil is</span><span class="mg">its blood.</span></h2>
+  <ul class="key" data-s="0" data-until="0"><li class="k1">Out to the arm, under pressure</li><li class="k2">Back through the cooler and the filter</li><li class="k3">Thin: the pump’s leakage, and oil for the levers</li></ul>
+  <h2 class="h s" data-s="1"><span>Five places where</span><span>a breakdown begins</span></h2>
+  <ol class="five">
+    <li data-s="1"><b>Tank</b><p>Dust and water get into the oil. 8&nbsp;in&nbsp;10 hydraulic failures are traced to dirty oil.</p></li>
+    <li data-s="2"><b>Suction hose</b><p>A clamp works loose, and the pump swallows air.</p></li>
+    <li data-s="3"><b>Pump</b><p>Its faces wear, and oil leaks inside where nobody can see it.</p></li>
+    <li data-s="4"><b>Cooler</b><p>Dust closes it. The oil runs hot, and too thin to protect anything.</p></li>
+    <li data-s="5"><b>Filter</b><p>It fills up. Then the dirty oil goes round it.</p></li>
+  </ol>
+  <p class="p big" data-s="6">Any one of them can stop the road.</p>
+  <p class="src" data-s="1" data-until="1">One large maker counts 75 to 85 in every 100. Source: see the notes.</p>
+  <div class="pin lab n" id="i-1"><span>Tank</span></div><div class="pin lab n" id="i-2"><span>Suction hose</span></div><div class="pin lab n" id="i-3"><span>Pump</span></div><div class="pin lab n" id="i-4"><span>Cooler</span></div><div class="pin lab n" id="i-5"><span>Filter</span></div>
+</section>
+
+<section data-id="unit" data-name="HICORE" data-steps="4" class="left">
+  <h2 class="h l"><span>HICORE takes</span><span>its pulse,</span><span>all day.</span></h2>
+  <ol class="beats">
+    <li><b>Fits</b> the excavator you already own</li>
+    <li data-s="1"><b>Listens</b> to the pump and the oil</li>
+    <li data-s="2"><b>Learns</b> what is normal for this one machine</li>
+    <li data-s="3"><b>Warns</b> days before it breaks</li>
+  </ol>
+  <div class="pin phone" id="ph" data-s="3" aria-label="The owner’s phone: plan a repair, the pump is wearing out"><i></i><svg class="ico" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21"/><path d="M24 12v13l8 5"/></svg><b>Plan a repair</b><p>SEM-0003: the pump is wearing out</p><em>Book a mechanic</em></div>
+</section>
+
+<section data-id="same" data-name="Same ten days" data-steps="3" class="full">
+  <h2 class="h m"><span>Same ten days. This time, someone is listening.</span></h2>
+  <figure class="chart" id="c2" role="img" aria-label="The same ten days with HICORE: plan a repair on day 4, act now on day 7, failure would have come on day 10"></figure>
+  <p class="src">The same simulated example. Across our whole test, half the warnings came 13 days ahead or more.</p>
+</section>
+
+<section data-id="quiet" data-name="A quiet night" data-steps="2" class="left alt">
+  <p class="clock" data-s="0" data-until="0"><b>11:30</b> pm</p>
+  <p class="clock" data-s="1"><b>9:10</b> am</p>
+  <h2 class="h l" data-s="0" data-until="0"><span>Mended on a</span><span>quiet night.</span></h2>
+  <h2 class="h l" data-s="1"><span>By morning,</span><span>nobody noticed.</span></h2>
+  <p class="p" data-s="0" data-until="0">The part was ready. The mechanic was booked. The road was empty.</p>
+  <p class="p" data-s="1">The hole gets dug. The lorries roll. The city goes to work.</p>
+</section>
+
+<section data-id="live" data-name="The working product" data-steps="4" class="stage">
+  <div class="side">
+    <h2 class="h s"><span>The owner asks.</span><span>HICORE answers.</span></h2>
+    <ol class="asks"><li data-s="1">Which machine?</li><li data-s="2">How long do I have?</li><li data-s="3">What does waiting cost?</li></ol>
+    <p class="tip">This is the real dashboard. Click anywhere in it.</p>
+  </div>
+  <div class="lap" id="lap"><div class="scr"></div></div>
+</section>
+
+<section data-id="team" data-name="Three people" data-steps="4" class="stage tri">
+  <h2 class="h s"><span>Three people. One truth.</span></h2>
+  <div class="devs">
+    <figure class="dev wide" data-w="site"><div class="scr"></div><figcaption><b>Site manager</b> taps what the operator noticed</figcaption></figure>
+    <figure class="dev wide" data-w="own"><div class="scr"></div><figcaption><b>Owner</b> sees it at once</figcaption></figure>
+    <figure class="dev tall" data-w="mech"><div class="scr"></div><figcaption><b>Mechanic</b> arrives knowing what is wrong</figcaption></figure>
+  </div>
+</section>
+
+<section data-id="rig" data-name="The prototype" data-steps="2" class="left top">
+  <h2 class="h m"><span>The prototype, at&nbsp;work.</span><span class="mg">Give&nbsp;it&nbsp;a&nbsp;fault. Or&nbsp;two.</span></h2>
+  <div class="bench" data-s="1">
+    <div class="verdict" id="vd" data-v="ok"><i></i><div><b>Normal</b><span>Everything is as it should be</span></div></div>
+    <div class="dials" id="dials"></div>
+    <div class="acts" id="acts"></div>
+  </div>
+  <p class="src">An animated copy of our working prototype, judged by the same rules</p>
+</section>
+
+<section data-id="proof" data-name="Proof" data-steps="4" class="left top alt">
+  <h2 class="h l" data-s="0" data-until="0"><span>373 machines</span><span>HICORE had</span><span>never met.</span></h2>
+  <h2 class="h l" data-s="1" data-until="1"><span>We hid a fault</span><span>in <i class="fl">185</i> of them.</span></h2>
+  <h2 class="h l" data-s="2" data-until="2"><span>It found <i class="mg">183.</i></span><span>And never</span><span>cried wolf.</span></h2>
+  <h2 class="h l" data-s="3"><span>Two faults</span><span>at once?</span><span class="mg">It names both.</span></h2>
+  <p class="p" data-s="0" data-until="0">Simulated excavators of three sizes on seven kinds of site, 30 days each. None of them was used to teach it.</p>
+  <p class="p" data-s="1" data-until="1">A slowly growing fault, one of seven kinds. The other 188 stayed healthy, to see if it keeps quiet.</p>
+  <p class="p" data-s="2" data-until="2">No false alarm on the 188 healthy ones. Half the warnings came 13 days ahead or more.</p>
+  <p class="p" data-s="3">Machines rarely fail in one way only. With two faults growing side by side, it named both on 9 days in 10.</p>
+  <p class="src">Simulated machines. A real one is next.</p>
+</section>
+
+<section data-id="edge" data-name="Why HICORE" data-steps="2" class="left alt">
+  <h2 class="h l" data-s="0" data-until="0"><span>Trackers tell you</span><span>where it is.</span></h2>
+  <h2 class="h l" data-s="1"><span>HICORE tells you</span><span class="lg">how it is.</span></h2>
+  <p class="p" data-s="0" data-until="0">Most new machines come with a tracker. It sends the place, the hours and the fuel, and a code once something is already wrong.</p>
+  <p class="p" data-s="1">The oil and the pump, all day, on any make. The answer comes in days left and in your currency, not in codes.</p>
+  <div class="pin lab o"><span>Location</span></div><div class="pin lab o dn"><span>Working hours</span></div><div class="pin lab o"><span>Fuel</span></div><div class="pin lab o"><span>Fault codes</span></div>
+  <div class="pin lab n"><span>Dirt in the oil</span></div><div class="pin lab n"><span>Pump shaking</span></div><div class="pin lab n dn"><span>Pump leaking inside</span></div><div class="pin lab n"><span>Oil heat and flow</span></div><div class="pin lab n"><span>Days left</span></div>
+</section>
+
+<section data-id="market" data-name="The opportunity" data-steps="3" class="left">
+  <h2 class="h l"><span class="num" id="mk">97,236</span></h2>
+  <p class="p big">earthmoving machines sold by India’s industry in one year. Every point of light is one.</p>
+  <div class="deal">
+    <p class="p" data-s="1"><b class="num mg">₹1,87,000</b>saved each time one pump is caught early</p>
+    <p class="p" data-s="2"><b>How it earns</b>A box on the machine, and a monthly plan for watching it. It only has to cost less than one saved pump.</p>
+  </div>
+  <p class="src">Sales in 2025–26, exports included: Indian Construction Equipment Manufacturers’ Association (ICEMA)</p>
+</section>
+
+<section data-id="ask" data-name="The ask" data-steps="2" class="left top">
+  <h2 class="h l"><span>Give us one excavator</span><span class="mg">and ninety days.</span></h2>
+  <ol class="days" data-s="1">
+    <li><b>Day 1</b><span>We fit the box. The machine keeps working.</span></li>
+    <li><b>First 50 hours</b><span>HICORE learns what is normal for it.</span></li>
+    <li><b>Every day after</b><span>It listens. A mechanic checks what it hears.</span></li>
+    <li><b>Day 90</b><span>You see what it heard, and what it saved.</span></li>
+  </ol>
+</section>
+
+<section data-id="close" data-name="Everyone is moving" class="left">
+  <p class="clock"><b>9:10</b> am</p>
+  <h2 class="h l"><span>Everyone is</span><span>moving.</span></h2>
+  <p class="p big" style="--d:.8s"><b>HICORE.</b> Days of warning, instead of days of waiting.</p>
+  <p class="links" style="--d:1.4s"><a href="/" target="_blank" rel="noopener">Open the dashboard</a><a href="https://hicore-flow.vercel.app" target="_blank" rel="noopener">See the data flow</a><a href="notes.html">Read the notes</a></p>
+</section>
+</main>
+
+<div class="brand" aria-label="HICORE"><span class="mark" aria-hidden="true"></span><b>HICORE</b></div>
+<nav id="bar" aria-label="Presentation"><div id="line" role="group" aria-label="Scenes"></div><div id="ctl"><button id="prev" type="button" aria-label="Back">←</button><button id="next" type="button" aria-label="Next">→</button><button id="grid" type="button" title="All scenes (O)">Scenes</button><button id="full" type="button" title="Full screen (F)">Full screen</button><a href="notes.html#live" target="hipitch-notes" title="Notes and presenter view (N)">Notes</a></div></nav>
+<div id="over" hidden><h2>All scenes</h2><ol></ol></div>
+<canvas id="wipe" aria-hidden="true"></canvas>
+<div id="load" role="status"><span class="mark"></span><p>Starting the engine</p><i><b></b></i></div>
+<script src="pitch.js"></script>
+</body>
+</html>

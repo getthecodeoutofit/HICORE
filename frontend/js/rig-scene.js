@@ -1,5 +1,5 @@
 import * as T from './three/three.module.min.js'
-import {makeRig} from './rig-model.js'
+import {makeRig} from './rig-parts.js'
 
 const V=(...v)=>new T.Vector3(...v)
 const clamp=T.MathUtils.clamp

@@ -6,18 +6,30 @@
      x' = Py cos(lon0) - Px sin(lon0)          screen x = cx + R x'
      y' = cos(lat0) Pz - sin(lat0) t           screen y = cy - R y'
      z' = sin(lat0) Pz + cos(lat0) t           z' > 0: on the near side, drawn; z' <= 0: behind the Earth
-   API: HC.globe.mount(canvas, {onSelect, onHover}) -> {sites(list), select(id), fly(lon, lat, scale, ms), fit(ids), resize()} */
+   Two looks: night (ink-blue space, ice dots) and day (white glass, ink dots), following the page's theme
+   (<html data-eff="light|dark">, set by js/app.js); theme() redraws after a switch.
+   API: HC.globe.mount(canvas, {onSelect, onHover}) -> {sites(list), select(id), fly(lon, lat, scale, ms), fit(ids), resize(), theme()} */
 (function () {
   'use strict';
   const HC = window.HC = window.HC || {};
   const D2R = Math.PI / 180;
   const STATUS = { act: '#ff6161', plan: '#f6b44b', ok: '#3fd69a', nd: '#7c8aa5' };
+  /* The two looks. land/landA: dot colour and four brightness steps (how squarely a dot faces the viewer). */
+  const PAL = {
+    dark: { atm: 'rgba(120,170,255,0.28)', oc0: '#12213a', oc1: '#070d18', rim: 'rgba(169,205,250,0.22)', land: '169,205,250', landA: [0.16, 0.26, 0.36, 0.46],
+      ind: 'rgba(214,232,255,0.82)', grat: 'rgba(169,205,250,0.07)', bord: 'rgba(169,205,250,0.16)', indL: 'rgba(214,232,255,0.55)',
+      st: STATUS, label: '#e8eef7', halo: 'rgba(6,10,18,0.85)', count: '#8796b0', bracket: '#d6e8ff', glow: 12 },
+    light: { atm: 'rgba(31,95,191,0.17)', oc0: '#ffffff', oc1: '#dbe6f6', rim: 'rgba(31,95,191,0.32)', land: '30,70,140', landA: [0.13, 0.21, 0.31, 0.42],
+      ind: 'rgba(16,60,140,0.82)', grat: 'rgba(31,95,191,0.09)', bord: 'rgba(31,95,191,0.22)', indL: 'rgba(16,60,140,0.62)',
+      st: { act: '#d63a3a', plan: '#d98200', ok: '#0f9462', nd: '#8392a8' }, label: '#0d1726', halo: 'rgba(255,255,255,0.92)', count: '#4f607a', bracket: '#1f5fbf', glow: 7 }
+  };
+  const pal = () => PAL[document.documentElement.dataset.eff === 'light' ? 'light' : 'dark'];
   const ORDER = ['act', 'plan', 'nd', 'ok'], RANKS = { act: 0, plan: 1, nd: 2, ok: 3 };
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 
   /* ---------- the lattice, rebuilt from the bitmasks ---------- */
   function lattice() {
-    const G = window.HC_GLOBE, bits = new Uint8Array(G.land), ind = new Uint8Array(G.ind);
+    const G = window.HC_GLOBE, bits = Uint8Array.from(atob(G.land), c => c.charCodeAt(0)), ind = Uint8Array.from(atob(G.ind), c => c.charCodeAt(0));
     const n = [];
     for (let i = 0; i < G.n; i++) if (bits[i >> 3] & (1 << (i & 7))) n.push(i);
     const X = new Float32Array(n.length), Y = new Float32Array(n.length), Z = new Float32Array(n.length), IN = new Uint8Array(n.length);
@@ -26,11 +38,11 @@
       X[j] = Math.cos(lat) * Math.cos(lon); Y[j] = Math.cos(lat) * Math.sin(lon); Z[j] = Math.sin(lat);
       IN[j] = ind[j >> 3] & (1 << (j & 7)) ? 1 : 0;
     });
-    const poly = (list, scale = 10) => list.map(flat => { const out = []; let x = 0, y = 0; for (let k = 0; k < flat.length; k += 2) { x += flat[k]; y += flat[k + 1]; out.push(vec(x / scale, y / scale)); } return out; });
+    const poly = list => list.map(flat => { const out = []; let x = 0, y = 0; for (let k = 0; k < flat.length; k += 2) { x += flat[k]; y += flat[k + 1]; out.push(vec(x / 10, y / 10)); } return out; });
     const grat = [];
     for (let lat = -80; lat <= 80; lat += 10) { const l = []; for (let lon = -180; lon <= 180; lon += 2) l.push(vec(lon, lat)); grat.push(l); }
     for (let lon = -180; lon < 180; lon += 10) { const l = []; for (let lat = -80; lat <= 80; lat += 2) l.push(vec(lon, lat)); grat.push(l); }
-    return { X, Y, Z, IN, borders: poly(G.borders), india: poly(G.india, G.indiaScale), grat };
+    return { X, Y, Z, IN, borders: poly(G.borders), india: poly(G.india), grat };
   }
   const vec = (lon, lat) => { const a = lon * D2R, b = lat * D2R; return [Math.cos(b) * Math.cos(a), Math.cos(b) * Math.sin(a), Math.sin(b)]; };
   const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -42,14 +54,6 @@
     const L = lattice();
     const V = { lon: 40, lat: 18, scale: 1, cx: 0, cy: 0, R: 100, w: 0, h: 0, dpr: 1, padR: 0, padB: 0 };
     let sites = [], sel = null, hov = null, fly = null, drift = 0, spin = null, dirty = true, raf = 0, lastT = 0;
-    let palette;
-    function recolor() {
-      const style = getComputedStyle(canvas), token = k => style.getPropertyValue('--' + k).trim();
-      palette = Object.fromEntries(['bg','sea','ocean','ink','mut','coast','outline'].map(k => [k,token(k)]));
-      for (const k of ORDER) STATUS[k] = token(k + 't');
-      dirty = true;
-      kick();
-    }
     const drag = { on: false, x: 0, y: 0, moved: 0, vx: 0, vy: 0, pts: new Map(), pinch: 0 };
 
     function resize() {
@@ -62,7 +66,7 @@
       V.cx = (V.w - V.padR) / 2; V.cy = (V.h - V.padB) / 2;
       dirty = true; kick();
     }
-    const baseR = () => 0.42 * Math.max(1, Math.min(V.w - V.padR, V.h - V.padB));
+    const baseR = () => 0.42 * Math.min(V.w - V.padR, V.h - V.padB);
     function rot() {
       const a = V.lon * D2R, b = V.lat * D2R;
       return { ca: Math.cos(a), sa: Math.sin(a), cb: Math.cos(b), sb: Math.sin(b) };
@@ -74,18 +78,18 @@
 
     /* ---------- drawing ---------- */
     function draw(now) {
-      if (!V.w || !V.h || !canvas.offsetWidth) return;
-      const c = ctx, r = rot(), R = V.R = baseR() * V.scale;
+      const c = ctx, r = rot(), R = V.R = baseR() * V.scale, P = pal(), ST = P.st;
+      if (!(R > 4) || V.w < 10 || V.h < 10) return;
       c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
       c.clearRect(0, 0, V.w, V.h);
       // atmosphere and ocean
       let g = c.createRadialGradient(V.cx, V.cy, R * 0.96, V.cx, V.cy, R * 1.16);
-      g.addColorStop(0, `rgba(${palette.coast},0.28)`); g.addColorStop(1, `rgba(${palette.coast},0)`);
+      g.addColorStop(0, P.atm); g.addColorStop(1, P.atm.replace(/[\d.]+\)$/, '0)'));
       c.fillStyle = g; c.beginPath(); c.arc(V.cx, V.cy, R * 1.16, 0, 7); c.fill();
       g = c.createRadialGradient(V.cx - R * 0.35, V.cy - R * 0.4, R * 0.1, V.cx, V.cy, R);
-      g.addColorStop(0, palette.sea); g.addColorStop(1, palette.ocean);
+      g.addColorStop(0, P.oc0); g.addColorStop(1, P.oc1);
       c.fillStyle = g; c.beginPath(); c.arc(V.cx, V.cy, R, 0, 7); c.fill();
-      c.strokeStyle = `rgba(${palette.coast},0.22)`; c.lineWidth = 1; c.stroke();
+      c.strokeStyle = P.rim; c.lineWidth = 1; c.stroke();
       // land dots: four brightness steps by how squarely they face the viewer, India brighter
       const s = Math.max(1.1, Math.min(4.2, R / 300)), h = s / 2, X = L.X, Y = L.Y, Z = L.Z, IN = L.IN;
       const buckets = [[], [], [], []], ind = [];
@@ -96,18 +100,17 @@
         if (x < -4 || y < -4 || x > V.w + 4 || y > V.h + 4) continue;
         if (IN[j]) ind.push(x, y); else buckets[z > 0.75 ? 3 : z > 0.45 ? 2 : z > 0.2 ? 1 : 0].push(x, y);
       }
-      const A = [0.16, 0.26, 0.36, 0.46];
-      buckets.forEach((b, k) => { c.fillStyle = `rgba(${palette.coast},${A[k]})`; for (let i = 0; i < b.length; i += 2) c.fillRect(b[i] - h, b[i + 1] - h, s, s); });
-      c.fillStyle = `rgba(${palette.outline},0.82)`; for (let i = 0; i < ind.length; i += 2) c.fillRect(ind[i] - h, ind[i + 1] - h, s, s);
+      buckets.forEach((b, k) => { c.fillStyle = `rgba(${P.land},${P.landA[k]})`; for (let i = 0; i < b.length; i += 2) c.fillRect(b[i] - h, b[i + 1] - h, s, s); });
+      c.fillStyle = P.ind; for (let i = 0; i < ind.length; i += 2) c.fillRect(ind[i] - h, ind[i + 1] - h, s, s);
       // borders, then India's outline brighter
       const lines = (list, style, lw) => {
         c.strokeStyle = style; c.lineWidth = lw; c.beginPath();
         for (const line of list) { let pen = false; for (const P of line) { const p = proj(P, r); if (p[2] > 0) { if (pen) c.lineTo(p[0], p[1]); else c.moveTo(p[0], p[1]); pen = true; } else pen = false; } }
         c.stroke();
       };
-      lines(L.grat, `rgba(${palette.coast},0.07)`, 0.8);
-      lines(L.borders, `rgba(${palette.coast},0.16)`, 0.8);
-      lines(L.india, `rgba(${palette.outline},0.92)`, 1.45);
+      lines(L.grat, P.grat, 0.8);
+      lines(L.borders, P.bord, 0.8);
+      lines(L.india, P.indL, 1.1);
       // sites
       const pulse = reduce.matches ? 0 : (now % 2000) / 2000;
       const labels = V.scale >= 2.2;
@@ -118,7 +121,7 @@
         st.hitR = rad + 8;
         c.globalAlpha = dim;
         if (st.worst === 'act' && !st.dim && pulse) {          // a ring that grows and fades: this site needs action
-          c.strokeStyle = STATUS.act; c.globalAlpha = (1 - pulse) * 0.7; c.lineWidth = 1.5;
+          c.strokeStyle = ST.act; c.globalAlpha = (1 - pulse) * 0.7; c.lineWidth = 1.5;
           c.beginPath(); c.arc(p[0], p[1], rad + 4 + pulse * 18, 0, 7); c.stroke(); c.globalAlpha = dim;
         }
         // the status mix as a ring of arcs, most urgent first from 12 o'clock, a 2 px gap between parts
@@ -127,12 +130,12 @@
         for (const k of ORDER) {
           const v = st.c[k]; if (!v) continue;
           const a1 = a0 + 2 * Math.PI * v / tot, gap = st.parts > 1 ? 2.2 / rad : 0;
-          c.strokeStyle = STATUS[k]; c.beginPath(); c.arc(p[0], p[1], rad, a0 + gap / 2, a1 - gap / 2); c.stroke(); a0 = a1;
+          c.strokeStyle = ST[k]; c.beginPath(); c.arc(p[0], p[1], rad, a0 + gap / 2, a1 - gap / 2); c.stroke(); a0 = a1;
         }
-        c.fillStyle = STATUS[st.worst]; c.shadowColor = STATUS[st.worst]; c.shadowBlur = st.dim ? 0 : 12;
+        c.fillStyle = ST[st.worst]; c.shadowColor = ST[st.worst]; c.shadowBlur = st.dim ? 0 : P.glow;
         c.beginPath(); c.arc(p[0], p[1], 3.6, 0, 7); c.fill(); c.shadowBlur = 0;
         if (st === sel || st === hov) {                           // a targeting bracket around the chosen site
-          const q = rad + 9, k = 6; c.strokeStyle = palette.ink; c.lineWidth = 1.4; c.beginPath();
+          const q = rad + 9, k = 6; c.strokeStyle = P.bracket; c.lineWidth = 1.4; c.beginPath();
           for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { c.moveTo(p[0] + sx * q, p[1] + sy * (q - k)); c.lineTo(p[0] + sx * q, p[1] + sy * q); c.lineTo(p[0] + sx * (q - k), p[1] + sy * q); }
           c.stroke();
         }
@@ -152,9 +155,9 @@
         boxes.push([at[0] - 2, at[1] - 2, at[0] + w + 2, at[1] + hh + 2]);
         const tx = at[0], ty = at[1] + hh / 2;
         c.globalAlpha = st.dim ? 0.4 : 1; c.textBaseline = 'middle';
-        c.lineWidth = 4; c.strokeStyle = palette.bg; c.strokeText(st.short, tx, ty);
-        c.fillStyle = palette.ink; c.fillText(st.short, tx, ty);
-        c.font = '500 12px Inter, sans-serif'; c.strokeText(String(st.n), tx + w1 + 6, ty + 0.5); c.fillStyle = palette.mut; c.fillText(String(st.n), tx + w1 + 6, ty + 0.5);
+        c.lineWidth = 4; c.strokeStyle = P.halo; c.strokeText(st.short, tx, ty);
+        c.fillStyle = P.label; c.fillText(st.short, tx, ty);
+        c.font = '500 12px Inter, sans-serif'; c.strokeText(String(st.n), tx + w1 + 6, ty + 0.5); c.fillStyle = P.count; c.fillText(String(st.n), tx + w1 + 6, ty + 0.5);
         c.globalAlpha = 1;
       }
     }
@@ -254,9 +257,6 @@
       if (opt.onSelect) opt.onSelect(sel ? sel.id : null, !!fromTap);
     }
     if (window.ResizeObserver) new ResizeObserver(resize).observe(canvas); else addEventListener('resize', resize);
-    new MutationObserver(recolor).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', recolor);
-    recolor();
     reduce.addEventListener('change', () => { dirty = true; kick(); });
     resize();
     return {
@@ -267,7 +267,8 @@
       },
       select(id) { select(id, false); const s = sites.find(x => x.id === id); if (s) flyTo(s.lon, s.lat, Math.max(V.scale, 3.6), 900); },
       fit(ids, ms) { fit(sites.filter(s => !ids || ids.includes(s.id)), ms); },
-      fly: flyTo, resize, view: () => Object.assign({}, V)
+      fly: flyTo, resize, view: () => Object.assign({}, V),
+      theme() { dirty = true; kick(); }
     };
   }
   HC.globe = { mount, STATUS };

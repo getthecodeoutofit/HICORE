@@ -62,7 +62,7 @@
   function base(meta) {
     const id = String(meta.id).startsWith('hicore-node-')?meta.id:String(meta.id).toUpperCase();
     const m = { id, key: id.toLowerCase(), src: 'live', s: meta.site || 'lab', type: meta.type || 'Machine', hrs: null,
-      unit: meta.unit || '—', sig: '—', q: 0, st: 'nd', h: null, f: null, svc: null, last: null,
+      cls: meta.cls, unit: meta.unit || '—', sig: '—', q: 0, st: 'nd', h: null, f: null, svc: null, last: null,
       sc: { pump: null, filter: null, oil: null, heat: null, cav: null } };
     m.site = (HC.SITE[m.s] || HC.SITE.lab).name;
     return m;
@@ -109,10 +109,21 @@
     if (Array.isArray(d.health_daily) && d.health_daily.length >= 2 && d.health_daily.every(fin)) m.hi = d.health_daily.slice(-30).map(Math.round);
     if (m.hi && m.h == null) m.h = m.hi[m.hi.length - 1];
     m.f = HC.F[d.problem] ? d.problem : null;
+    /* Further problems found at the same time, the worst first: {f, h: that part's health or null}. */
+    m.also = (Array.isArray(d.problems) ? d.problems : []).filter(p => p && HC.F[p.fault] && p.fault !== m.f).slice(0, 3).map(p => ({ f: p.fault, h: fin(p.health) ? Math.round(p.health) : null }));
     if (d.part_scores && typeof d.part_scores === 'object') for (const p in m.sc) if (fin(d.part_scores[p])) m.sc[p] = d.part_scores[p];
     if (d.inspect_now === true) m.svc = { kind: 'now' };
     else if (Array.isArray(d.service_hours) && d.service_hours.length === 2 && d.service_hours.every(fin)) m.svc = { kind: 'hours', lo: Math.round(d.service_hours[0]), hi: Math.round(d.service_hours[1]) };
     if (Array.isArray(d.evidence)) m.ev = d.evidence.filter(e => Array.isArray(e) && typeof e[0] === 'string' && fin(e[1]));
+    const rd = d.readings_daily;
+    if (rd && typeof rd === 'object' && /^\d{4}-\d\d-\d\d$/.test(rd.to) && rd.v && typeof rd.v === 'object') {
+      m.rdDays = { to: rd.to, v: {} };
+      for (const f in rd.v) if (typeof rd.v[f] === 'string') m.rdDays.v[f] = rd.v[f].split(' ').slice(-30).map(x => { const n = Number(x); return x === '-' || !isFinite(n) ? null : n; });
+    }
+    const sp = d.spells;
+    if (sp && typeof sp === 'object' && Array.isArray(sp.days) && Array.isArray(sp.list) && sp.days.every(x => /^\d{4}-\d\d-\d\d$/.test(x)))
+      m.spells = { days: sp.days, list: sp.list.filter(e => Array.isArray(e) && e.slice(0, 4).every(fin) && e[0] >= 0 && e[0] < sp.days.length), last3: +sp.last3 || 0, prev3: +sp.prev3 || 0, share: +sp.share || 0 };
+    if (m.st === 'ok') { m.f = null; m.also = []; if (typeof d.watching === 'string' && HC.F[d.watching]) m.watch = d.watching; }
     if (d.sensor_fault && d.sensor_fault.sensor) { m.sensor = String(d.sensor_fault.sensor); m.sensorVal = String(d.sensor_fault.value || 'No valid reading'); m.sensorWhy = String(d.sensor_fault.reason || ''); }
     if (d.learning && fin(d.learning.hours_done) && fin(d.learning.hours_needed)) {
       m.learning = d.learning;
@@ -138,6 +149,7 @@
       if (!fromCloud) { m.svc = null; m.lo = m.hiD = null; }
       else if (m.svc.kind === 'hours') { const hpd = (HC.SITE[m.s] || HC.SITE.lab).hpd || 10; m.lo = Math.max(1, Math.floor(m.svc.lo / hpd)); m.hiD = Math.max(m.lo + 1, Math.ceil(m.svc.hi / hpd)); }
     }
+    if (m.bundle) HC.node.fill(m);
     if (m.st === 'nd') m.reason = m.last != null ? 'The HICORE unit has stopped sending readings.' : 'No readings have arrived from this machine yet.';
     return m;
   };
