@@ -265,6 +265,31 @@
     if (v.pump) return `within ${ph(v.lo)}–${ph(v.hi)} pump-hours`;
     return dayW(m).map(d => fd(addD(d))).join(' – ');
   }
+  /* A visit that comes too late: its day has passed, or it is after the last day the repair should wait. */
+  const lastDay = m => (!m || !m.svc || m.svc.pump ? null : m.svc.kind === 'now' ? 0 : dayW(m)[1]);
+  function late(j) {
+    if (!j || j.s !== 'sched') return '';
+    const due = dayIdx(pd(j.due)), end = lastDay(byId(j.m)), w = due < 0 ? `Overdue. The visit was planned for ${fd(pd(j.due))}.` : end != null && due > end ? `Booked too late. Fix it by ${fd(addD(end))}.` : '';
+    return w ? `<p class="late">${IC.act}<span>${w}</span></p>` : '';
+  }
+  /* When the mechanic must order the parts: their usual delivery time against the visit or the last safe day. */
+  const LEAD = { pump: 5, filter: 2, contam: 3, heat: 1, cav: 2, water: 3, oil: 4 };
+  function partsBy(m, j) {
+    const days = m && (m.st === 'act' || m.st === 'plan') && LEAD[m.f]; if (!days) return '';
+    const by = Math.min(lastDay(m) ?? Infinity, j && j.due ? dayIdx(pd(j.due)) : Infinity);
+    return `<p class="sm mut">Parts: ${!Number.isFinite(by) ? 'check stock' : by <= days ? '<b class="now">order now</b>' : `order by ${fd(addD(by - days))}`} · <span>usual delivery ${days} ${days === 1 ? 'day' : 'days'}</span></p>`;
+  }
+  /* A new warning from a machine that reports through the cloud stays on top of every page until the owner opens it,
+     marks it as seen or closes the bar. Home and Alerts already show it. */
+  const barOff = new Set();
+  function warnBar(fresh) {
+    const v = (document.querySelector('.view.on') || { dataset: {} }).dataset.v, u = U(), l = u && u.role === 'customer' && !['brief', 'alerts', 'login'].includes(v) ? fresh.filter(a => a.live && !barOff.has(a.id)).sort((a, b) => (b.st === 'act') - (a.st === 'act')) : [], a = l[0], m = a && byId(a.m), bar = $('wbar'), here = m && l.length === 1 && location.hash === '#m-' + m.key;
+    bar.hidden = !m || here; if (bar.hidden) return;
+    bar.className = 'wbar no-print ' + a.st; bar.dataset.ids = l.map(x => x.id).join(' ');
+    const h = `${IC[a.st]}<p><b>${esc(nm(a.m))}: ${esc((m.brief && m.brief.title) || (m.f && HC.F[m.f].short) || 'needs a look')}.</b> ${a.st === 'act' ? 'Act now' : 'Plan a repair'}${l.length > 1 ? `, and ${l.length - 1} more` : ''}</p><a class="btn" href="${l.length > 1 ? '#alerts' : '#m-' + esc(m.key)}">${l.length > 1 ? 'See alerts' : 'Open'}</a><button class="btn" type="button" data-wx="1">Close</button>`;
+    if (bar.dataset.h !== h) { bar.innerHTML = h; bar.dataset.h = h; }
+  }
+  document.addEventListener('click', e => { if (!e.target.closest('[data-wx]')) return; const b = $('wbar'); (b.dataset.ids || '').split(' ').forEach(x => barOff.add(x)); b.hidden = true; });
   function winSub(m) {
     const v = m.svc; if (!v) return '';
     if (v.kind === 'now') return 'it has reached its service limit';
@@ -727,7 +752,7 @@
     }).join('');
     const pick = bk.mech && HC.MECH[bk.mech];
     return `<div class="bk"><h3>Book a HICORE-certified mechanic</h3>
-      <p class="mut sm">${ms.length ? `Mechanics who cover ${esc(site(m).short)}, with the days they are free. Days off and days already booked aren’t shown.` : `No certified mechanic covers ${esc(site(m).short)} yet. You can record a job done by an outside mechanic instead.`}</p>${rows}
+      <p class="mut sm">${ms.length ? `Mechanics who cover ${esc(site(m).short)}, with the days they are free. Days off and days already booked aren’t shown.${lastDay(m) != null ? ` <b>Best before ${fd(addD(lastDay(m)))}.</b>` : ''}` : `No certified mechanic covers ${esc(site(m).short)} yet. You can record a job done by an outside mechanic instead.`}</p>${rows}
       ${pick ? `<form class="fm" data-bkf="${esc(m.key)}"><label for="bk-note">What’s the problem?<textarea id="bk-note" rows="3">${esc(problemNote(m))}</textarea></label>
         <div class="acts"><button class="btn pri" type="submit">Book ${esc(pick.name)} for ${fd(pd(bk.date))}</button><button class="btn" type="button" data-bkx="1">Cancel</button></div></form>`
         : `<div class="acts"><button class="btn" type="button" data-bkx="1">Close</button></div>`}</div>`;
@@ -786,7 +811,7 @@
       const m = byId(j.m), c = HC.COST[j.f] || HC.COST.pump, key = m ? m.key : j.m.toLowerCase(), Rt = R(m);
       return `<div class="job"><p class="sm mut">${esc(j.id)} · <a href="#m-${esc(key)}">${nmT(j.m)}</a>${m ? ' · ' + esc(site(m).short) : ''}</p><p><b>${esc(j.task)}</b></p>
         <p class="sm">${k === 'done' ? `Done ${fd(pd(j.done))} by ${whoLine(j)}${j.cost > 0 ? `, cost ${inr(j.cost)}` : ''}${HC.COST[j.f] ? `. Saved about ${inr(r100(c.b(Rt) - earlyCost(j, Rt)))} against a breakdown.` : '.'}` : `${fd(pd(j.due))} with ${whoLine(j)}. ${j.conf ? 'Confirmed.' : 'Waiting for the mechanic to confirm.'} Estimated ${inr(r100(c.e(Rt)))}.`}</p>
-        ${k === 'done' && j.rep ? `<p class="sm mut">${esc(repText(j.rep))}</p>` : ''}${k === 'done' ? verdict(j) : ''}</div>`;
+        ${k === 'sched' ? late(j) : ''}${k === 'done' && j.rep ? `<p class="sm mut">${esc(repText(j.rep))}</p>` : ''}${k === 'done' ? verdict(j) : ''}</div>`;
     };
     const cols = [
       ['Needs a mechanic', need.map(m => `<div class="job"><p class="sm mut"><a href="#m-${esc(m.key)}">${nmT(m.id)}</a> · ${esc(site(m).short)}</p><p><b>${esc(HC.F[m.f].job)}</b></p><p class="sm">${chip(m.st)} Needed: ${m.svc ? esc(byWhen(m)) : 'soon'}.</p><div class="acts"><button class="btn pri" type="button" data-bk="${esc(m.key)}">Book a mechanic</button></div></div>`)],
@@ -813,7 +838,7 @@
       return `<article class="mjob ${m ? m.st : ''}"><div class="mjd"><span>${WD[pd(j.due || j.done).getDay()]}</span><b>${pd(j.due || j.done).getDate()}</b><span>${MO[pd(j.due || j.done).getMonth()]}</span></div>
         <div><p class="sm mut" style="margin:0">${esc(j.id)} · ${esc(custOf(j.m).name)} · ${m ? esc(site(m).name) : ''}</p>
         <h3><a href="#m-${esc(key)}">${nmT(j.m)}</a> · <span>${esc(j.task)}</span></h3>
-        ${j.s === 'done' ? `<p class="sm">${esc(repText(j.rep)) || 'Done.'}${j.cost > 0 ? ` · cost ${inr(j.cost)}` : ''}</p>${verdict(j)}` : `${a ? `<p class="sm">${chip(a.st)} ${esc(a.msg)}</p>` : ''}${j.note && !(a && j.note.replace(/\.$/, '') === a.msg) ? `<p class="sm mut">Owner’s note: ${esc(j.note)}</p>` : ''}${fromSite(j)}`}
+        ${j.s === 'done' ? `<p class="sm">${esc(repText(j.rep)) || 'Done.'}${j.cost > 0 ? ` · cost ${inr(j.cost)}` : ''}</p>${verdict(j)}` : `${a ? `<p class="sm">${chip(a.st)} ${esc(a.msg)}</p>` : ''}${j.note && !(a && j.note.replace(/\.$/, '') === a.msg) ? `<p class="sm mut">Owner’s note: ${esc(j.note)}</p>` : ''}${late(j)}${partsBy(m, j)}${fromSite(j)}`}
         <div class="acts">${j.s === 'sched' ? (j.conf ? '<span class="pill ok">Confirmed</span>' : `<button class="btn pri" type="button" data-cf="${esc(j.id)}">Confirm</button>`) + `<a class="btn" href="#m-${esc(key)}" data-jdgo="${esc(j.id)}">Open the machine and record the job</a>` : ''}</div></div>
         ${m && j.s === 'sched' ? `<div class="mjr">${ring(m.h, m.st, 56)}</div>` : ''}</article>`;
     };
@@ -952,7 +977,7 @@
     const card = m => { const j = jobOf(m), b = j && j.s === 'sched', e = costNow(m);
       return `<article class="bfc ${m.st}">${ring(m.h, m.st, 54)}<div class="bfm"><h3><a href="#m-${esc(m.key)}">${nmT(m.id)}</a> <small>${esc(site(m).short)}</small></h3><p><b>${esc(m.node && m.brief ? m.brief.title : m.f ? HC.F[m.f].short : 'Needs a look')}.</b> ${m.svc ? (m.svc.kind === 'now' ? 'Fix it now.' : `Fix it by ${esc(win(m).split(' – ').pop())}.`) : 'Have it inspected.'}</p>
         ${e ? `<p class="bfr"><b>${inr(e)}</b> to fix now <span>${inr(costBreak(m))} if it breaks</span></p>` : ''}</div>
-        <div class="acts">${b ? `<p class="bfb">${IC.ok}<span>${esc(j.who.split(' ')[0])} comes ${fd(pd(j.due))}<small>${j.conf ? 'Confirmed' : 'Not confirmed yet'}</small></span></p>` : actBtns(m)}</div></article>`; };
+        <div class="acts">${b ? `<p class="bfb">${IC.ok}<span>${esc(j.who.split(' ')[0])} comes ${fd(pd(j.due))}<small>${j.conf ? 'Confirmed' : 'Not confirmed yet'}</small></span></p>${late(j)}` : actBtns(m)}</div></article>`; };
     const mon = ymd(nowD()).slice(0, 7), done = S.jobs.filter(j => j.s === 'done' && String(j.done).startsWith(mon) && all.some(m => m.id === j.m)), saved = done.reduce((t, j) => t + savedBy(j), 0), ask = S.jobs.find(j => all.some(m => m.id === j.m) && HC.F[warned(j)] && !j.ok);
     const real = done.some(j => !isSample(j.m));
     $('bf').innerHTML = `<div class="bfg"><div><section class="bft ${st}"><i>${IC[st]}</i><div><p class="big">${esc(big)}</p>${now ? `<p>Fixing ${todo.length === 1 ? 'it' : todo.length === 2 ? 'both problems' : `all ${todo.length} problems`} now costs about <b>${inr(now)}</b>. If ${todo.length === 1 ? 'it breaks' : 'they break'} first, about <b>${inr(brk)}</b>.</p>` : st === 'nd' ? '<p>Check that the machines are switched on and in signal.</p>' : '<p>Keep to the routine service plan.</p>'}</div></section>
@@ -1772,7 +1797,7 @@
     $('so-btn').hidden = !u;
     $('pt-lnk').hidden = !u || !['admin', 'customer'].includes(u.role);
     $('fl-lnk').hidden = !u || u.role !== 'admin';   /* the cloud data flow site is a HICORE staff tool, not for customers or mechanics */
-    const fresh = alerts().filter(a => a.s === 'new'), n = fresh.length; $('nav-al').textContent = n; $('nav-al').hidden = !n;
+    const fresh = alerts().filter(a => a.s === 'new'), n = fresh.length; $('nav-al').textContent = n; $('nav-al').hidden = !n; warnBar(fresh);
     const c = $('conn'), a = S.api;
     c.className = 'conn ' + (a.state === 'ok' || a.state === 'partial' ? 'on' : a.state === 'connecting' ? '' : 'off');
     if (a.state === 'disabled') { c.className = 'conn'; c.textContent = DM.on ? (DM.playing ? 'Demo playing' : 'Demo paused') : S.showSample ? 'Sample data' : 'Not connected'; }
