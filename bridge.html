@@ -58,6 +58,8 @@ button{font:inherit;font-size:14px;font-weight:650;cursor:pointer;color:#153746;
 <p id="storedInfo"></p>
 <div class="row"><h3>05 &nbsp; Forecast</h3><span class="chip" id="forecastState">Checking</span></div>
 <p id="forecastInfo"></p>
+<div class="row"><h3>06 &nbsp; Model health</h3><span class="chip" id="healthState">Checking</span></div>
+<p id="healthInfo"></p>
 </section>
 <section class="pressures" id="syncBox" hidden>
 <div class="clockRow"><div><h2>ESP32 clock</h2><p id="clockNote" role="status"></p></div>
@@ -406,15 +408,27 @@ function renderCloud(){
  const n=fields.filter(k=>Number.isFinite(r?.[k])).length;
  chip('storedState',!r?'No data':(fresh?'Recent':'Saved')+' · '+n+'/7',fresh&&n===7&&!r.issues?.length?'ok':'warn');
  put('storedInfo',!r?'No stored reading for Node 1.':formatIST(stamp)+' · '+(match?'Matches the last USB acknowledgement.':ack?'Last USB acknowledgement differs from the latest stored timestamp.':'Latest cloud sample. No USB acknowledgement to compare.')+(r.issues?.length?' Check '+r.issues.join(', '):''));
- const aligned=r&&p&&p.asset_id===node&&p.observed_ms===stamp&&p.stream===r.source+'/'+r.fw_version&&p.profile_hash===r.profile_hash&&p.thresholds_hash===r.thresholds_hash;
- const ready=aligned&&p.trained===true&&Array.isArray(p.curve)&&p.curve.length>0&&r.pump_on&&n===7&&!r.issues?.length&&!r.can_fault;
- chip('forecastState',!aligned?'Unconfirmed':ready?(fresh?'Forecast available':'Saved forecast'):p.model_version==='seven-warmup'?'Warm-up':'No forecast',ready&&fresh?'ok':'warn');
- put('forecastInfo',!aligned?'No matching prediction for the latest stored reading.':(fresh?'':'Last recorded result · ')+(ready?p.curve.length+' forecast points · '+p.model_version:(p.reason||'No usable forecast curve.')+' · No forecast available.'));
+ const obs=p?.observed_ms;
+ const base=obs===stamp?r:snapshot.history.find(row=>row?.asset_id===node&&row.ts_epoch_ms===obs);
+ const aligned=r&&base&&p&&p.asset_id===node&&Number.isSafeInteger(obs)&&obs<=stamp&&stamp-obs<=15000&&
+   [r,base].every(row=>p.stream===row.source+'/'+row.fw_version&&p.profile_hash===row.profile_hash&&p.thresholds_hash===row.thresholds_hash);
+ const operating=row=>row.pump_on&&row.sensor_ok===127&&!row.issues?.length&&!row.can_fault&&fields.every(k=>Number.isFinite(row[k]));
+ const ready=aligned&&p.trained===true&&/^hicore-7-xgb-lstm-/.test(p.model_version)&&Array.isArray(p.curve)&&p.curve.length>0&&operating(r)&&operating(base);
+ const current=fresh&&epoch+mono()-time-obs<30000;
+ const warm=aligned&&p.model_version==='seven-warmup';
+ chip('forecastState',!aligned?'Unconfirmed':ready?(current?'Forecast available':'Saved forecast'):warm?'Warm-up':'No forecast',ready&&current?'ok':'warn');
+ put('forecastInfo',!aligned?'Waiting for a matching prediction.':(current?'':'Last recorded result · ')+(ready?p.curve.length+' forecast points · '+formatIST(obs)+' · '+p.model_version:(p.reason||'No usable forecast curve.')+' · No forecast available.'));
+ const score=ready&&Number.isFinite(p.health_score)&&p.health_score>=0&&p.health_score<=100?Math.round(p.health_score):null;
+ chip('healthState',score==null?'Unavailable':(current?'':'Saved · ')+score+'/100',score!=null&&current&&p.status==='healthy'?'ok':'warn');
+ put('healthInfo',score!=null?[p.status,...['pump','filter','oil'].map(k=>{
+   const v=p.components?.[k]?.health_score;
+   return k+' '+(Number.isFinite(v)&&v>=0&&v<=100?Math.round(v)+'/100':'unavailable');
+ })].join(' · '):warm?'Calibration needs eight complete, stable windows under load. Allow about five minutes of continuous readings.':'Waiting for a calibrated health score.');
 }
 async function refreshCloud(){
  if(checking||document.hidden)return;
  if(location.origin!==CLOCK_ORIGIN){
-   chip('storedState','Offline copy');chip('forecastState','Unavailable');
+   chip('healthState','Unavailable');chip('storedState','Offline copy');chip('forecastState','Unavailable');
    put('storedInfo','Open the hosted bridge to check cloud data.');$('refreshCloud').disabled=true;return;
  }
  checking=true;$('refreshCloud').disabled=true;
@@ -424,10 +438,10 @@ async function refreshCloud(){
    if(!res.ok)throw Error();
    const b=await res.json(),epoch=responseTime(res);
    if(b.asset_id!==node||!validUTC(epoch)||(b.live&&(b.live.asset_id!==node||!validUTC(b.live.ts_epoch_ms))))throw Error();
-   snapshot={live:b.live,prediction:b.prediction,time:mono(),epoch};
+   snapshot={history:Array.isArray(b.history)?b.history:[],live:b.live,prediction:b.prediction,time:mono(),epoch};
    renderCloud();
  }catch{
-   snapshot=null;chip('storedState','Unavailable','warn');chip('forecastState','Unverified','warn');
+   snapshot=null;chip('healthState','Unavailable');put('healthInfo','');chip('storedState','Unavailable','warn');chip('forecastState','Unverified','warn');
    put('storedInfo','Could not read Node 1 from the dashboard. Retry the cloud check.');put('forecastInfo','');
  }finally{clearTimeout(timer);checking=false;$('refreshCloud').disabled=false}
 }

@@ -49,6 +49,13 @@ window.Rig = (() => {
     return x.rank?x.name+' needs service '+when+bounds+'.':'Next service expected '+when+'.'
   }
   const healthBand=window.Hydraulics.healthBand
+  function machineHealth(rank,components,p){
+    if(p?.asset_id==='hicore-node-1'&&p.trained&&Object.hasOwn(p,'health_score')){
+      const score=p.health_score
+      return Number.isFinite(score)&&score>=0&&score<=100?Math.round(score):null
+    }
+    return Object.values(components).some(c=>c&&validRisk(risk(c)))?healthBand(rank,components,p):null
+  }
   // Keep archived records separate from the live assessment and all booking rules.
   function savedForecast(b){
     const p=b?.prediction
@@ -65,7 +72,7 @@ window.Rig = (() => {
     const components=p.components||{}
     const rank=Math.max(states.indexOf(row.status),states.indexOf(p.status),
       ...Object.values(components).map(c=>states.indexOf(c?.status)),row.fault_flag?1:-1)
-    const score=Object.values(components).some(c=>c&&validRisk(risk(c)))?healthBand(rank,components,p):null
+    const score=machineHealth(rank,components,p)
     return {row,p,score}
   }
   function map(b){
@@ -122,7 +129,7 @@ window.Rig = (() => {
     const condition=['ok','plan','act'][rank]||'nodata'
     const affected=rank>0&&!sensorIssue?focus({bundle,st:condition}):null
     return Object.assign(result,{readings,part_scores:scores,condition,
-      health:currentForecast?.trained&&part&&!result.sensor_fault?healthBand(rank,comps,currentForecast):null,
+      health:currentForecast?.trained&&!result.sensor_fault?machineHealth(rank,comps,currentForecast):null,
       assessed_at:l.timestamp,inspect_now:rank===2,problem:affected?.key||null,
       note:''})
   }

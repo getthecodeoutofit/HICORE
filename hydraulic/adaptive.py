@@ -87,6 +87,10 @@ def observations(batch):
     if np.any(data[:, 0] < 40) or np.any(data[:, 1] < 60) or np.any(data[:, 6] < 80):
         return None, 'Waiting for a warm, loaded window'
     obs, reason = window([dict(last, window7=points)])
+    if (reason == 'Collecting a 30-second window' and mode == 'excavator'
+            and last['asset_id'] == 'hicore-node-1' and last['stream'] == 'real/compact-7-v1'
+            and not any(measured(v) for v in data)):
+        return None, 'Collecting a complete Node 1 window'
     if reason:
         return None, reason
     x, mask = obs
@@ -295,20 +299,28 @@ def assess(batch, folder, previous=None, *, live=False):
     report = dict(asset_id=asset, observed_ms=ts, version=VERSION, shadow=not live, field_validated=False,
                   measured_status=last.get('measured_status'), ready=False, components={})
     prior = state.get('ts', ts)
+    # Completed calibration windows are independent. For the Node 1 compact
+    # stream only, tolerate one window of transport delay, never stale sessions.
+    compact = asset == 'hicore-node-1' and last.get('stream') == 'real/compact-7-v1'
     if ts - prior > MAX_GAP:
         timeline = [prior] + [r[0] for r in reversed(list(recent(batch))) if r[0] > prior and r[1]]
         interrupted = timeline[-1] != ts or any(b-a > MAX_GAP for a,b in zip(timeline, timeline[1:]))
         for profile in state.get('profiles', {}).values():
             if interrupted:
                 profile.pop('recent_windows', None)
-                if 'center' not in profile:
+                if 'center' not in profile and (not compact or ts - prior > 30000):
                     profile.clear()
     state['ts'] = ts
     obs, reason = observations(batch)
     if reason:
-        for profile in state.get('profiles', {}).values():
+        for name, profile in state.get('profiles', {}).items():
             profile.pop('recent_windows', None)
             if 'center' not in profile:
+                if (compact and reason == 'Collecting a complete Node 1 window'
+                        and name == 'excavator' and profile.get('samples')
+                        and 0 < ts - profile['through'] <= 90000):
+                    report.update(accepted=len(profile['samples']), required=REQUIRED)
+                    continue
                 profile.clear()
             else:
                 for track in profile.get('tracks', {}).values():

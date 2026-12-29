@@ -35,7 +35,7 @@
       const t0 = monotonic();
       const r = await fetch('config.js?clock=' + t0, { method: 'HEAD', cache: 'no-store' });
       if (offsetSource === 'api') return true;  // The fleet response may have arrived during the HEAD request.
-      const t1 = monotonic(), d = Date.parse(r.headers.get('Date') || '');
+      const t1 = monotonic(), d = Date.parse((r.headers.get('Date') || '').split('GMT')[0]+'GMT');
       if (!isFinite(d) || t1 - t0 > 10000) return false;     /* no header, or too slow to trust */
       return sync(d + 500, t0, 'page');
     } catch (e) { return false; }

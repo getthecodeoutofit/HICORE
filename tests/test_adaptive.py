@@ -294,5 +294,31 @@ class HorizonRisk(unittest.TestCase):
             self.assertEqual(pump['probability'],pump['probabilities']['8'])
 
 
+
+class NodeOneContinuity(unittest.TestCase):
+    def test_transport_pause_does_not_add_a_window_or_erase_clean_samples(self):
+        rows = [frame(i) for i in range(7)]
+        state, report = assess(batch(rows), FOLDER)
+        self.assertEqual(report['accepted'], 1)
+        for i in range(12, 19):
+            rows.append(frame(i))
+            state, report = assess(batch(rows), FOLDER, state)
+            self.assertFalse(report['ready'])
+            self.assertEqual(report.get('accepted'), 1 if i < 18 else 2)
+        for i in range(19, 61):
+            rows.append(frame(i))
+            state, report = assess(batch(rows), FOLDER, state)
+        self.assertTrue(report['ready'])
+        self.assertIn('health_score', report)
+
+    def test_stale_and_invalid_windows_reset(self):
+        rows = [frame(i) for i in range(7)]
+        state, _ = assess(batch(rows), FOLDER)
+        for row in [frame(13), dict(frame(12), sensor_ok=63), dict(frame(12), pump_on=False),
+                    dict(frame(12), issues=['clock_sync']), frame(12, oil=1)]:
+            new, report = assess(batch(rows + [row]), FOLDER, state)
+            self.assertFalse(report['ready'])
+            self.assertFalse(new['profiles']['excavator'].get('samples'))
+
 if __name__ == '__main__':
     unittest.main()
