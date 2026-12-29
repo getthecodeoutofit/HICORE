@@ -15,6 +15,8 @@ NOISE = np.array([1., .012, .30, 1., .15, .09, 12.])
 NAMES = ['heat', 'flow_loss', 'contamination', 'level_loss', 'vibration', 'restriction', 'pressure']
 CHANNELS = {'pump': (1, 4, 0), 'filter': (5, 2, 1), 'oil': (2, 0, 3)}
 MAX_GAP = 15000
+# Seconds of clean readings before an alarm may start to clear.
+CLEAR_S = 180
 
 
 def coordinates(values):
@@ -159,7 +161,7 @@ def stabilize(track, ts, risk, corroborated, normal):
     health = track.get('health', 100.)
     if track['adverse_s'] >= 20 and health > 100 - risk:
         health = max(100 - risk, health - dt / 6)
-    elif track['clear_s'] >= 180 and health < 100 - risk:
+    elif track['clear_s'] >= CLEAR_S and health < 100 - risk:
         health = min(100 - risk, health + dt / 20)
     track['health'] = round(health, 5)
     return round(health)
@@ -196,7 +198,9 @@ def smooth(track, ts, proposal, supported):
         series[:] = [[ts, proposal]]
     elif prev:
         falling = forecast['rul']['q50'] < prev['rul']['q50']
-        tau = 15 if falling and supported else 60 if falling else 120
+        # Three clean minutes end the hold. After that the forecast may catch up.
+        cleared = not falling and track.get('clear_s', 0) >= CLEAR_S
+        tau = 15 if falling and supported else 60 if falling else 20 if cleared else 120
         weight = float(-np.expm1(-dt / tau))
         for field in ('rul', 'probabilities'):
             for k, value in forecast[field].items():
@@ -205,7 +209,7 @@ def smooth(track, ts, proposal, supported):
                     # The same monotone transform keeps q10 <= q50 <= q90.
                     v = np.log1p(a)
                     step = weight * (np.log1p(value) - v)
-                    cap = dt * (.04 if supported and falling else .01)
+                    cap = dt * (.1 if cleared else .04 if supported and falling else .01)
                     value = float(np.expm1(v + np.clip(step, -cap, cap)))
                 else:
                     value = a + weight * (value - a)
@@ -279,7 +283,7 @@ def component(track, ts, key, result, change, trend=None, present=True):
         track['watch_until'] = ts + 30000
         track['status'] = ('critical' if forecast['rul']['q50'] <= 8 or probabilities['8'] >= .5
                            else 'warning' if worst >= .5 or probabilities['50'] >= .5 else 'watch')
-    elif track['clear_s'] >= 180:
+    elif track['clear_s'] >= CLEAR_S:
         track['status'] = 'healthy'
     return dict(forecast, health_score=health, evidence=evidence, trend=trend,
                 recent_watch=ts < track.get('watch_until', 0),
@@ -581,6 +585,28 @@ def keep_urgent(track, ts, rank, measured, confirmed):
     return False
 
 
+def recovering(track, ts, rank):
+    """Do not call a part healthy while its score and hours still show the damage.
+
+    Only holds a status that was already shown. It never raises a new alarm.
+    """
+    at, shown, critical = track.get('shown', (0, 0, 0))
+    if not 0 < ts - at <= MAX_GAP or rank >= shown:
+        return rank
+    score = track.get('published', (0, 100))[1]
+    # One window can mix readings from before and after a sudden change.
+    if shown == 2 and ts - critical <= 30000 and score < 40:
+        return 2
+    if score < 80 and track.get('clear_s', 0) < CLEAR_S + 120:
+        return max(rank, 1)
+    return rank
+
+
+def show(track, ts, rank, real):
+    critical = ts if real == 2 else track.get('shown', (0, 0, 0))[2]
+    track['shown'] = [ts, rank, critical]
+
+
 def recent_confirmation(track, ts, patterns, confirmed):
     """Preserve corroboration while the same measured anomaly remains continuous."""
     previous = track.pop('confirmed_windows', {})
@@ -811,6 +837,10 @@ def live_forecast(batch, folder, previous=None):
         if conflict:
             part['evidence'] = dict(timing='withheld', confirmed=False, signals=[], conflict=True)
             part.update(measured_only['components'][key], inspect_now=False)
+            if not signal:
+                rank = recovering(track, last['observed_ms'], measured_rank)
+                show(track, last['observed_ms'], rank, measured_rank)
+                part.update(status=levels[rank], inspect_now=rank == 2)
             continue
         sustained = {h['field'] for h in out['patterns'].get(key, [])
                      if h['active'] and h['kind']=='sustained'}
@@ -819,6 +849,10 @@ def live_forecast(batch, folder, previous=None):
         rul, probs = horizon_curve(candidate, damage)
         if damage:
             rank = max(rank, 2 if probs['8'] >= .5 else int(probs['50'] >= .5))
+        real = rank
+        if not signal:
+            rank = recovering(track, last['observed_ms'], rank)
+            show(track, last['observed_ms'], rank, real)
         # Hours worked change the estimate, never the alarm. Alarms follow the readings.
         older, used = aged(candidate, key, last['asset_id'], meter, track.get('initial_hours'))
         if used is not None:
@@ -839,11 +873,11 @@ def live_forecast(batch, folder, previous=None):
                 # Use the fraction of the calibrated operating margin consumed.
                 raw_score = min(raw_score, 100*(1-signal['margin']))
             # The score must agree with the status shown beside it.
-            raw_score = min(raw_score, {0: 100, 1: 79, 2: 39}[rank])
+            raw_score = min(raw_score, {0: 100, 1: 79, 2: 39}[real if real == 0 else rank])
             prev = track.get('published')
             if prev and 0 < last['observed_ms']-prev[0] <= MAX_GAP:
                 step = (last['observed_ms']-prev[0])/3000
-                if raw_score < prev[1] and not signal and rank:
+                if not signal and (rank if raw_score < prev[1] else track.get('clear_s', 0) >= CLEAR_S):
                     # The same rate as Node 1, one point a second.
                     step *= 3
                 if signal:
