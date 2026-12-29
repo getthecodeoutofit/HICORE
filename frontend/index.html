@@ -45,6 +45,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
   <div class="more" id="more"><button class="mbtn" id="more-b" type="button" aria-expanded="false" aria-controls="more-p"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18.5" cy="12" r="1.6"/></svg><span>More</span></button><div class="pop" id="more-p" hidden></div></div>
   <div class="hdr">
    <div class="lng" id="lng" role="group" aria-label="Language" hidden><button type="button" data-lang="en" lang="en" aria-label="English">EN</button><button type="button" data-lang="hi" lang="hi" aria-label="हिन्दी">हि</button><button type="button" data-lang="ta" lang="ta" aria-label="தமிழ்">த</button></div>
+   <button class="hlp" type="button" data-go-open="1" title="Find a machine or a page"><b aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4.5 4.5"/></svg></b><span>Find</span></button>
    <button class="hlp" type="button" data-help="1" title="How to read this page"><b aria-hidden="true">?</b><span>Help</span></button>
    <div class="acw"><button class="acb" id="acb" type="button" aria-expanded="false" aria-controls="acp" aria-label="Account, settings and sign out"><span class="av"><span id="av"></span><i id="av-d"></i></span><span class="acn" id="acn"></span><svg class="chv" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
     <div class="pop acp" id="acp" hidden>
@@ -247,6 +248,8 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  <div class="ph"><div><h1>Settings</h1></div></div>
  <div class="fill"><div class="sets">
   <section class="box"><h2>Account</h2><dl class="ctx" id="ds"></dl><div class="acts"><button class="btn" id="so2" type="button">Sign out</button></div></section>
+  <section class="box" id="lang-s"><h2>Language</h2>
+   <div class="seg sm3 lngs" role="group" aria-label="Language"><button type="button" data-lang="en" lang="en" aria-pressed="false">English</button><button type="button" data-lang="hi" lang="hi" aria-pressed="false">हिन्दी</button><button type="button" data-lang="ta" lang="ta" aria-pressed="false">தமிழ்</button></div></section>
   <section class="box"><h2>Theme</h2>
    <div class="seg sm3" id="thm" role="group" aria-label="Theme"><button type="button" data-th="light" aria-pressed="false">Light</button><button type="button" data-th="dark" aria-pressed="false">Dark</button><button type="button" data-th="auto" aria-pressed="false">Match device</button></div></section>
   <section class="box"><h2>Currency</h2><p class="mut sm"><span id="cur-r"></span></p>
@@ -266,6 +269,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 </main>
 
 <footer class="ft"><div class="wrap">HICORE predictions support your inspection schedule; they don’t replace it.</div></footer>
+<dialog class="inf gof" id="go" aria-label="Find a machine or a page"><div class="infh"><input id="go-q" type="search" placeholder="Find a machine, site or page" autocomplete="off" aria-label="Find a machine, site or page"><button type="button" class="gx" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><div id="go-l"></div></dialog>
 <dialog class="inf" id="inf" aria-labelledby="inf-h"><div class="infh"><h2 id="inf-h"></h2><button type="button" class="gx" id="inf-x" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><div id="inf-b"></div></dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 <div class="demo" id="demo" role="region" aria-label="Demo controls" hidden><span class="dl"><i></i><b id="dm-t">Demo</b><span id="dm-s"></span></span><span class="dbar" id="dm-bar" role="slider" tabindex="0" aria-label="Demo day" aria-valuemin="1" aria-valuemax="10" aria-valuenow="1" title="Jump to a day"><i id="dm-p"></i></span><button class="btn" id="dm-pp" type="button">Pause</button><button class="btn" id="dm-r" type="button">Restart</button><button class="btn ghost-x" id="dm-x" type="button" aria-label="End the demo">End</button></div>

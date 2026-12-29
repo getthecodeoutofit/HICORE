@@ -174,28 +174,36 @@
   const mins = EP.mins = n => { n = Math.round(n); const h = Math.floor(n / 60), r = n % 60; return n < 60 ? `${n} min` : r ? `${h} h ${String(r).padStart(2, '0')} min` : `${h} h`; };
   /* Minutes with a warning sign over the days from a to b (0 is today). */
   const over = (eps, a, b) => eps.reduce((t, e) => t + (e.d >= a && e.d <= b ? e.min || 0 : 0), 0);
-  /* The verdict in one plain sentence, over the bars. a: EP.assess()'s answer, or the cloud's own count. */
+  /* The verdict in one plain sentence, over the dots. a: EP.assess()'s answer, or the cloud's own count. */
   EP.plain = function (a, eps, ctx) {
     if (a.merged) return `The warning signs now last most of the day.${ctx && ctx.failed ? ' The pump has failed.' : a.cond === 'act' ? ' Stop the machine and have it inspected.' : ''}`;
     if (!a.seen.length) return 'None in the last two weeks.';
     if (a.cond === 'ok') return a.watch ? 'One short warning sign, then back to normal. HICORE is watching it.' : 'They did not come back.';
-    const l = over(eps, -2, 0), p = over(eps, -5, -3);
-    return `${l > p ? 'It is getting worse' : 'It keeps coming back'}: ${mins(l)} in the last 3 days, ${mins(p)} in the 3 days before.`;
+    const worse = a.last3 > a.prev3 || over(eps, -2, 0) > over(eps, -5, -3);
+    return `${worse ? 'It is getting worse' : 'It keeps coming back'}: ${a.last3} in the last 3 days, ${a.prev3} in the 3 days before.`;
   };
 
-  /* One bar a day: how long a part ran worse than this machine's normal. The longest day and today carry their time.
-     o: { eps, W, H, st: colour of the machine's condition, days, date(d) -> label } */
-  EP.bars = function (o) {
-    const days = o.days || 14, W = o.W, H = o.H, B = 24, T = 22, x0 = -(days - 1), cw = W / days, esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    const sum = Array.from({ length: days }, (_, i) => over(o.eps, x0 + i, x0 + i)), cnt = d => o.eps.filter(e => e.d === d).length, max = Math.max(...sum), top = Math.max(max, 30), big = sum.lastIndexOf(max), bw = Math.min(cw * 0.62, 24);
+  /* Each dot is one warning sign, stacked on its day: a bigger dot lasted longer, and one of more than an hour is drawn
+     as tall as the hours it lasted (up to 6). Red is a strong one. The picture to read is the pile growing.
+     o: { eps, W, H, days, date(d) -> label } */
+  EP.dots = function (o) {
+    const u = e => Math.max(1, Math.min(6, (e.min || 0) / 60)), days = o.days || 14, W = o.W, H = o.H, B = 24, T = 6, x0 = -(days - 1), cw = W / days, esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const by = {}; o.eps.forEach(e => { if (e.d >= x0 && e.d <= 0) (by[e.d] = by[e.d] || []).push(e); });
+    const most = Math.max(1, ...Object.values(by).map(a => a.reduce((t, e) => t + u(e), 0))), step = Math.min((H - T - B) / Math.max(most, 5), cw * 0.9, 30), rMax = step * 0.46;
+    const r = e => rMax * (0.55 + 0.45 * Math.min(1, Math.sqrt((e.fail ? 90 : e.min) / 60))), sev = e => (e.fail || e.peak >= 2.2 ? 'act' : 'plan');
     let s = `<line x1="0" x2="${W}" y1="${H - B + 0.5}" y2="${H - B + 0.5}" stroke="var(--line)"/>`;
-    sum.forEach((v, i) => {
-      const d = x0 + i, x = (i + 0.5) * cw, h = v ? Math.max(4, v / top * (H - B - T)) : 0, y = H - B - h, r = Math.min(4, h), l = x - bw / 2, lab = o.date(d);
-      if (v) s += `<path class="epb" fill="var(--${o.st})" d="M${l.toFixed(1)} ${H - B}V${(y + r).toFixed(1)}q0 ${-r} ${r} ${-r}h${(bw - 2 * r).toFixed(1)}q${r} 0 ${r} ${r}V${H - B}Z"/>`;
-      if (v && (i === big || d === 0 && cw * (days - 1 - big) > 64)) s += `<text class="ax epn" x="${Math.min(W - 2, x + (d === 0 ? bw / 2 : 0)).toFixed(1)}" y="${(y - 6).toFixed(1)}" text-anchor="${d === 0 ? 'end' : x < 30 ? 'start' : 'middle'}">${mins(v)}</text>`;
+    for (let d = x0; d <= 0; d++) {
+      const i = d - x0, x = (i + 0.5) * cw, lab = o.date(d), day = by[d] || [], all = day.reduce((t, e) => t + (e.min || 0), 0);
+      let y = H - B - 1;                                            // where the pile has got to
+      day.forEach(e => {
+        const h = step * u(e);
+        s += u(e) > 1 ? `<rect class="epd ${sev(e)}" x="${(x - rMax).toFixed(1)}" y="${(y - h + step * 0.04).toFixed(1)}" width="${(2 * rMax).toFixed(1)}" height="${(h - step * 0.08).toFixed(1)}" rx="${rMax.toFixed(1)}"/>`
+          : `<circle class="epd ${sev(e)}" cx="${x.toFixed(1)}" cy="${(y - h / 2).toFixed(1)}" r="${r(e).toFixed(1)}"/>`;
+        y -= h;
+      });
       if (lab && (d === 0 || i % (cw < 34 ? 4 : 3) === 0 && d < -1)) s += `<text class="ax" x="${d === 0 ? W - 2 : i === 0 ? 1 : x.toFixed(1)}" y="${H - 6}" text-anchor="${d === 0 ? 'end' : i === 0 ? 'start' : 'middle'}"${d === 0 ? ' font-weight="700"' : ''}>${esc(lab)}</text>`;
-      if (lab) s += `<rect x="${(i * cw).toFixed(1)}" y="0" width="${cw.toFixed(1)}" height="${H - B}" fill="transparent"><title>${esc(lab)}: ${v ? `${mins(v)}, ${cnt(d)} warning ${cnt(d) === 1 ? 'sign' : 'signs'}` : 'no warning signs'}</title></rect>`;
-    });
+      if (lab) s += `<rect x="${(i * cw).toFixed(1)}" y="0" width="${cw.toFixed(1)}" height="${H - B}" fill="transparent"><title>${esc(lab)}: ${day.length ? `${mins(all)}, ${day.length} warning ${day.length === 1 ? 'sign' : 'signs'}` : 'no warning signs'}</title></rect>`;
+    }
     return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="${esc(o.label || 'Warning signs')}">${s}</svg>`;
   };
 })();

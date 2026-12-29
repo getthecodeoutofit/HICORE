@@ -72,3 +72,16 @@ body.out :is(.hlp,.lng){display:none}
 .wbar{padding:5px 12px}.wbar .btn{min-height:36px;padding:5px 13px}
 .ops.quiet p::before{content:'HICORE system: '}
 .cuc>.acts{align-self:end;align-items:center}
+/* find, step through machines, share */
+.hlp b svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
+.stps2{display:flex;align-items:center;gap:6px;flex:none!important;margin-left:auto}.stps2>.sm{white-space:nowrap;min-width:44px;text-align:center}.stps2+.chip{margin-left:4px!important}
+.stp{display:grid;place-items:center;width:42px;height:42px;border:1px solid var(--line);border-radius:12px;background:none;color:var(--ink);cursor:pointer;padding:0}.stp:hover{border-color:var(--mut)}.stp.off{opacity:.3;cursor:default}
+.stp svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.gof{width:min(560px,calc(100vw - 28px));margin-top:9vh}.gof input{flex:1;min-width:0;height:48px;font-size:17px}#go-l{padding:0 20px 18px}#go-l h3{margin:10px 0 6px;font-size:13px;color:var(--mut)}
+.gom a{display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 10px;margin:0 -10px;border-radius:10px;color:var(--ink);text-decoration:none}.gom a svg{width:18px;height:18px;flex:none}.gom .act svg{color:var(--act)}.gom .plan svg{color:var(--plan)}.gom .ok svg{color:var(--ok)}.gom .nd svg{color:var(--nd)}.gom span{color:var(--mut);font-size:14px}
+.gom a:hover,.gom a:focus-visible,.gop a:hover{background:var(--p)}.gop{display:flex;flex-wrap:wrap;gap:8px}.gop a{padding:9px 14px;border:1px solid var(--line);border-radius:99px;color:var(--ink);text-decoration:none;font-size:14.5px}
+/* quicker, calmer page changes, and instant answers to a tap */
+.view.enter :is(.site,.nr,.ht,.cc,#mh,#mwhen,#mdo){animation-duration:.2s;animation-delay:0s}.view.enter .ring .rv{animation-duration:.45s;animation-delay:0s}.view.enter #hc .hl{animation-duration:.4s;animation-delay:0s}.view.enter #hc .pj{animation-delay:.35s}
+a,button,select,summary{-webkit-tap-highlight-color:transparent;touch-action:manipulation}.btn:active,.stp:active,.nr:active,.ht:active,.bfc:active{transform:scale(.985)}
+@media (max-width:760px){.mxh{flex-wrap:wrap}.stps2{order:9;flex:1 1 100%!important;margin:0}.stps2 [data-share]{margin-left:auto}}
+@media (max-width:899px){html[lang=ta] .tabs a>span:not(.ct),html[lang=ta] .mbtn span{font-size:9.5px;letter-spacing:-.02em}}
