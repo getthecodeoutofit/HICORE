@@ -294,14 +294,19 @@ window.Hydraulics = (() => {
   function helpFor(p){
     const plan=keys.map(k=>p?.components?.[k]?.evidence?.service).find(Boolean)
     if(!plan)return scoreHelp
-    const start=plan.verified_start?'since recorded service':'from monitored runtime only · prior hours unknown'
+    // The cloud adds used_h only for the simulated machines, from example hours.
+    const worked=keys.map(k=>{
+      const used=p.components?.[k]?.evidence?.service?.used_h
+      return valid(used)?({oil:'Oil',pump:'Pump',filter:'Filter'})[k]+' '+hourNumber(used)+' h':''
+    }).filter(Boolean)
+    const start=worked.length?'':plan.verified_start?'since recorded service':'from monitored runtime only · prior hours unknown'
     const cycles=keys.map(k=>{
       const target=p.components[k]?.evidence?.service?.target_h
       return valid(target)?({oil:'Oil',pump:'Pump',filter:'Filter'})[k]+' '+num(target)+' h':''
     }).filter(Boolean)
     const upper=p.components?.oil?.evidence?.service?.upper_h
-    const oil=valid(upper)?' Oil service limit '+num(upper)+' h.':''
-    return 'Check intervals · '+cycles.join(' · ')+'.'+oil+' Hours '+start+'. Follow earlier checks even if the model estimates longer life. Field accuracy is unverified.'
+    const oil=valid(upper)?' Check the oil by '+num(upper)+' h at the latest.':''
+    return 'Check intervals · '+cycles.join(' · ')+'.'+oil+(worked.length?' Hours already worked (example values) · '+worked.join(' · ')+'. ':' Hours '+start+'. ')+'These are times to check a part, not how long it lasts. The model forecasts up to 1,000 h. Field accuracy is unverified.'
   }
   const pending=message=>'<div class="pf-pending">'+safe(message)+'</div>'
   // The component order is fixed. Keep tabs, focus and unchanged readings
@@ -362,10 +367,18 @@ window.Hydraulics = (() => {
       valid(lo)&&valid(hi)&&valid(median)&&lo<=median&&median<=hi&&lo<hi&&hi<=hours.at(-1)&&hourNumber(lo)!==hourNumber(hi)
         ?hourNumber(lo)+'–'+hourNumber(hi)+' h':''
     const target=planned&&valid(plan.target_h)?plan.target_h:null
-    const life=valid(median)?median:null
-    const lifeText=life===null?'—':life===0?'0 h':fmt(life)
-    const bounds=life!==null&&valid(lo)&&valid(hi)&&lo<=life&&life<=hi&&lo<hi?[lo,hi]:null
-    return {life,lifeText,bounds,mid,target,faultWindow,planned,basis:planned?plan.basis:null,range,rangeText,short,noDeadline:!planned&&noDeadline,when:!mid?'now':short==='Under 1 min'?'in under a minute':'in about '+estimate}
+    // Show hours only where the model stands by them. It forecasts up to 1,000 h, and it withholds
+    // the timing of a fault that is still developing, so neither case may show an exact figure.
+    const cap=hours.at(-1),timing=c?.evidence?.timing
+    const urgent=!!c?.inspect_now||c?.status==='critical'||timing==='inspect'
+    const over=!urgent&&c?.status!=='warning'&&valid(median)&&median>cap
+    const unsure=!urgent&&!over&&(!valid(median)||timing==='withheld'||(c?.status==='warning'&&median>cap))
+    const near=n=>n<100?n:Math.round(n/10)*10
+    const life=urgent||unsure?null:over?cap:near(median)
+    const lifeText=urgent?'Inspect now':unsure?'Not certain yet':over?'Over '+hourNumber(cap)+' h':life===0?'0 h':fmt(life)
+    const lifeNote=urgent?'':unsure?'Remaining life is not certain yet.':'Estimated part life '+lifeText.replace(/^Over/,'over')+'.'
+    const bounds=life!==null&&!over&&valid(lo)&&valid(hi)&&lo<=median&&median<=hi&&near(lo)<near(hi)?[near(lo),near(hi)]:null
+    return {life,lifeText,lifeNote,over,bounds,mid,target,faultWindow,planned,basis:planned?plan.basis:null,range,rangeText,short,noDeadline:!planned&&noDeadline,when:!mid?'now':short==='Under 1 min'?'in under a minute':'in about '+estimate}
   }
   function recentRun(rows,time){
     if(!rows.length)return []
@@ -658,7 +671,7 @@ window.Hydraulics = (() => {
       svg.dataset.selectedTime=point.h?'h'+point.h:String(point.t)
       const at=point.h?'Forecast · +'+point.h+' operating h':new Date(point.t).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'medium'})+' IST'
       tip.innerHTML='<b>'+at+'</b>'+channels.map(([,name,unit,dp,field],i)=>{
-        const v=point.v[field],value=Number.isFinite(v)?+v.toFixed(dp)+' '+unit:'—'
+        const v=point.v[field],value=!Number.isFinite(v)?(life?'No firm estimate':'—'):life&&v>=hours.at(-1)?'Over '+hourNumber(v)+' h':+v.toFixed(dp)+' '+unit
         return `<span class="signal-value signal-${i}">${name}<b>${value}</b></span>`
       }).join('')
       tip.hidden=false

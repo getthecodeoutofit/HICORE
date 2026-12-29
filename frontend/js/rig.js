@@ -43,7 +43,7 @@ window.Rig = (() => {
     if(x?.rank===2)return x.name+' needs inspection now.'
     if(!x?.time)return x?.rank>0?Hydraulics.actionFor(x.key,false)+'.':''
     if(x.time.planned)return x.name+' check '+(x.time.mid?'within '+x.time.short:'due now')+'.'
-    if(x.time.noDeadline)return (x.rank?Hydraulics.actionFor(x.key,false)+'. ':x.name+' · ')+'Estimated part life '+x.time.short+'.'
+    if(x.time.noDeadline)return (x.rank?Hydraulics.actionFor(x.key,false)+'. ':x.name+' · ')+x.time.lifeNote
     const {when,rangeText}=x.time
     const bounds=rangeText?' ('+rangeText+')':''
     return x.rank?x.name+' needs service '+when+bounds+'.':'Next service expected '+when+'.'
@@ -192,7 +192,7 @@ window.Rig = (() => {
     const related=x&&channels[x.key].includes(channel)
     const own=parts(m).find(part=>channels[part.key].includes(channel))
     const service=future.length&&own?.time?.bounds
-    const note=[own?.time&&own.name+(own.time.planned?' check within ':' estimated remaining ')+own.time.short,desc+' · '+count+(count===1?' reading':' readings'),mode,breaks&&'Gaps in history',
+    const note=[own?.time&&own.name+(own.time.planned?' check within '+own.time.short:' · '+(own.time.lifeNote||'Inspect now')),desc+' · '+count+(count===1?' reading':' readings'),mode,breaks&&'Gaps in history',
       latest&&'Recorded '+clock(latest.t)+' IST'].filter(Boolean).join(' · ')
     const limits=config.thresholds[k]
     const qualified=channel!==5||b.history.at(-1)?.pump_on!==false&&!(b.history.at(-1)?.oil_temp_c<40&&value<config.profile.bypass)
@@ -483,7 +483,7 @@ window.Rig = (() => {
       title.textContent=name+' '
       title.insertAdjacentHTML('beforeend',chip(['ok','plan','act'][rank]||'nd'))
       text.textContent=!time?'Forecast not ready yet':
-        time.noDeadline?(rank?Hydraulics.actionFor(key,rank===2)+'. ':'')+'Estimated part life '+time.short+'.':
+        time.noDeadline?(rank?Hydraulics.actionFor(key,rank===2)+'. ':'')+time.lifeNote:
         (rank?'Needs service ':'Next service expected ')+time.when+(time.rangeText?' ('+time.rangeText+')':'')+'.'
       el.append(title)
       el.append(text)
