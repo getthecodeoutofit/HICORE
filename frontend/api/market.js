@@ -49,7 +49,7 @@ export function parseCsv(text, id) {
 // FRED's server closes HTTP/2 (HyperText Transfer Protocol, second version) streams from fetch(), which Node 26 uses by
 // default, so this asks over plain HTTPS 1.1.
 const getText = (url, ms) => new Promise((ok, no) => {
-  const q = https.get(url, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; HICORE-dashboard/1.0)', Accept: 'text/csv,*/*' } }, r => {
+  const q = https.get(url, { headers: { 'User-Agent': 'HICORE-dashboard/1.0', Accept: 'text/csv,*/*' } }, r => {
     if (r.statusCode !== 200) { r.resume(); no(new Error('FRED ' + r.statusCode)); return; }
     let t = '';
     r.setEncoding('utf8');
@@ -62,7 +62,7 @@ const getText = (url, ms) => new Promise((ok, no) => {
 });
 
 async function fetchOne(s, start) {
-  const pts = parseCsv(await getText(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${s.id}&cosd=${start}`, 5000), s.id);
+  const pts = parseCsv(await getText(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${s.id}&cosd=${start}`, 9000), s.id);
   if (pts.length < (s.freq === 'daily' ? 60 : 4)) throw new Error('too few points');
   return pts;
 }
