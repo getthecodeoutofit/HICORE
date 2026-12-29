@@ -390,6 +390,8 @@ HICORE needs 30 seconds of steady readings for a forecast.|अनुमान �
 Nothing to do. Keep the machine working, and the forecast comes back by itself.|कुछ नहीं करना है। मशीन चलाते रहें, अनुमान अपने आप लौट आएगा।|எதுவும் செய்ய வேண்டாம். இயந்திரத்தை இயக்கிக்கொண்டே இருங்கள்; கணிப்பு தானாகத் திரும்பும்.
 inspect it at the next stop|अगली बार रुकने पर जाँच कराएँ|அடுத்த நிறுத்தத்தில் சரிபார்க்கவும்
 no price for this problem yet|इस समस्या की कीमत अभी नहीं है|இந்தச் சிக்கலுக்கு இன்னும் விலை இல்லை
+Back to normal|फिर से सामान्य|மீண்டும் இயல்பு
+HICORE is working out the new health score.|HICORE नया स्कोर निकाल रहा है।|HICORE புதிய மதிப்பெண்ணைக் கணக்கிடுகிறது.
 Normal now|अभी सामान्य|இப்போது இயல்பு
 Past its limit|सीमा से बाहर|வரம்பைத் தாண்டியது
 No prediction right now|अभी कोई अनुमान नहीं|இப்போது கணிப்பு இல்லை

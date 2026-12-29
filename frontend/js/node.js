@@ -27,6 +27,8 @@
       const k = off(m)[0], t = k && `${CK[k][1]} is too ${limit(k)[2] > 0 ? 'high' : 'low'}`;
       if (t) m.brief = { title: t, summary: `${t} · ${waiting(m)}` };
     }
+    /* Just after a problem clears, the score still counts the bad readings of the last 30 seconds: leave it out until it agrees. */
+    m.settling = m.h != null && (m.st === 'ok' && m.h < 70 || m.st === 'plan' && m.h < 40); if (m.settling) m.h = null;
     if (m.st === 'act' || m.st === 'plan') {
       m.also = parts.filter(p => p.rank > 0 && p.key !== m.f).map(p => ({ f: p.key, h: fin(p.c && p.c.health_score) ? Math.round(p.c.health_score) : null }));
       const t = top && top.time;
@@ -41,6 +43,7 @@
   N.words = function (m) {
     if (m.st === 'nd') return { big: m.last == null ? 'No data yet' : null, sub: m.saved ? `The last saved forecast, from ${N.stamp(m.saved.p.observed_ms)}, is shown below. New predictions start when readings arrive.` : 'New predictions start when readings arrive.' };
     const t = Rig.outlook(m), b = m.brief;
+    if (m.st === 'ok' && m.settling && !m.sensor) return { big: 'Back to normal', sub: 'HICORE is working out the new health score.' };
     if (m.st === 'ok') return { big: m.sensor ? 'Check a sensor' : m.bundle.currentForecast ? 'Working normally' : 'Readings are normal', sub: m.sensor ? m.sensorWhy : t || (m.bundle.currentForecast ? 'Every reading is inside its limits.' : waiting(m)) };
     return { big: b ? b.title : null, sub: (b && b.summary.split(' · ')[1] || '').replace(/([^.])$/, '$1.') || t || '' };
   };
@@ -60,7 +63,7 @@
     let rank = Math.max(p.rank, p.reading); const sc = p.c && p.c.health_score;
     /* A late reading is held back from the forecast, but its values are good: show them against their limits. */
     if (rank < 0 && m.st !== 'nd' && !m.sensor && m.row && m.row.pump_on) rank = Math.max(0, ...PK[p.key].map(k => ['ok', 'plan', 'act'].indexOf(grade(k, val(m.row, k)))));
-    return Object.assign({}, p, { st: ['ok', 'plan', 'act'][rank] || 'nd', h: fin(sc) ? Math.round(sc) : null });
+    return Object.assign({}, p, { st: ['ok', 'plan', 'act'][rank] || 'nd', h: fin(sc) && !(rank === 0 && sc < 70) ? Math.round(sc) : null });
   });
   N.comps = m => cond(m).map(p => ({ c: HC.COMP.find(c => c.key === p.key), score: null, h: p.h, st: m.st === 'nd' && !m.saved ? 'nd' : p.st, isF: p.rank > 0, risk: null,
     word: m.st === 'nd' || m.sensor || m.bundle.currentForecast ? '' : { ok: 'Normal now', plan: 'Past its limit', act: 'Past its limit' }[p.st] || '' }));
