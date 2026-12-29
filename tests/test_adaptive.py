@@ -321,6 +321,29 @@ class SteadyTrend(unittest.TestCase):
         self.assertEqual(approaching(times[:4], self.rows(ramp)[:4], self.profile), {})
 
 
+class Recovery(unittest.TestCase):
+    def test_status_score_and_hours_recover_together(self):
+        from hydraulic.adaptive import live_forecast
+        state, rows, seen = None, [], []
+        for i in range(260):
+            wear = min(1., max(0, (i-57)/35)) if i < 110 else 0
+            rows.append(frame(i, node=3, pump=wear))
+            state, p = live_forecast(batch(rows[-20:]), FOLDER, state)
+            if i > 60 and p['trained']:
+                pump = p['components']['pump']
+                seen.append((i, pump['status'], pump.get('health_score'), pump['probabilities']['8']))
+        self.assertIn('critical', {s for i, s, *_ in seen if i < 110})
+        after = [s for s in seen if s[0] >= 112]
+        order = ['critical', 'warning', 'healthy']
+        ranks = [order.index(s) for _, s, *_ in after]
+        self.assertEqual(ranks, sorted(ranks))
+        self.assertEqual(ranks[-1], 2)
+        for _, status, score, risk in after:
+            if status == 'healthy':
+                self.assertGreaterEqual(score, 80)
+                self.assertLess(risk, .5)
+
+
 class PackedTrees(unittest.TestCase):
     def test_same_scores_as_walking_each_tree(self):
         _, m, trees, *_ = model(FOLDER)
