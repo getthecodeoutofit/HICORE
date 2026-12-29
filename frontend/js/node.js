@@ -72,26 +72,46 @@
       return `<li class="${st}"><span>${H.eventNames[k]}</span><b>${e ? e.text : 'Waiting'}</b><small>${e ? (past ? 'then: next ' : 'next ') + h(s.hours) + ' operating hours' : '&nbsp;'}</small><i class="nsc" aria-hidden="true"><u style="width:${v == null ? 0 : Math.max(2, v * 100).toFixed(1)}%"></u></i>${v == null ? '' : `<em>risk ${v < .01 ? '&lt;1' : Math.round(v * 100)} of 100</em>`}</li>`; }).join('');
     const life = ps.map(x => { const t = x.time, b = t && t.bounds, X = v => (v / cap * 100).toFixed(1); return `<div class="nlf ${x.st}">${ring(x.h, x.st, 44)}<span><b>${PN[x.key]}</b><small>${t ? (t.planned ? (t.mid ? 'check in ' + t.short : 'check now') : 'estimated life') : 'no estimate yet'}</small></span>
         <span class="nlt" aria-hidden="true">${t && t.life != null ? `${b ? `<i style="left:${X(b[0])}%;width:${X(b[1] - b[0])}%"></i>` : ''}<u style="left:${X(t.life)}%"></u>` : ''}</span><span class="nlv">${t && t.life != null ? `<b>${h(t.life)} h</b>${b ? `<small>${h(b[0])}–${h(b[1])} h</small>` : ''}` : '—'}</span></div>`; }).join('');
-    $('npr').innerHTML = `<div class="box"><h2>What HICORE predicts</h2><p class="mut sm">${p ? (past ? `Saved forecast, ${N.stamp(p.observed_ms)}` : `Updated ${clock(p.observed_ms, 1)} IST`) + '. The model learned from synthetic data and is not proven in the field yet.' : esc(waiting(m))}</p>
+    if (!p) {
+      const r = m.row, rows = r ? CH.map(([k, l, u, dp]) => { const v = val(r, k), g = grade(k, v); return `<li class="${g}"><span>${esc(l)}</span><b>${v == null ? 'no valid reading' : `${n(v, dp)} ${esc(u)}`}</b><em>${v == null ? '' : side(k, v)}</em></li>`; }).join('') : '';
+      $('npr').innerHTML = `<div class="box nof"><h2>No prediction right now</h2><p>${esc(waiting(m))}</p><h3>To get predictions again</h3><ol class="do">${(past ? ['Switch the machine and its HICORE unit on.', 'Check that the unit has Wi-Fi or a mobile signal.', 'Run the pump under load for about a minute.'] : m.sensor ? ['Check the sensor and its cable.', 'Run the pump under load for about a minute.'] : ['Run the pump under load.', 'Keep it running for about a minute. The prediction appears here by itself.']).map(x => `<li>${x}</li>`).join('')}</ol></div>
+        <div class="box"><h2>${past ? 'Last readings before it stopped' : 'Readings now'}</h2>${rows ? `<p class="mut sm">${N.stamp(r.ts_epoch_ms)}</p><ul class="nlr">${rows}</ul><div class="acts"><button class="btn" type="button" data-mt="live">See the sensor charts</button></div>` : '<p class="mut">No readings yet.</p>'}</div>`;
+      return;
+    }
+    $('npr').innerHTML = `<div class="box"><h2>What HICORE predicts</h2><p class="mut sm">${p ? (past ? `Saved forecast, ${N.stamp(p.observed_ms)}` : `Updated ${clock(p.observed_ms, 1)} IST`) + '. HICORE learned from simulated data and is not yet proven on working machines.' : esc(waiting(m))}</p>
         <ul class="nev">${tiles}</ul></div>
-      <div class="box"><h2>How long each part is likely to last</h2><p class="mut sm">In operating hours. Dot: best estimate. Band: likely range.</p><div class="nls">${life}</div>
-        <div class="acts"><a class="btn" href="/hydraulics.html?asset=${m.id.slice(-1)}">Open the full forecast</a><button class="btn" type="button" data-mt="live">See the sensor readings</button></div></div>`;
+      <div class="box"><h2>How long each part is likely to last</h2><p class="mut sm">In hours of work. The dot is the best estimate, the band is the likely range.</p><div class="nls">${life}</div>
+        <div class="acts"><a class="btn" href="/hydraulics.html?asset=${m.id.slice(-1)}">Open the full forecast</a><button class="btn" type="button" data-mt="live">See the sensors</button></div></div>`;
   };
 
   /* ---------- tab: Sensor readings ---------- */
-  let sel = 'flow', book = { id: '', rows: null, stack: [], busy: false, err: '' };
+  /* All seven readings side by side, on one time line; tap one and it fills the page. sel = '' shows all. */
+  let sel = '', book = { id: '', rows: null, stack: [], busy: false, err: '' };
   N.pick = k => { sel = k; };
   N.records = () => book;
-  N.live = function (m, W, H1) {
-    if (book.id !== m.id) { book = { id: m.id, rows: null, stack: [], busy: false, err: '' }; sel = off(m)[0] || 'flow'; }
-    const r = m.row, now = m.st !== 'nd', c = CK[sel];
-    const tiles = CH.map(([k, l, u, dp]) => { const v = val(r, k), g = grade(k, v), L = limit(k);
-      return `<button type="button" class="rdt ${g === 'ok' ? '' : g}${g === 'act' || g === 'plan' ? ' off' : ''}" data-nrd="${k}" aria-pressed="${sel === k}" title="${esc(l)}"><span>${SHORT[k]}</span><b>${v == null ? '—' : n(v, dp)}<small>${esc(u)}</small></b><em>${v == null ? 'no valid reading' : L ? `${L[2] > 0 ? 'warning above' : 'warning below'} ${n(L[0], dp)}` : 'measured'}</em></button>`; }).join('');
-    const rows = book.rows || (r ? H.chartRows(m.bundle.history, r) : []), p = !book.rows && (m.st === 'nd' ? m.saved && m.saved.p : m.bundle.currentForecast);
-    const head = book.rows ? (rows.length ? `Saved records, ${N.stamp(rows[0].ts_epoch_ms)} to ${clock(rows[rows.length - 1].ts_epoch_ms, 1)}` : 'No saved records before that time') : r ? `${now ? 'Live. Last reading' : 'Last readings before it stopped,'} ${N.stamp(r.ts_epoch_ms)}` : 'No readings yet';
-    $('nlv').innerHTML = `<div class="rdg"><div><div class="rdts nrt" role="group" aria-label="Pick a reading">${tiles}</div></div>
-      <div class="box"><h2>${esc(c[1])}</h2><p class="mut sm">${head}, in ${esc(c[2])}</p><div class="epc npl">${chart(rows, sel, W, H1, p && Array.isArray(p.curve) ? p.curve : [])}</div>
-      <div class="nrec"><button class="btn" type="button" data-nb="older"${book.busy ? ' disabled' : ''}>&larr; Earlier</button><button class="btn" type="button" data-nb="newer"${book.rows && !book.busy ? '' : ' disabled'}>Later &rarr;</button><label class="sm">Go to <input type="datetime-local" id="nb-at" value="${esc(book.at || '')}" aria-label="Go to a day and time (India time)"></label>${book.rows ? '<button class="btn" type="button" data-nb="now">Back to live</button>' : ''}<button class="btn" type="button" data-nb="csv"${rows.length ? '' : ' disabled'}>Save for Excel</button><span class="mut sm" role="status">${book.busy ? 'Loading saved records…' : esc(book.err)}</span></div></div></div>`;
+  const side = (k, v) => { const L = limit(k), g = grade(k, v); return v == null ? 'No valid reading' : !L ? 'No limit set' : g === 'ok' ? `Normal, limit ${n(L[0], CK[k][3])}` : `${L[2] > 0 ? 'Too high' : 'Too low'}, limit ${n(L[0], CK[k][3])}`; };
+  /* When each reading passed its warning limit in the time shown, and whether it is still past it. */
+  function passed(rows) {
+    return CH.map(c => c[0]).filter(limit).map(k => { const g = rows.map(r => grade(k, val(r, k))), i = g.findIndex(x => x === 'plan' || x === 'act'); return i < 0 ? null : { k, i, t: rows[i].ts_epoch_ms, start: i === 0 || !g.slice(0, i).includes('ok') }; }).filter(Boolean).sort((a, b) => a.t - b.t);
+  }
+  N.live = function (m, W, Hp) {
+    if (book.id !== m.id) { book = { id: m.id, rows: null, stack: [], busy: false, err: '' }; sel = ''; }
+    const r = m.row, now = m.st !== 'nd', rows = book.rows || (r ? H.chartRows(m.bundle.history, r) : []), last = book.rows ? rows[rows.length - 1] : r, p = !book.rows && (m.st === 'nd' ? m.saved && m.saved.p : m.bundle.currentForecast), curve = p && Array.isArray(p.curve) ? p.curve : [];
+    const head = book.rows ? (rows.length ? `Saved readings, ${N.stamp(rows[0].ts_epoch_ms)} to ${clock(rows[rows.length - 1].ts_epoch_ms, 1)}` : 'No saved readings before that time') : r ? `${now ? 'Live. Last reading' : 'Last readings before it stopped,'} ${N.stamp(r.ts_epoch_ms)}` : 'No readings yet';
+    const ctl = `<div class="nrec"><button class="btn" type="button" data-nb="older"${book.busy ? ' disabled' : ''}>&larr; Earlier</button><button class="btn" type="button" data-nb="newer"${book.rows && !book.busy ? '' : ' disabled'}>Later &rarr;</button><label class="sm">Go to <input type="datetime-local" id="nb-at" value="${esc(book.at || '')}" aria-label="Go to a day and time (India time)"></label>${book.rows ? '<button class="btn" type="button" data-nb="now">Back to live</button>' : ''}<button class="btn" type="button" data-nb="csv"${rows.length ? '' : ' disabled'}>Save for Excel</button><span class="mut sm" role="status">${book.busy ? 'Loading saved readings…' : esc(book.err)}</span></div>`;
+    const num1 = k => { const v = val(last, k), c = CK[k]; return `<b>${v == null ? '—' : n(v, c[3])}<small>${esc(c[2])}</small></b><em>${side(k, v)}</em>`; };
+    if (sel) {
+      const c = CK[sel];
+      $('nlv').innerHTML = `<div class="box sbig ${grade(sel, val(last, sel))}"><div class="sbh"><button class="btn" type="button" data-nrd="">&larr; All seven sensors</button><h2>${esc(c[1])}</h2><p class="sbv">${num1(sel)}</p></div><p class="mut sm">${head}${curve.length ? '. Dashes: where HICORE expects it to go' : ''}</p>
+        <div class="epc npl">${chart(rows, sel, Math.max(280, W - 40), Hp ? Math.max(170, Math.min(460, Hp - 178)) : 260, curve)}</div>${ctl}</div>`;
+      return;
+    }
+    const cols = W >= 1000 ? 4 : W >= 640 ? 3 : W >= 340 ? 2 : 1, cw = Math.floor((W - 16 - (cols - 1) * 10) / cols) - 26, ps = passed(rows), first = ps.filter(x => !x.start), old = ps.filter(x => x.start), nmK = x => SHORT[x.k].toLowerCase(), cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+    const story = !rows.length ? '<p>No readings to compare yet.</p>' : !ps.length ? '<p><b>Nothing passed its limit</b> in the time shown.</p>' :
+      (old.length ? `<p>Already past its limit when this chart starts: <b>${old.map(nmK).join(', ')}</b>.</p>` : '') + (first.length ? `<ol>${first.map(x => `<li><b>${cap(nmK(x))}</b> at ${clock(x.t, 1)}</li>`).join('')}</ol>` : '');
+    $('nlv').innerHTML = `<div class="sall"><div class="sbh"><h2>All seven sensors</h2><p class="mut sm">${head}. Tap one to make it bigger.</p></div>
+      <div class="sgrid" style="--n:${cols}">${CH.map(([k]) => { const g = grade(k, val(last, k)); return `<button type="button" class="scd ${g === 'ok' || g === 'nd' ? '' : g}" data-nrd="${k}"><span>${SHORT[k]}</span>${num1(k)}${chart(rows, k, Math.max(120, cw), Hp ? Math.max(84, Math.min(150, Math.floor((Hp - 150) / 2) - 84)) : 96, null)}</button>`; }).join('')}
+        <div class="scd sty"><span>Which moved first?</span>${story}</div></div>${ctl}</div>`;
   };
   /* Saved records come from the same history the cloud keeps for every machine, about 120 rows a page. */
   N.turn = async function (m, what, redraw) {
@@ -106,8 +126,8 @@
       const r = await fetch('/api/data?' + new URLSearchParams({ kind: 'history', machine: m.id, before: Math.floor(before) }), { cache: 'no-store', signal: AbortSignal.timeout(12000) }), d = await r.json();
       if (!r.ok || !Array.isArray(d)) throw Error();
       const rows = d.filter(x => x && x.asset_id === m.id && Number.isSafeInteger(x.ts_epoch_ms) && x.ts_epoch_ms <= before).sort((x, y) => x.ts_epoch_ms - y.ts_epoch_ms);
-      if (rows.length) { if (what === 'at') b.stack = []; else b.stack.push(b.rows); b.rows = rows; } else b.err = 'There are no records before that time.';
-    } catch (e) { b.err = 'The saved records did not load. Try again.'; }
+      if (rows.length) { if (what === 'at') b.stack = []; else b.stack.push(b.rows); b.rows = rows; } else b.err = 'There are no readings before that time.';
+    } catch (e) { b.err = 'The saved readings did not load. Try again.'; }
     b.busy = false; if (book === b) redraw();
   };
   function csv(m, rows) {
@@ -118,27 +138,28 @@
   }
   /* One reading over time, its warning and critical limits, and the model's forecast (dashed, with its range). */
   function chart(rows, k, W, Ht, curve) {
+    const mini = !curve; curve = curve || [];
     const [, l, u, dp, f] = CK[k], pts = rows.map(r => ({ t: r.ts_epoch_ms, v: val(r, k) })), good = pts.filter(p => p.v != null);
     if (!good.length) return '<p class="mut">No valid readings to draw.</p>';
     const last = pts[pts.length - 1], fc = last.v == null ? [] : curve.filter(c => Array.isArray(c[f]) && c[f].length === 3 && c[f].every(fin)).map(c => ({ h: c.hours, a: c[f] })).sort((a, b) => a.h - b.h);
     const L = limit(k), all = good.map(p => p.v).concat(fc.flatMap(c => c.a)); let lo = Math.min(...all), hi = Math.max(...all);
     if (L) { const near = (hi - lo || Math.abs(hi) * .05 || 1) * 6; for (const x of L.slice(0, 2)) if (x > lo - near && x < hi + near || L[2] * (hi - x) > 0 && L[2] * (lo - x) < 0) { lo = Math.min(lo, x); hi = Math.max(hi, x); } }
     const pad = Math.max((hi - lo) * .14, Math.abs(hi) * .01, .02); lo -= pad; hi += pad;
-    const A = 54, R = 14, T = 10, B = 24, X1 = fc.length ? A + (W - A - R) * .64 : W - R, t0 = pts[0].t, t1 = last.t, X = t => (t1 === t0 ? X1 : A + (t - t0) / (t1 - t0) * (X1 - A)), Y = v => T + (hi - v) / (hi - lo) * (Ht - T - B);
+    const A = mini ? 40 : 58, R = mini ? 8 : 16, T = 10, B = mini ? 18 : 26, X1 = fc.length ? A + (W - A - R) * .64 : W - R, t0 = pts[0].t, t1 = last.t, X = t => (t1 === t0 ? X1 : A + (t - t0) / (t1 - t0) * (X1 - A)), Y = v => T + (hi - v) / (hi - lo) * (Ht - T - B);
     const maxH = fc.length ? fc[fc.length - 1].h : 1, XF = q => X1 + Math.sqrt(q / maxH) * (W - R - X1), dec = hi - lo < 2 ? 2 : hi - lo < 20 ? 1 : 0;
-    let s = ''; for (let i = 0; i < 4; i++) { const v = lo + (hi - lo) * (i + .5) / 4; s += `<line x1="${A}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--line)"/><text class="ax" x="${A - 7}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${n(v, dec)}</text>`; }
-    if (L) [[L[0], 'plan', 'warning'], [L[1], 'act', 'act now']].forEach(([v, c, w]) => { if (v > lo && v < hi) s += `<line x1="${A}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--${c})" stroke-dasharray="6 4"/><text class="bl" x="${A + 6}" y="${(Y(v) - 5).toFixed(1)}" fill="var(--${c}t)">${w} ${n(v, dp)}</text>`; });
+    let s = ''; for (let i = 0, c = mini ? 2 : 4; i < c; i++) { const v = lo + (hi - lo) * (i + .5) / c; s += `<line x1="${A}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--line)"/><text class="ax" x="${A - 7}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${n(v, dec)}</text>`; }
+    if (L) [[L[0], 'plan', 'warning'], [L[1], 'act', 'act now']].forEach(([v, c, w]) => { if (v > lo && v < hi) s += `<line x1="${A}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--${c})" stroke-dasharray="6 4"/>${mini ? '' : `<text class="bl" x="${A + 6}" y="${(Y(v) - 5).toFixed(1)}" fill="var(--${c}t)">${w} ${n(v, dp)}</text>`}`; });
     let d = '', pen = 0; pts.forEach((p, i) => { if (p.v == null) { pen = 0; return; } if (i && p.t - pts[i - 1].t > 120000) pen = 0; d += (pen ? 'L' : 'M') + X(p.t).toFixed(1) + ',' + Y(p.v).toFixed(1); pen = 1; });
     s += `<path d="${d}" fill="none" stroke="var(--lk)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
     if (last.v != null) s += `<circle cx="${X(t1).toFixed(1)}" cy="${Y(last.v).toFixed(1)}" r="4" fill="var(--lk)"/>`;
     if (fc.length) {
       const P = [[X1, last.v, last.v, last.v], ...fc.map(c => [XF(c.h), ...c.a])];
       s += `<polygon points="${P.map(p => p[0].toFixed(1) + ',' + Y(p[1]).toFixed(1)).join(' ')} ${P.slice().reverse().map(p => p[0].toFixed(1) + ',' + Y(p[3]).toFixed(1)).join(' ')}" fill="var(--lk)" opacity=".13"/><polyline points="${P.map(p => p[0].toFixed(1) + ',' + Y(p[2]).toFixed(1)).join(' ')}" fill="none" stroke="var(--lk)" stroke-width="2" stroke-dasharray="6 4"/><line x1="${X1}" x2="${X1}" y1="${T}" y2="${Ht - B}" stroke="var(--mut)" stroke-dasharray="2 3"/>`;
-      let px = X1 + 34; for (const c of fc) { const x = XF(c.h), e = c === fc[fc.length - 1]; if (e || x - px > 0 && W - R - x > 58) { s += `<text class="ax" x="${x.toFixed(1)}" y="${Ht - 6}" text-anchor="${e ? 'end' : 'middle'}">+${h(c.h)} h</text>`; px = x + 40; } }
+      let px = X1 + (mini ? 34 : 64); for (const c of fc) { const x = XF(c.h), e = c === fc[fc.length - 1]; if (e ? x - px > 20 : x - px > 0 && W - R - x > 58) { s += `<text class="ax" x="${x.toFixed(1)}" y="${Ht - 6}" text-anchor="${e ? 'end' : 'middle'}">+${h(c.h)} h</text>`; px = x + 40; } }
     }
     const far = t1 - t0 > 2 * 864e5, at = t => (far ? day(t) + ' ' : '') + clock(t, t1 - t0 < 36e5);
     s += `<text class="ax" x="${A}" y="${Ht - 6}">${at(t0)}</text><text class="ax" x="${X1}" y="${Ht - 6}" text-anchor="${fc.length ? 'middle' : 'end'}">${at(t1)}</text>`;
-    s += pts.filter(p => p.v != null).map(p => `<circle class="nhp" cx="${X(p.t).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="7" fill="transparent"><title>${N.stamp(p.t)}: ${n(p.v, dp)} ${esc(u)}</title></circle>`).join('');
+    if (!mini) s += pts.filter(p => p.v != null).map(p => `<circle class="nhp" cx="${X(p.t).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="7" fill="transparent"><title>${N.stamp(p.t)}: ${n(p.v, dp)} ${esc(u)}</title></circle>`).join('');
     return `<svg viewBox="0 0 ${W} ${Ht}" width="100%" height="${Ht}" role="img" aria-label="${esc(l)} from ${N.stamp(t0)} to ${N.stamp(t1)}">${s}</svg>`;
   }
 

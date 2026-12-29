@@ -142,10 +142,18 @@ export const OPS = {
       need(![...jobs.values()].some(x => x.d.m === b.m && x.d.s === 'sched'), 'A certified mechanic is booked on this machine. Cancel that booking first.', 409);
       j = { n: 0, d: { id: 'JB-' + await next(req, 'job', 104), m: b.m, f: null, task: 'Service by an outside mechanic', mech: null, who: w, cert: false, created: now() } };
     }
-    const d = { ...j.d, s: 'done', done: b.day, doneAt: now(), rep, fresh: true, conf: true }; if (HC.F[rep.fault]) d.f = rep.fault; if (cost) d.cost = cost; else delete d.cost;
+    const pf = b.id ? (HC.F[j.d.f] ? j.d.f : null) : HC.F[b.pf] ? b.pf : null;               // what HICORE had warned of, kept so that the warning can be judged
+    const d = { ...j.d, s: 'done', done: b.day, doneAt: now(), rep, pf, fresh: true, conf: true }; if (HC.F[rep.fault]) d.f = rep.fault; if (cost) d.cost = cost; else delete d.cost;
     const jr = row('C#' + cu, 'job#' + d.id, d, u, j.n + 1); await put(req, jr, same(j.n));
     const mk = marksOf(b, cu, u).map(i => { const x = JSON.parse(i.d.S); x.job = d.id; i.d.S = JSON.stringify(x); return i; }); if (mk.length) await batch(req, mk);
     return [jr, ...mk];
+  },
+  /* After the repair: was HICORE's warning right? The owner says so, or the mechanic who did the job. */
+  async verdict(req, u, b) {
+    need(SITE_OF[b.m], 'Unknown machine.', 400); need(['yes', 'part', 'no'].includes(b.v), 'Pick an answer.', 400);
+    const cu = custOf(b.m), j = (await jobsOf(req, cu)).get(b.id); need(j && j.d.m === b.m && j.d.s === 'done', 'That job has changed.', 409);
+    need(owns(u, b.m) || u.role === 'mechanic' && j.d.mech === u.mechanic, 'Only the owner or the mechanic who did the job can answer.');
+    const jr = row('C#' + cu, 'job#' + b.id, { ...j.d, ok: b.v, okBy: u.name }, u, j.n + 1); await put(req, jr, same(j.n)); return [jr];
   },
   /* The owner marks alerts as seen. */
   async mark(req, u, b) {
