@@ -36,12 +36,13 @@ button{font:inherit;font-size:14px;font-weight:650;cursor:pointer;color:#153746;
 #syncBox details{box-shadow:none;padding:12px 16px}
 #timeStatus:disabled{opacity:1}
 @media(max-width:680px){.clockBar{justify-content:flex-start}#syncBox .clockRow{gap:8px}.clockBar button{min-height:34px}}
+.packet{margin-top:16px}.packet summary{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}.packet small{font-weight:500;color:#526980}.packet pre{background:#f2f7f9;color:#14394a;white-space:pre-wrap;overflow-wrap:anywhere;padding:14px;border-radius:9px;line-height:1.65;font-size:13px}.packet p{font-size:13px;color:#526980}
 </style>
 </head>
 <body>
-<header><nav><div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#75e3c5" d="M2 5l7-3v11h14V5l7-3v25l-7 3V19H9v8l-7 3z"/><path fill="#101f2c" d="m16 11 4 5-4 5-4-5z"/></svg>HICORE <span>NODE 1 / CLOCK CHECK</span></div><a href="https://hicore.vercel.app/#m-hicore-node-1">Dashboard ↗</a></nav></header>
+<header><nav><div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#75e3c5" d="M2 5l7-3v11h14V5l7-3v25l-7 3V19H9v8l-7 3z"/><path fill="#101f2c" d="m16 11 4 5-4 5-4-5z"/></svg>HICORE <span>NODE 1 / SEVEN</span></div><a href="https://hicore.vercel.app/#m-hicore-node-1">Dashboard ↗</a></nav></header>
 <main>
-<div class="title"><div><h1>USB sensor bridge</h1><p>The ESP32 publishes to AWS. USB can supply time and relay readings if CAN is unavailable.</p></div><div class="clockBar"><button id="timeStatus" type="button">Checking HICORE time…</button><button id="all" disabled>Disconnect all</button></div></div>
+<div class="title"><div><h1>USB sensor bridge</h1><p>The ESP32 checks network time over Wi-Fi and publishes every five seconds. USB can supply server time or relay readings when CAN is unavailable.</p></div><div class="clockBar"><button id="timeStatus" type="button">Checking HICORE time…</button><button id="all" disabled>Disconnect all</button></div></div>
 <p class="warn" id="warning" role="alert" hidden></p>
 <section aria-label="Connection path">
 <div class="ports">
@@ -72,7 +73,7 @@ button{font:inherit;font-size:14px;font-weight:650;cursor:pointer;color:#153746;
 <input type="range" min="0" max="100" step="1" value="50" id="filterPct" disabled style="width:100%;accent-color:#057a67"></label>
 <button id="autoFilter" disabled>Reset filter to automatic</button></div>
 <p id="pctHelp"></p><p id="simStatus" role="status"></p><p>Preset targets depend on flow and load. Custom filter values also apply at zero flow. Both channels return to automatic within 3 seconds of losing the bridge. Test readings can trigger cloud alerts.</p></section>
-<p class="hint">Use the v20 ESP32 gateway and v20 Uno. Close Arduino Serial Monitor first. Opening a port may reset the board. Keep the pump off during setup.</p>
+<p class="hint">Use ESP32 v20.5 and the existing v20 Uno for seven-channel telemetry. Close Arduino Serial Monitor first. Opening a port may reset the board. Keep the pump off during setup.</p>
 <div class="bottom">
 <section><div class="heading row"><div><h2>Sensor readings</h2><p id="fresh">Waiting for the first sample</p></div><span class="chip" id="path">No data</span></div>
 <table><thead><tr><th>Channel</th><th>Bench · raw</th><th>ESP32 · model</th></tr></thead><tbody id="readings"></tbody></table>
@@ -80,6 +81,9 @@ button{font:inherit;font-size:14px;font-weight:650;cursor:pointer;color:#153746;
 <section><div class="heading"><h2>Bridge activity</h2><p>Time in IST after sync · elapsed seconds before sync</p></div>
 <div class="metrics"><div><span class="num">USB sent</span><b id="sent">0</b></div><div><span class="num">Accepted</span><b id="received">0</b></div><div><span class="num">AWS ACK</span><b id="acks">0</b></div></div>
 <ul id="events" aria-label="Events"></ul></section></div>
+<details class="packet"><summary>Last acknowledged MQTT message <small id="packetTime">Waiting for v20.5</small></summary>
+<p>These are excavator equivalents. Both pressure differences are simulated. A null value means the reading was unavailable. AWS storage and prediction run after the MQTT acknowledgement.</p>
+<pre id="packet">No confirmed payload in this session.</pre></details>
 <details><summary>Setup and troubleshooting</summary>
 <ol><li>Use desktop Chrome or Edge over HTTPS or localhost. Use the v20 gateway for pressure controls. Keep the Wi-Fi settings, device certificate and private key on the ESP32.</li>
 <li>Connect both data cables. Identify each COM port in Device Manager and choose it in the browser. Close every serial terminal using either port.</li>
@@ -236,6 +240,23 @@ function line(p,s){
      send('esp',s).then(ok=>{if(ok)put('sent',++sent)});
    }
  }else{
+   if(s.startsWith('CERT ')||s.startsWith('CONFIG PEM')||s.startsWith('TIME UTC ready')||s.startsWith('TIME AWS ')||s.startsWith('AWS authorization refused')){
+     if(s.startsWith('CERT '))log(s.includes('no policy')?'Certificate had no AWS policy at the last check. Verify it in IoT Core.':s.includes('unrecognized')?'Verify the device certificate policy in IoT Core.':'Node 1 certificate pair recognized.');
+     else if(s.startsWith('CONFIG PEM'))log('Check the ESP32 device certificate and matching private key.');
+     else if(s.startsWith('AWS authorization'))log('AWS denied the connection. Check the certificate and Node 1 policy.');
+     else log(s.startsWith('TIME UTC')?'ESP32 clock ready. Connecting to AWS.':s.includes('checked')?'AWS HTTPS time checked.':'AWS date check unavailable. Using the acquired clock.');
+     return;
+   }
+   if(p.verified && s.startsWith('AWS JSON ')){
+     p.build='20.5';
+     p.json=null;
+     try{
+       const x=JSON.parse(s.slice(9)), keys=['ts_epoch_ms','oil_temp_c','flow_lpm','oil_cleanliness_iso4um','oil_level_pct','vibration_rms_mms','filter_dp_bar','pump_dp_bar'];
+       if(Object.keys(x).length===8 && Number.isSafeInteger(x.ts_epoch_ms) && validUTC(x.ts_epoch_ms) &&
+          keys.every(k=>Object.hasOwn(x,k)&&(x[k]===null||Number.isFinite(x[k]))))p.json=x;
+     }catch{}
+     return;
+   }
    if(p.verified&&/^HC22T:(SET|ALREADY_SET|INVALID|WAIT|ERROR)$/.test(s)){
      const msg=({SET:'Clock set. Waiting for AWS acknowledgement.',ALREADY_SET:'Clock already synchronized.',WAIT:'Wait for NTP WAIT.',INVALID:'Server time rejected by ESP32.',ERROR:'Clock update failed.'})[s.slice(6)];
      p.synced=s==='HC22T:SET'||s==='HC22T:ALREADY_SET';
@@ -268,7 +289,7 @@ function line(p,s){
      delivery={time:mono(),state,wifi,port,pending,count,age,dropped,mqtt,tls,worker};
      draw();return
    }
-   if(p.verified&&s==='HC24F:6000'){p.filterCap={time:mono()};p.build=p.build||'20.4';p.legacy=false;return}
+   if(p.verified&&s==='HC24F:6000'){p.filterCap={time:mono()};p.build=p.build||'20.4+';p.legacy=false;return}
    if(p.verified&&/^HC17Q:[0-9A-F]{8}$/.test(s)){
      if(!recent(pressureBeat,2600))pumpSim.value=filterSim.value='0';
      pressureBeat={time:mono()};
@@ -301,6 +322,10 @@ function line(p,s){
      if(reading.route==='USB')put('received',++accepted);
    }else if(p.verified&&/^HC16P:(CAN|USB|FAULT),\d{1,3},\d{1,3},\d{13}$/.test(s)){
      const [route,seq,mask,stamp]=s.slice(6).split(',');
+     const match=p.json?.ts_epoch_ms===Number(stamp);
+     put('packetTime',match?new Date(+stamp).toLocaleString('en-GB',{timeZone:'Asia/Kolkata',hour12:false})+' IST':'No matching JSON');
+     put('packet',match?JSON.stringify(p.json,null,2):'No matching v20.5 payload for this acknowledgement.');
+     p.json=null;
      ack={time:mono(),route,seq,mask:+mask,stamp,clock:at()};put('acks',++acks);
      log(route==='FAULT'?'AWS acknowledged a fault report.':'AWS acknowledged '+route+' sample '+seq+'.');
    }else if(/^MQTT error |^No PUBACK|^Waiting for Wi-Fi|^AWS alerts unavailable/.test(s)){
@@ -312,7 +337,7 @@ function line(p,s){
 async function closePort(p){
  if(!p||p.closing)return;
  p.closing=true;stopRelay();
- if(p.key==='esp'){put('clockNote','');put('indiaMsg','');delivery=level=beat=reading=ack=pressureBeat=applied=null}else raw=null;
+ if(p.key==='esp'){put('packetTime','Waiting for v20.5');put('packet','No confirmed payload in this session.');put('clockNote','');put('indiaMsg','');delivery=level=beat=reading=ack=pressureBeat=applied=null}else raw=null;
  draw();
  try{await p.reader?.cancel()}catch{}
  try{await p.done}catch{}
@@ -329,7 +354,7 @@ async function listen(p){
      const {value,done}=await p.reader.read();if(done)break;
      for(const c of dec.decode(value,{stream:true})){
        if(c==='\n'){if(!overflow)line(p,buf.replace(/\r$/,''));buf='';overflow=false}
-       else if(buf.length<180)buf+=c;else overflow=true;
+       else if(buf.length<512)buf+=c;else overflow=true;
      }
    }
  }catch{if(!p.closing)warn(boards[p.key]+' stopped responding. Check the USB cable.')}
@@ -363,7 +388,7 @@ function draw(){
  if(!capable&&filterSim.value==='pct')filterSim.value='0';
  const custom=filterSim.value==='pct';
  put('target',custom?slider.value+'% · '+(slider.value*.06).toFixed(2)+' bar':filterSim.selectedOptions[0].textContent);
- put('pctHelp',capable?'Move the slider to simulate 0–6 bar. Flow and other sensors stay unchanged.':'Connect the v20.4 ESP32 in SENSORS mode to unlock 0–100%.');
+ put('pctHelp',capable?'Move the slider to simulate 0–6 bar. Flow and other sensors stay unchanged.':'Connect the v20.5 ESP32 in SENSORS mode to unlock 0–100%.');
  put('simStatus',custom?(pressureConfirmed&&(reading.mask&32)?'ESP32 applied · '+Number(reading.values[5]).toFixed(3)+' bar · simulated':'Waiting for ESP32 confirmation…'):recent(level)&&level.source==='idle'?'Zero pulses · idle defaults active':!connected?'Connect the v20 ESP32 in SENSORS mode.':!pressureConfirmed?'Waiting for the ESP32 sample…':(reading.mask&96)!==96?'Pressure inputs incomplete.':reading.route+' · Settings received by ESP32. See calibrated pressures below.');
  const ready=recent(raw)&&recent(beat,1800)&&ports.uno?.verified&&ports.esp?.verified;
  for(const [key,name] of Object.entries(boards)){
@@ -466,7 +491,7 @@ function prepareTime(force=false){
  displayClock();
  return pendingClock;
 }
-const upgradeNote='This ESP32 firmware cannot accept USB time. Upload WROOM_Gateway v20.4 to the ESP32, then reconnect.';
+const upgradeNote='This ESP32 firmware cannot accept USB time. Upload WROOM_Gateway v20.5 to the ESP32, then reconnect.';
 function waitingForTime(p){
  return p?.verified&&!p.closing&&recent(delivery,11000)&&delivery.state==='NTP_WAIT'&&delivery.wifi==='3'&&recent(beat,1800)&&beat.mode==='ARMED';
 }
@@ -492,7 +517,7 @@ function syncClock(){
  const now=mono();
  if(p.tries&&now-p.syncAt<3000)return;
  if(p.tries>=3){
-   put('clockNote','No CLOCK reply. Check the startup version on COM7. Versions through v20.1 need the v20.4 gateway sketch.');
+   put('clockNote','No CLOCK reply. Check the startup version on COM7. Versions through v20.1 need the v20.5 gateway sketch.');
    return;
  }
  if(!usableRef(serverRef)){
