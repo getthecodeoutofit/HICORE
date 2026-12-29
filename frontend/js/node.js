@@ -27,7 +27,7 @@
       const k = off(m)[0], t = k && `${CK[k][1]} is too ${limit(k)[2] > 0 ? 'high' : 'low'}`;
       if (t) m.brief = { title: t, summary: `${t} · ${waiting(m)}` };
     }
-    /* Just after a problem clears, the score still counts the bad readings of the last 30 seconds: leave it out until it agrees. */
+    /* After a problem clears, the cloud's score recovers later than its status: leave the score out until the two agree. */
     m.settling = m.h != null && (m.st === 'ok' && m.h < 70 || m.st === 'plan' && m.h < 40); if (m.settling) m.h = null;
     if (m.st === 'act' || m.st === 'plan') {
       m.also = parts.filter(p => p.rank > 0 && p.key !== m.f).map(p => ({ f: p.key, h: fin(p.c && p.c.health_score) ? Math.round(p.c.health_score) : null }));
@@ -43,7 +43,7 @@
   N.words = function (m) {
     if (m.st === 'nd') return { big: m.last == null ? 'No data yet' : null, sub: m.saved ? `The last saved forecast, from ${N.stamp(m.saved.p.observed_ms)}, is shown below. New predictions start when readings arrive.` : 'New predictions start when readings arrive.' };
     const t = Rig.outlook(m), b = m.brief;
-    if (m.st === 'ok' && m.settling && !m.sensor) return { big: 'Back to normal', sub: 'HICORE is working out the new health score.' };
+    if (m.st === 'ok' && m.settling && !m.sensor) return { big: 'Readings are normal again', sub: 'The forecast is still recovering.' };
     if (m.st === 'ok') return { big: m.sensor ? 'Check a sensor' : m.bundle.currentForecast ? 'Working normally' : 'Readings are normal', sub: m.sensor ? m.sensorWhy : t || (m.bundle.currentForecast ? 'Every reading is inside its limits.' : waiting(m)) };
     return { big: b ? b.title : null, sub: (b && b.summary.split(' · ')[1] || '').replace(/([^.])$/, '$1.') || t || '' };
   };
