@@ -37,8 +37,10 @@
       const node=document.createElement(tag)
       node.className=cls;node.textContent=txt;box.append(node)
     }
+    panel.className=title?'ops':'ops quiet'
+    if(!title){row('p','All seven delivery checks passed');panel.replaceChildren(box);return}
     row('h2','System alerts')
-    row('p',title || 'All seven delivery checks passed',title?'ops-issue':'')
+    row('p',title,'ops-issue')
     if(!d)row('p',message)
     else {
       row('p','Last checked '+date(d.checked)+(notes.length?' · '+notes.join(' · '):''),'ops-sub')

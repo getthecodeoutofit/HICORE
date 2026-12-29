@@ -63,3 +63,12 @@ body.out :is(.hlp,.lng){display:none}
 .late{display:flex;gap:7px;align-items:center;margin:6px 0;color:var(--actt);font-weight:600;font-size:14.5px}.late svg{width:18px;height:18px;flex:none}b.now{color:var(--actt);display:inline!important;font-size:inherit!important}
 @media (max-width:640px){.wbar{flex-wrap:wrap}.wbar p{flex-basis:calc(100% - 40px)}}
 @media (min-width:760px){body:has(#wbar:not([hidden])) .fit{height:calc(100dvh - 70px)}body:has(#wbar:not([hidden])) .home{height:calc(100dvh - 70px)}}
+/* one idea per box: the verdict first, the picture under it, one line on how to read it */
+.epv{margin:4px 0 0;font-size:16px;font-weight:600;line-height:1.35}#mep-k{margin:6px 0 0}.epn{font-weight:700;fill:var(--ink)}
+.smn{margin:3px 0 0;font-size:12.5px;color:var(--mut)}
+.nrc small{display:block;font-size:12.5px;color:var(--mut);margin-top:2px}
+.ops.quiet{background:none;border:0;padding:2px 4px;margin:8px 0 0;color:var(--mut);font-size:13px}
+.xtra{border-top:1px solid var(--line);padding-top:8px;align-self:start}.xtra>summary{cursor:pointer;font-weight:600;font-size:14px;min-height:28px;color:var(--lk)}.xtra[open]>summary{margin-bottom:8px}
+.wbar{padding:5px 12px}.wbar .btn{min-height:36px;padding:5px 13px}
+.ops.quiet p::before{content:'HICORE system: '}
+.cuc>.acts{align-self:end;align-items:center}

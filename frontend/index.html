@@ -101,7 +101,6 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  <aside class="hud" id="hud" aria-label="Fleet at a glance">
   <section class="hfleet"><div class="donut" id="hdonut"></div><div class="hleg" id="hleg" role="group" aria-label="Show one condition on the globe"></div></section>
   <section class="hact"><h2>Act first</h2><ol id="hact"></ol></section>
-  <section class="hcost"><a href="#costs" class="hcl"><h2>Spares prices <span class="tag" id="hcost-t">Market data</span></h2><div id="hcost"></div></a></section>
   <section class="hsites"><h2>Sites</h2><div class="hsl" id="hsl" role="list"></div></section>
  </aside>
  <div class="gsite" id="gsite" hidden></div>
@@ -174,7 +173,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
   <section data-t="pred" role="tabpanel" aria-label="Predictions" hidden><div class="two" id="npr"></div></section>
   <section data-t="live" role="tabpanel" aria-label="Sensor readings" hidden><div id="nlv"></div></section>
   <section data-t="signs" role="tabpanel" aria-label="Early signs"><div class="two">
-   <div class="box"><h2>Rough spells, last 14 working days</h2><p class="mut sm" id="mep-s"></p><p class="whatis"><b>A rough spell</b> is a few minutes when a part runs worse than this machine’s own normal, then recovers. One now and then is harmless; more and longer ones mean wear.</p><div class="epc" id="mep-c"></div></div>
+   <div class="box"><h2>Warning signs, last 14 working days</h2><p class="epv" id="mep-s"></p><div class="epc" id="mep-c"></div><p class="mut sm" id="mep-k"></p></div>
    <div class="box" id="mwhen"><h2 id="cht">Health, last 30 days</h2><p id="chs" class="mut sm"></p><div class="cb" id="cb"><svg id="hc" role="img"></svg><div class="tip" id="tip" hidden></div></div><div id="mrisk"></div></div>
   </div></section>
   <section data-t="parts" role="tabpanel" aria-label="Parts" hidden><div class="cg" id="mcomp"></div></section>
@@ -248,17 +247,17 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  <div class="ph"><div><h1>Settings</h1></div></div>
  <div class="fill"><div class="sets">
   <section class="box"><h2>Account</h2><dl class="ctx" id="ds"></dl><div class="acts"><button class="btn" id="so2" type="button">Sign out</button></div></section>
-  <section class="box"><h2>Theme</h2><p class="mut sm">Match device follows your phone or computer's light or dark setting.</p>
+  <section class="box"><h2>Theme</h2>
    <div class="seg sm3" id="thm" role="group" aria-label="Theme"><button type="button" data-th="light" aria-pressed="false">Light</button><button type="button" data-th="dark" aria-pressed="false">Dark</button><button type="button" data-th="auto" aria-pressed="false">Match device</button></div></section>
-  <section class="box"><h2>Currency</h2><p class="mut sm">Costs are worked out in rupees, because the parts are priced in India, and shown in the currency you choose. <span id="cur-r"></span></p>
+  <section class="box"><h2>Currency</h2><p class="mut sm"><span id="cur-r"></span></p>
    <div class="seg sm3" id="curm" role="group" aria-label="Currency"></div></section>
-  <section class="box own cust"><h2>Downtime</h2><p class="mut sm">The one cost only you know. Repair prices come from the market and your recorded jobs; you can set your own on the Costs page. Changes reach everyone at your company within seconds.</p><div class="rates" id="rt"></div></section>
+  <section class="box own cust"><h2>Downtime</h2><p class="mut sm">What an hour of stopped work costs you. Everyone at your company sees the change.</p><div class="rates" id="rt"></div></section>
   <section class="box own"><h2>Demo: a pump wearing out</h2><p class="mut sm" id="dm-d"></p><div class="acts"><button class="btn pri" id="dm-start" type="button">Start the demo</button></div></section>
   <section class="box own"><h2>Display</h2>
    <label class="check" for="o-sample"><input type="checkbox" id="o-sample"> Show the sample fleet (demo data)</label>
    <label class="row" for="o-poll">Refresh every <select id="o-poll"><option value="5">5 seconds</option><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select></label>
    <button class="btn" id="rs" type="button">Reset demo records</button></section>
-  <section class="box own"><h2>Machine IDs</h2><p class="mut sm">Each machine has one ID (identifier) that never changes: your customer code and a number, for example <b>SEM-0007</b>. Moving a machine, or replacing its HICORE unit, doesn’t change its ID. The five live machines are Excavator 1 to 5.</p><div class="acts"><a class="btn" href="/bridge.html" target="_blank" rel="noopener">USB sensor bridge</a></div></section>
+  <section class="box own"><h2>Machine IDs</h2><p class="mut sm">Each machine keeps one ID for life, for example <b>SEM-0007</b>. The five live machines are Excavator 1 to 5.</p><div class="acts"><a class="btn" href="/bridge.html" target="_blank" rel="noopener">USB sensor bridge</a></div></section>
  </div></div>
 </div></section>
 
