@@ -512,7 +512,7 @@
       <div><dt>Cost to fix</dt>${cs && need ? `<dd>${inr(e)}<small> now</small></dd><p>${inr(b)} if it breaks</p>` : m.st === 'ok' ? `<dd>₹0</dd><p>nothing to repair</p>` : `<dd>Unknown</dd><p>${need ? 'no price for this problem yet' : 'until its readings return'}</p>`}</div></dl>`;
     const dq = m.sensor ? `<p class="dq">${IC.sc}<span><b>${esc(m.sensor)} sensor needs checking.</b> ${esc(m.sensorWhy)}</span></p>` : '';
     const mech = (U() || {}).role === 'mechanic', R0 = readingsOf(m), cd = m.node ? HC.node.comps(m) : compData(m), parts = {};
-    cd.forEach(x => { parts[x.c.key] = { h: x.h, st: x.st, word: x.st === 'ok' && m.watch && x.c.parts.includes(HC.PART_OF[m.watch]) ? 'Watching' : RISKW[x.st] }; });
+    cd.forEach(x => { parts[x.c.key] = { h: x.h, st: x.st, word: x.word || (x.st === 'ok' && m.watch && x.c.parts.includes(HC.PART_OF[m.watch]) ? 'Watching' : RISKW[x.st]) }; });
     $('mh').html = `<div class="mxh"><a class="back" href="#${mech ? 'jobs' : backTo}" aria-label="Back">&larr;</a><div><h1><span>${esc(nm(m.id))}</span> ${srcTag(m)}</h1><p class="mut sm">${esc(m.type)} · ${esc(st.name)}${(U() || {}).role === 'admin' ? ' · ' + esc(custOf(m).name) : ''}</p></div>${mech ? '' : stepper(m)}${chip(m.st)}</div>
       <div class="mxt"><section class="ans ${m.st}"><div class="anh"><div><p class="big">${esc(big)}</p>${sub ? `<p class="asub">${esc(sub)}</p>` : ''}${also}</div><div class="acts">${actBtns(m, true)}</div></div>${a3}${dq}</section>
       <section class="lpb" aria-label="Where the problem is">${HC.loop.fleet({ parts, sel: mtab === 'parts' ? mpart : '', flow: m.st !== 'nd', mid: m.node ? HC.node.mid(m) : loopMid(m, R0) })}</section></div>`;
