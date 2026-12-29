@@ -1,0 +1,23 @@
+/* The live machines' own tabs (js/node.js) and the owner's price form, in the dashboard's design. */
+.view[data-v=machine] .nev{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:7px}
+.nev li{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.9fr) minmax(0,1fr);gap:2px 12px;align-items:center;padding:9px 13px;border:1px solid var(--line);border-left:4px solid var(--nd);border-radius:12px}
+.nev li.ok{border-left-color:var(--ok)}.nev li.plan{border-left-color:var(--plan);background:var(--planb)}.nev li.act{border-left-color:var(--act);background:var(--actb)}
+.nev span{font-weight:600}.nev b{font-weight:650}.nev .ok b{color:var(--okt)}.nev .plan b{color:var(--plant)}.nev .act b{color:var(--actt)}
+.nev small,.nev em{font-style:normal;font-size:12.5px;color:var(--mut)}.nev small{grid-column:1}.nev em{grid-area:2/2/3/4;text-align:right}
+.nsc{grid-column:3;grid-row:1;height:6px;border-radius:6px;background:var(--line);overflow:hidden}.nsc u{display:block;height:100%;border-radius:6px;background:var(--ok)}.plan .nsc u{background:var(--plan)}.act .nsc u{background:var(--act)}
+.nls{display:grid;gap:4px;margin:10px 0 12px}
+.nlf{display:grid;grid-template-columns:44px minmax(110px,.8fr) minmax(0,1.3fr) minmax(86px,auto);gap:14px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+.nlf:last-child{border-bottom:0}.nlf small{display:block;color:var(--mut);font-size:12.5px}
+.nlt{position:relative;height:6px;border-radius:6px;background:var(--line)}.nlt i{position:absolute;top:-4px;height:14px;border-radius:7px;background:var(--nd);opacity:.3}.nlt u{position:absolute;top:-3px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--nd);box-shadow:0 0 0 2px var(--sf)}
+.nlf.ok :is(i,u){background:var(--ok)}.nlf.plan :is(i,u){background:var(--plan)}.nlf.act :is(i,u){background:var(--act)}
+.nlv{text-align:right;font-variant-numeric:tabular-nums}.nlv b{font-size:17px}
+.rdt.act em,.rdt.act b{color:var(--actt)}
+.nrec{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin-top:10px}.nrec label{display:flex;align-items:center;gap:7px;margin:0}.nrec input{width:auto;min-height:40px;margin:0}
+.nhp:hover{fill:var(--lk);fill-opacity:.35}
+.cc.npt{container-type:inline-size;display:flex;flex-direction:column;gap:10px;align-items:stretch}
+.npt .pf-reading strong{font-size:15px}.npt .pf-tile{padding:7px 9px}.npt .pf-reading{min-height:0}
+.own-p{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:end;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.own-p label{margin:0;font-size:13.5px;flex:0 1 230px}.own-p input{margin-top:4px}.own-p p{flex:1 1 220px;margin:0}
+.pc .mine{color:var(--okt);font-weight:650;font-size:12px}
+.tr3d{position:relative}
+@media (max-width:640px){.nlf{grid-template-columns:44px minmax(0,1fr) auto}.nlt{grid-column:1/-1;grid-row:2;margin:4px 6px 6px}.nev li{grid-template-columns:minmax(0,1fr) auto}.nsc{grid-column:1/-1;grid-row:3}.nev em{grid-area:2/2}}
