@@ -252,9 +252,9 @@ def trends(profile, ts, change):
     return found
 
 
-def component(track, ts, key, result, change, trend=None):
+def component(track, ts, key, result, change, trend=None, present=True):
     evidence = [NAMES[i] for i in CHANNELS[key] if change[i] >= 2]
-    supported = support(key, change) or bool(trend)
+    supported = present and (support(key, change) or bool(trend))
     if trend:
         evidence = sorted(set(evidence).union(trend['signals']))
     raw = result['components'][key]
@@ -285,6 +285,40 @@ def component(track, ts, key, result, change, trend=None):
                 recent_watch=ts < track.get('watch_until', 0),
                 pattern_confirmed=track['adverse_s'] >= 20,
                 status=track.get('status', 'healthy'), evidence_s=round(track['adverse_s'], 1))
+
+
+def node1_evidence(values, z, profile, delta):
+    """Separate pressure evidence from loss of flow and overheating on the compact rig."""
+    center = np.asarray(profile['center'])
+    scale = np.asarray(profile['scale'])
+    pressure = values[:, 6]
+    load = pressure / P['relief']
+    healthy_flow = interp(pressure, P['expected_flow']) * (1 - center[1] * load)
+    # Check measured differential at comparable load. A smaller denominator
+    # from a hot or inefficient pump alone cannot corroborate filter damage.
+    normal_factor = viscosity(center[0] + 10 * load) * healthy_flow / (P['viscosity'][0] * P['flow_ref'])
+    if np.any(normal_factor <= 0):
+        return []
+    independent = (values[:, 5] / normal_factor - center[5]) / scale[5]
+    delta[5] = min(delta[5], float(np.median(independent)))
+    # Reject a short load step. Require a full window of paired residuals
+    # for the early advisory. Direct threshold alarms remain independent.
+    if len(z) < 7:
+        return []
+    full = (z - center) / scale
+    residual = full[-5:]
+    loss = residual[:, 1]
+    if np.min(loss) < 1.5 or np.median(loss) < 2 or delta[1] < 1.5:
+        return []
+    for i in (4, 0):
+        if i == 0 and (delta[5] >= 1.5 or delta[2] >= 2):
+            continue
+        if np.min(full[:, 1]) < 1 or np.min(full[:, i]) < .75:
+            continue
+        symptom = residual[:, i]
+        if np.min(symptom) >= 1 and np.median(symptom) >= 1.5 and delta[i] >= 1:
+            return ['flow_loss', NAMES[i]]
+    return []
 
 
 def assess(batch, folder, previous=None, *, live=False):
@@ -345,6 +379,14 @@ def assess(batch, folder, previous=None, *, live=False):
             return state, dict(report, accepted=len(profile.get('samples', [])), reason=profile['reason'])
     delta = (np.median(z, axis=0) - profile['center']) / profile['scale']
     delta[3] *= -1
+    pump_present = True
+    if compact and mode == 'excavator':
+        report['pump_watch'] = node1_evidence(values, z, profile, delta)
+        # A trailing median can stay elevated after a valve transient ends.
+        # Require ongoing loss and an independent symptom before confirming.
+        current = (z[-1] - profile['center']) / profile['scale']
+        pump_present = bool(current[1] >= 1 and
+                            (current[4] >= .75 or (current[0] >= .75 and delta[5] < 2)))
     adjusted = align(z, profile['center'])
     if last['stream'] in ('real/bench-v11-hybrid', 'real/bench-v12-hybrid'):
         # Remove the v11 filter's known secondary load loss from *pump evidence*
@@ -367,7 +409,8 @@ def assess(batch, folder, previous=None, *, live=False):
     drift = trends(profile, ts, delta)
     tracks = profile.setdefault('tracks', {})
     for k in PARTS:
-        report['components'][k] = component(tracks.setdefault(k, {}), ts, k, forecast, delta, drift.get(k))
+        report['components'][k] = component(tracks.setdefault(k, {}), ts, k, forecast, delta,
+                                             drift.get(k), present=k != 'pump' or pump_present)
     report['health_score'] = min(v['health_score'] for v in report['components'].values())
     if live:
         report['forecast'] = forecast
@@ -573,11 +616,12 @@ def live_forecast(batch, folder, previous=None):
         confirmed = candidate['pattern_confirmed']
         rul = {k: round(v, 2) for k, v in candidate['rul'].items()}
         probs = candidate['probabilities']
+        watch = report.get('pump_watch') if key == 'pump' else None
         measured_rank = levels.index(measured_only['components'][key]['status'])
         events = candidate['events']
         # A shared symptom alone cannot corroborate another component's alarm.
         # Abstain on a conflicting estimate instead of inventing low probabilities.
-        conflict = (active and key not in active and not measured_rank and
+        conflict = (not watch and active and key not in active and not measured_rank and
                     (rul['q50'] <= 50 or probs['50'] >= .5 or
                      any(e['by_horizon_score'] >= .5 for e in events.values())))
         rank = measured_rank
@@ -586,6 +630,9 @@ def live_forecast(batch, folder, previous=None):
                        int(candidate['status'] == 'warning' or rul['q50'] <= 50))
         # Keep an advisory distinct from a learned failure or a threshold crossing.
         developing = candidate['recent_watch'] and not conflict and (not active or key in active)
+        if watch and not confirmed:
+            developing = True
+            candidate['evidence'] = sorted(set(candidate['evidence']).union(watch))
         if developing:
             rank = max(1, rank)
         track = state['profiles'][report['mode']]['tracks'][key]
