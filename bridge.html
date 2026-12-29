@@ -52,6 +52,13 @@ button{font:inherit;font-size:14px;font-weight:650;cursor:pointer;color:#153746;
 </div>
 <div class="relay"><div aria-live="polite"><h3 id="route">Waiting for boards</h3><p id="explain">Connect two different ports at 115200 baud.</p></div><button class="primary" id="relay" aria-pressed="false" disabled>Enable fallback</button></div>
 </section>
+<section class="pressures" aria-label="Node 1 cloud pipeline">
+<div class="row"><h2>Node 1 cloud pipeline</h2><button id="refreshCloud">Refresh AWS</button></div>
+<div class="row"><h3>04 &nbsp; Stored reading</h3><span class="chip" id="storedState">Checking</span></div>
+<p id="storedInfo"></p>
+<div class="row"><h3>05 &nbsp; Forecast</h3><span class="chip" id="forecastState">Checking</span></div>
+<p id="forecastInfo"></p>
+</section>
 <section class="pressures" id="syncBox" hidden>
 <div class="clockRow"><div><h2>ESP32 clock</h2><p id="clockNote" role="status"></p></div>
 <button id="clockBtn" type="button">Retry clock sync</button></div>
@@ -68,7 +75,7 @@ button{font:inherit;font-size:14px;font-weight:650;cursor:pointer;color:#153746;
 </section>
 <section class="pressures"><h2>Simulated pressure</h2>
 <div><label>Hydraulic pump<select id="pumpSim" disabled><option value="0">Normal · automatic</option><option value="5000">Warning · −50 bar</option><option value="10500">Critical · −105 bar</option></select></label>
-<label>Return filter<select id="filterSim" disabled><option value="0">Normal · automatic</option><option value="2200">Warning · 2.2 bar</option><option value="3700">Critical · 3.7 bar</option><option id="custom" value="pct" disabled>Custom percentage · v20.4</option></select></label></div>
+<label>Return filter<select id="filterSim" disabled><option value="0">Normal · automatic</option><option value="2200">Warning · 2.2 bar</option><option value="3700">Critical · 3.7 bar</option><option id="custom" value="pct" disabled>Custom percentage · v20.5</option></select></label></div>
 <div style="align-items:center"><label style="flex:1;min-width:180px">Filter differential · <output id="target">Automatic</output>
 <input type="range" min="0" max="100" step="1" value="50" id="filterPct" disabled style="width:100%;accent-color:#057a67"></label>
 <button id="autoFilter" disabled>Reset filter to automatic</button></div>
@@ -99,6 +106,7 @@ button{font:inherit;font-size:14px;font-weight:650;cursor:pointer;color:#153746;
 const CLOCK_ORIGIN='https://hicore.vercel.app';
 const MIN_CLOCK=1798416000000, MAX_CLOCK=2145916800000;
 const mono=()=>performance.now();
+const responseTime=r=>Date.parse((r.headers.get('date')||'').split('GMT')[0]+'GMT');
 const validUTC=v=>Number.isFinite(v)&&v>=MIN_CLOCK&&v<MAX_CLOCK;
 const nonce=()=>crypto.getRandomValues(new Uint32Array(4)).join('-');
 async function readDate(method){
@@ -108,7 +116,7 @@ async function readDate(method){
  const start=mono();
  try{
    const r=await fetch(url,{method,cache:'no-store',credentials:'omit',redirect:'error',signal:ctrl.signal});
-   const end=mono(),ms=Date.parse(r.headers.get('date')||'');
+   const end=mono(),ms=responseTime(r);
    if(!r.ok)throw Error('HTTP '+r.status);
    if(!validUTC(ms))throw Error('The response did not include a usable date');
    if(end-start>11000)throw Error('Slow clock response');
@@ -188,7 +196,13 @@ function parseUno(hex){
  return {time:mono(),seq:d[0],ticket:hex.slice(0,8),values:[d[1]?null:temp.toFixed(2),d[9]&1?null:(u(10)/1000).toFixed(3),d[9]&2?null:u(12),d[9]&4?null:u(14),d[17]||u(18)===65535?null:(u(18)/1000).toFixed(3)]};
 }
 function stopRelay(){enabled=false;requests.clear()}
-async function send(key,line){
+function send(key,line){
+ const p=ports[key],queued=mono();
+ if(!p||p.closing)return Promise.resolve(false);
+ const write=()=>ports[key]===p&&mono()-queued<500?writeLine(key,line):false;
+ return p.queue=(p.queue||Promise.resolve()).then(write,write);
+}
+async function writeLine(key,line){
  const p=ports[key];
  if((!enabled&&!(key==="esp"&&/^(HC17S:[0-9A-F]{20}|CLOCK [0-9]{13})$/.test(line)))||!p?.verified||p.writing||p.closing||!p.port.writable)return false;
  p.writing=true;
@@ -240,6 +254,7 @@ function line(p,s){
      send('esp',s).then(ok=>{if(ok)put('sent',++sent)});
    }
  }else{
+   if(p.verified&&/^AWS verdict (healthy|warning|critical) [|] sample [0-9]{13} [|] (RED|GREEN|YELLOW|partial, green suppressed)$/.test(s)){log(s);return}
    if(s.startsWith('CERT ')||s.startsWith('CONFIG PEM')||s.startsWith('TIME UTC ready')||s.startsWith('TIME AWS ')||s.startsWith('AWS authorization refused')){
      if(s.startsWith('CERT '))log(s.includes('no policy')?'Certificate had no AWS policy at the last check. Verify it in IoT Core.':s.includes('unrecognized')?'Verify the device certificate policy in IoT Core.':'Node 1 certificate pair recognized.');
      else if(s.startsWith('CONFIG PEM'))log('Check the ESP32 device certificate and matching private key.');
@@ -318,7 +333,7 @@ function line(p,s){
    }else if(s.startsWith('HC16R:')&&p.verified){
      const v=s.slice(6).split(','),mask=Number(v[2]);
      if(v.length!==10||!['USB','CAN'].includes(v[0])||!Number.isInteger(mask)||mask<0||mask>127||!/^\d{1,3}$/.test(v[1]))return;
-     reading={time:mono(),route:v[0],seq:+v[1],mask,values:v.slice(3).map((x,i)=>mask&(1<<i)&&Number.isFinite(+x)?x:null)};
+     reading={time:mono(),route:v[0],seq:+v[1],mask,values:v.slice(3).map((x,i)=>mask&(1<<i)&&x.trim()!==''&&Number.isFinite(+x)?x:null)};
      if(reading.route==='USB')put('received',++accepted);
    }else if(p.verified&&/^HC16P:(CAN|USB|FAULT),\d{1,3},\d{1,3},\d{13}$/.test(s)){
      const [route,seq,mask,stamp]=s.slice(6).split(',');
@@ -341,7 +356,7 @@ async function closePort(p){
  draw();
  try{await p.reader?.cancel()}catch{}
  try{await p.done}catch{}
- try{await p.port.close()}catch{}
+ try{await p.queue;await p.port.close()}catch{}
  if(ports[p.key]===p)delete ports[p.key];
  log(boards[p.key]+' disconnected.');draw()
 }
@@ -377,7 +392,50 @@ async function choose(key){
  }finally{draw()}
 }
 pumpSim.onchange=filterSim.onchange=()=>{applied=null;draw()};
+let snapshot,checking=false;
+const node='hicore-node-1';
+const formatIST=ms=>new Date(ms).toLocaleString('en-GB',{timeZone:'Asia/Kolkata',hour12:false})+' IST';
+function renderCloud(){
+ if(!snapshot)return;
+ const {live:r,prediction:p,time,epoch}=snapshot;
+ const stamp=r?.ts_epoch_ms;
+ const age=epoch+mono()-time-stamp;
+ const fresh=age>=-5000&&age<30000&&mono()-time<30000;
+ const match=ack&&Number(ack.stamp)===stamp;
+ const fields=['oil_temp_c','flow_lpm','oil_cleanliness_iso4um','oil_level_pct','vibration_rms_mms','filter_dp_bar','pump_dp_bar'];
+ const n=fields.filter(k=>Number.isFinite(r?.[k])).length;
+ chip('storedState',!r?'No data':(fresh?'Recent':'Saved')+' · '+n+'/7',fresh&&n===7&&!r.issues?.length?'ok':'warn');
+ put('storedInfo',!r?'No stored reading for Node 1.':formatIST(stamp)+' · '+(match?'Matches the last USB acknowledgement.':ack?'Last USB acknowledgement differs from the latest stored timestamp.':'Latest cloud sample. No USB acknowledgement to compare.')+(r.issues?.length?' Check '+r.issues.join(', '):''));
+ const aligned=r&&p&&p.asset_id===node&&p.observed_ms===stamp&&p.stream===r.source+'/'+r.fw_version&&p.profile_hash===r.profile_hash&&p.thresholds_hash===r.thresholds_hash;
+ const ready=aligned&&p.trained===true&&Array.isArray(p.curve)&&p.curve.length>0&&r.pump_on&&n===7&&!r.issues?.length&&!r.can_fault;
+ chip('forecastState',!aligned?'Unconfirmed':ready?(fresh?'Forecast available':'Saved forecast'):p.model_version==='seven-warmup'?'Warm-up':'No forecast',ready&&fresh?'ok':'warn');
+ put('forecastInfo',!aligned?'No matching prediction for the latest stored reading.':(fresh?'':'Last recorded result · ')+(ready?p.curve.length+' forecast points · '+p.model_version:(p.reason||'No usable forecast curve.')+' · No forecast available.'));
+}
+async function refreshCloud(){
+ if(checking||document.hidden)return;
+ if(location.origin!==CLOCK_ORIGIN){
+   chip('storedState','Offline copy');chip('forecastState','Unavailable');
+   put('storedInfo','Open the hosted bridge to check cloud data.');$('refreshCloud').disabled=true;return;
+ }
+ checking=true;$('refreshCloud').disabled=true;
+ const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),10000);
+ try{
+   const res=await fetch('/api/data?kind=status&machine='+node,{cache:'no-store',redirect:'error',signal:ctrl.signal});
+   if(!res.ok)throw Error();
+   const b=await res.json(),epoch=responseTime(res);
+   if(b.asset_id!==node||!validUTC(epoch)||(b.live&&(b.live.asset_id!==node||!validUTC(b.live.ts_epoch_ms))))throw Error();
+   snapshot={live:b.live,prediction:b.prediction,time:mono(),epoch};
+   renderCloud();
+ }catch{
+   snapshot=null;chip('storedState','Unavailable','warn');chip('forecastState','Unverified','warn');
+   put('storedInfo','Could not read Node 1 from the dashboard. Retry the cloud check.');put('forecastInfo','');
+ }finally{clearTimeout(timer);checking=false;$('refreshCloud').disabled=false}
+}
+$('refreshCloud').onclick=refreshCloud;
+document.addEventListener('visibilitychange',refreshCloud);
+refreshCloud();setInterval(refreshCloud,15000);
 function draw(){
+ renderCloud();
  const connected=recent(pressureBeat,2600);
  pumpSim.disabled=filterSim.disabled=!connected;
  if(!connected)pumpSim.value=filterSim.value='0';
