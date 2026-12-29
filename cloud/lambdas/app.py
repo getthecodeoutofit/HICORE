@@ -1,4 +1,5 @@
 import boto3,os,time,hmac,logging
+from functools import lru_cache
 from decimal import Decimal
 from boto3.dynamodb.conditions import Key
 from boto3.dynamodb.types import TypeSerializer
@@ -6,6 +7,9 @@ from botocore.exceptions import ClientError
 from cloud.lambdas.clean import *
 env=os.environ
 db=boto3.resource('dynamodb')
+# Reuse connections. A new client for every reading costs more time than the forecast.
+@lru_cache(maxsize=None)
+def client(name,**kwargs):return boto3.client(name,**kwargs)
 def table(k):return db.Table(env[k])
 def native(obj):return json.loads(json.dumps(obj,default=lambda v:int(v) if v%1==0 else float(v)))
 def item(obj):return json.loads(json.dumps(obj,allow_nan=False),parse_float=Decimal)
@@ -20,7 +24,7 @@ def rows(k,a,n=31,before=2**53):
  return native(values[::-1])
 def reject(event,reason):
  logging.error('Rejected %s',reason)
- boto3.client('sqs').send_message(QueueUrl=env['Dead'],MessageBody=json.dumps(dict(reason=reason,event=event))[:120000])
+ client('sqs').send_message(QueueUrl=env['Dead'],MessageBody=json.dumps(dict(reason=reason,event=event))[:120000])
 def ingest(e,ctx):
  try:
   if e['topic_asset'] not in assets:raise ValueError('topic')
@@ -43,7 +47,7 @@ def ingest(e,ctx):
   writes.append({'Put':dict(TableName=env[k],Item={key:TypeSerializer().serialize(val) for key,val in item(data).items()},ConditionExpression='attribute_not_exists(asset_id)')})
  if 'device_ms' in d:
   writes.append({'Put':dict(TableName=env['Live'],Item={'asset_id':{'S':'dedup#'+d['asset_id']+'#'+str(d['seq'])},'ts_epoch_ms':{'N':str(d['device_ms'])},'expires':{'N':str(e['received']//1000+86400)}},ConditionExpression='attribute_not_exists(asset_id)')})
- try:boto3.client('dynamodb').transact_write_items(TransactItems=writes)
+ try:client('dynamodb').transact_write_items(TransactItems=writes)
  except ClientError as ex:
   if any(x.get('Code')=='ConditionalCheckFailed' for x in ex.response.get('CancellationReasons',[])):return 'duplicate'
   raise
@@ -90,7 +94,7 @@ def score_asset(a):
               ExpressionAttributeValues={':ts':{'N':str(ts)}})]
   try:
    # Use the low-level client. Resource transformations would re-encode the attributes.
-   boto3.client('dynamodb').transact_write_items(TransactItems=writes)
+   client('dynamodb').transact_write_items(TransactItems=writes)
   except ClientError as ex:
    reasons=ex.response.get('CancellationReasons',[])
    if any(r.get('Code') in ('ConditionalCheckFailed','TransactionConflict') for r in reasons):
@@ -116,7 +120,7 @@ def predict(e,ctx):
              evidence=dict(measured=measured,forecast=result['status'],sensor_check=sensor,
                            field_validated=False))
   if 'health_score' in result:alert['health_score']=result['health_score']
-  boto3.client('iot-data',endpoint_url='https://'+env['Endpoint']).publish(topic='hicore/'+a+'/alerts',qos=1,payload=json.dumps(alert).encode())
+  client('iot-data',endpoint_url='https://'+env['Endpoint']).publish(topic='hicore/'+a+'/alerts',qos=1,payload=json.dumps(alert).encode())
 def latest(a):
  x=table('Pred').get_item(Key=dict(asset_id=a,ts_epoch_ms=0),ConsistentRead=True).get('Item')
  return native(x) if x else None
@@ -155,7 +159,7 @@ def socket(e,ctx):
 def push(e,ctx):
  ids=changed(e)
  if not ids:return
- ws=boto3.client('apigatewaymanagementapi',endpoint_url=env['WsHttp'])
+ ws=client('apigatewaymanagementapi',endpoint_url=env['WsHttp'])
  for row in table('Clients').scan()['Items']:
   try:ws.post_to_connection(ConnectionId=row['id'],Data=json.dumps(sorted(ids)).encode())
   except ws.exceptions.GoneException:table('Clients').delete_item(Key={'id':row['id']})

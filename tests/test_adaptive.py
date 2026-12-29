@@ -8,7 +8,8 @@ import numpy as np
 
 from cloud.lambdas.seven import compact, pack7
 from config.core import A, F, P, interp, viscosity
-from hydraulic.adaptive import assess, stabilize, REQUIRED, PARTS
+from hydraulic.adaptive import approaching, assess, baseline_limits, stabilize, REQUIRED, PARTS
+from hydraulic.runtime import boosted, model
 
 FOLDER = os.environ.get('HICORE_MODEL_PATH', 'hydraulic/weights')
 START = 1797942000000
@@ -286,10 +287,10 @@ class HorizonRisk(unittest.TestCase):
                 if p['trained']:
                     scores.append(p['health_score'])
                     self.assertEqual(p['health_score'],min(c['health_score'] for c in p['components'].values() if 'health_score' in c))
-            # Node 1 can now move one point per second under corroborated
-            # deterioration. The other four nodes retain their earlier cap.
+            # Every node can move one point per second under corroborated
+            # deterioration. The published score uses the same rate on all five.
             steps = [abs(b-a) for a,b in zip(scores,scores[1:])]
-            self.assertLessEqual(max(steps), 5 if node == 1 else 2)
+            self.assertLessEqual(max(steps), 5)
             if node == 1:
                 self.assertGreater(max(steps), 2)
             pump = p['components']['pump']
@@ -298,6 +299,45 @@ class HorizonRisk(unittest.TestCase):
             self.assertTrue(all(v>initial[h] for h,v in pump['probabilities'].items()))
             self.assertEqual(pump['probability'],pump['probabilities']['8'])
 
+
+
+class SteadyTrend(unittest.TestCase):
+    profile = {'center': [20, 1, 2, 95, 2, .5, 160, 50], 'scale': [1., .05, .1, 1., .1, .1, 5., 2.]}
+
+    def rows(self, move):
+        z = np.tile(np.array(self.profile['center'], float), (7, 1))
+        z[:, 5] += move
+        return z
+
+    def test_only_a_steady_approach_counts(self):
+        times = [i*5000 for i in range(7)]
+        limit = baseline_limits(np.array(self.profile['center'], float), 0)[5]
+        ramp = np.linspace(0, limit-self.profile['center'][5], 7)*.9
+        self.assertIn('filter', approaching(times, self.rows(ramp), self.profile))
+        self.assertEqual(approaching(times, self.rows(0), self.profile), {})
+        spike = np.zeros(7)
+        spike[5] = ramp[-1]
+        self.assertEqual(approaching(times, self.rows(spike), self.profile), {})
+        self.assertEqual(approaching(times[:4], self.rows(ramp)[:4], self.profile), {})
+
+
+class PackedTrees(unittest.TestCase):
+    def test_same_scores_as_walking_each_tree(self):
+        _, m, trees, *_ = model(FOLDER)
+        rng = np.random.default_rng(0)
+        size = max(max(t[2]) for head in trees() for t in head) + 1
+        for _ in range(5):
+            f = rng.normal(size=max(size, 1)).astype('f')*50
+            want = []
+            for j, head in enumerate(trees()):
+                score = np.zeros([5, 5, 3][j] if j < 3 else 1, 'f')
+                for i, (left, right, indices, values) in enumerate(head):
+                    k = 0
+                    while left[k] != -1:
+                        k = left[k] if f[indices[k]] < np.float32(values[k]) else right[k]
+                    score[i % len(score)] += values[k]
+                want.extend(score)
+            np.testing.assert_allclose(boosted(FOLDER, f), want, rtol=1e-5, atol=1e-5)
 
 
 class NodeOneContinuity(unittest.TestCase):

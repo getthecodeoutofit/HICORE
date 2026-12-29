@@ -4,6 +4,7 @@ COPY config ${LAMBDA_TASK_ROOT}/config
 COPY cloud ${LAMBDA_TASK_ROOT}/cloud
 COPY hydraulic ${LAMBDA_TASK_ROOT}/hydraulic
 COPY verify.py ${LAMBDA_TASK_ROOT}/verify.py
+RUN PYTHONPATH=${LAMBDA_TASK_ROOT} python -m hydraulic.pack hydraulic/weights
 RUN chmod -R a+rX config cloud hydraulic verify.py
 RUN PYTHONPATH=${LAMBDA_TASK_ROOT} python verify.py hydraulic/weights
 CMD ["cloud.lambdas.app.predict"]

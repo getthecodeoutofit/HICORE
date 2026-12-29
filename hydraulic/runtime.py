@@ -13,9 +13,46 @@ def model(folder):
     if m.get('window_seconds')!=30:raise ValueError('Require weights trained for 30 seconds')
     if (m['fields'],m['features'],m['profile'],m['thresholds'],m['horizons'])!=(F,NAMES,HASH,TH,TIMES):raise ValueError('Incompatible trained profile')
     with np.load(path/'lstm.npz',allow_pickle=False) as arrays:w=dict(arrays)
-    with gzip.open(path/'trees.json.gz','rt') as f:trees=json.load(f)
-    if len(trees)!=34:raise ValueError('Expected all 34 prediction heads')
+    if len(m['weights'])!=34:raise ValueError('Expected all 34 prediction heads')
+    def trees():
+        with gzip.open(path/'trees.json.gz','rt') as f:heads=json.load(f)
+        if len(heads)!=34:raise ValueError('Expected all 34 prediction heads')
+        return heads
     return m,w,trees
+
+@lru_cache(maxsize=2)
+def packed(folder):
+    """All trees of all heads in flat arrays, so one pass walks them together."""
+    path=Path(folder)/'packed.npz'
+    if path.exists():
+        # Written at build time from the same trees. Reading it skips the slow JSON parse.
+        with np.load(path,allow_pickle=False) as d:
+            return tuple(d[k] for k in ('left','right','index','cut','value','roots','head'))+(int(d['n']),int(d['depth']))
+    left,right,index,value,roots,head=[],[],[],[],[],[]
+    start=0
+    for j,group in enumerate(model(folder)[2]()):
+        for i,(a,b,c,d) in enumerate(group):
+            roots.append(len(left));head.append(start+i%([5,5,3][j] if j<3 else 1))
+            base=len(left)
+            # A leaf points to itself and stays there for the rest of the walk.
+            for k,(x,y) in enumerate(zip(a,b)):
+                left.append(base+(k if x==-1 else x));right.append(base+(k if x==-1 else y))
+            index.extend(c);value.extend(d)
+        start+=[5,5,3][j] if j<3 else 1
+    left,right=np.array(left),np.array(right)
+    at=np.array(roots);depth=0
+    while (left[at]!=at).any() or depth==0:
+        # Depth is bounded by the deepest tree, found once per cold start.
+        depth+=1;at=np.unique(np.r_[left[at],right[at]])
+    return left,right,np.array(index),np.array(value,'f'),np.array(value,float),np.array(roots),np.array(head),start,depth
+
+def boosted(folder,f):
+    left,right,index,cut,value,at,head,n,depth=packed(folder)
+    for _ in range(depth):at=np.where(f[index[at]]<cut[at],left[at],right[at])
+    # Add in tree order with single precision, exactly as the original loop did.
+    out=np.zeros(n,'f')
+    np.add.at(out,head,value[at])
+    return out
 
 def neural(inputs,features,w,layers):
     for layer in range(layers):
@@ -42,15 +79,11 @@ def forward(folder,x,mask):
         u,s=m['norm'][k];return ((x-u)/s).astype('f')
     time=norm(x,'raw');time[~mask]=0
     r=neural(time,norm(f,'features'),w,m['layers'])
+    boost=boosted(folder,f)
     out=[];start=0
-    for j,head in enumerate(trees):
+    for j in range(len(m['weights'])):
         n=[5,5,3][j] if j<3 else 1
-        score=np.zeros(n,'f')
-        for i,(left,right,indices,values) in enumerate(head):
-            k=0
-            while left[k]!=-1:
-                k=left[k] if f[indices[k]]<np.float32(values[k]) else right[k]
-            score[i%n]+=values[k]
+        score=boost[start:start+n].copy()
         net=r[start:start+n];start+=n
         if n>1:score,net=softmax(score),softmax(net)
         alpha=m['weights'][j]
