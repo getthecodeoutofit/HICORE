@@ -257,6 +257,7 @@
         if (d === 29 && m.fin != null) v = m.fin;
         a.push(Math.max(0, Math.min(100, Math.round(v))));
       }
+      if (m.fix) a.splice(0, 30, ...m.fix.hi);        /* the walkthrough gives the whole history (js/plus.js) */
       m.hi = a; m.h = a[29];
       m.st = m.last > 15 ? 'nd' : m.h < 40 ? 'act' : m.h < 70 ? 'plan' : 'ok';
       /* Part scores: health = 100 x (1 - the worst part score). */
@@ -264,6 +265,7 @@
       HC.PARTS.forEach(([p]) => { m.sc[p] = Math.min(top, 0.02 + r() * 0.1); });
       m.sc[m.f ? HC.PART_OF[m.f] : HC.PARTS[Math.floor(r() * HC.PARTS.length)][0]] = top;
       HC.project(m);
+      if (m.fix) Object.assign(m, { st: m.fix.st, svc: m.fix.svc });
       return m;
     });
   };

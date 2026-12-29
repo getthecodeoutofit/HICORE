@@ -2,6 +2,7 @@
    Who can sign in, and what each kind of user may see:
      customer  their own company's machines (customer code = the first 3 letters of each machine ID)
      driver    their assigned machine, read only
+     site      the machines on their site; writes the site's daily log
      mechanic  their bookings and calendar, and the machines they are booked on
      admin     every customer, every machine and every mechanic
 
@@ -23,6 +24,10 @@
     { email: 'jason@sem.example', name: 'Jason', role: 'customer', customer: 'SEM', title: 'Fleet owner' },
     { email: 'aravind@smn.example', name: 'Aravind', role: 'customer', customer: 'SMN', title: 'Fleet owner' },
     { email: 'srihari@sip.example', name: 'Srihari', role: 'customer', customer: 'SIP', title: 'Fleet owner' },
+    { email: 'murugan@sem.example', name: 'Murugan', role: 'site', customer: 'SEM', site: 'chn', title: 'Site manager' },
+    { email: 'imran@sem.example', name: 'Imran', role: 'site', customer: 'SEM', site: 'mum', title: 'Site manager' },
+    { email: 'suresh@smn.example', name: 'Suresh', role: 'site', customer: 'SMN', site: 'kjr', title: 'Site manager' },
+    { email: 'tsering@sip.example', name: 'Tsering', role: 'site', customer: 'SIP', site: 'leh', title: 'Site manager' },
     { email: 'driver@sem.example', name: 'Driver', role: 'driver', customer: 'SEM', machine: 'SEM-0005', title: 'Driver' },
     { email: 'driver.lab@sem.example', name: 'Lab driver', role: 'driver', customer: 'SEM', machine: 'hicore-node-1', title: 'Driver' },
     ...HC.MECHS.map(x => ({ email: x.name.split(' ')[0].toLowerCase() + '@mech.hicore.example', name: x.name, role: 'mechanic', mechanic: x.id, title: 'HICORE-certified mechanic' })),
@@ -50,6 +55,7 @@
       if (!u || !m) return false;
       if (u.role === 'admin') return true;
       if (u.role === 'driver') return m.id === u.machine;
+      if (u.role === 'site') return m.id.slice(0, 3) === u.customer && m.s === u.site;
       if (u.role === 'customer') return m.id.slice(0, 3) === u.customer;
       return false;   /* mechanics: decided by their bookings, in app.js */
     }

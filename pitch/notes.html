@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HICORE notes: how to present it, and how it works</title>
+<meta name="description" content="The presentation guide and the detailed notes behind HICORE, early warning for excavators.">
+<meta name="theme-color" content="#062a33">
+<link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="notes.css">
+</head>
+<body>
+
+<!-- ============ presenter view: follows the presentation when both are open in one browser ============ -->
+<div id="live" hidden>
+  <header>
+    <span class="brand"><span class="mark" aria-hidden="true"></span><b>HICORE</b></span>
+    <p id="link" role="status"></p>
+    <div class="clock"><b id="t">0:00</b><span id="plan"></span><button type="button" id="run">Start</button><button type="button" id="zero">Reset</button></div>
+    <a class="btn" href="#top" data-full>Full notes</a>
+  </header>
+  <main>
+    <section aria-live="polite">
+      <p class="where" id="where"></p>
+      <p class="line" id="line"></p>
+      <p class="act" id="act"></p>
+    </section>
+    <aside>
+      <figure><img id="now" alt=""><figcaption>On the screen</figcaption></figure>
+      <figure><img id="next" alt=""><figcaption id="nextcap">Next</figcaption></figure>
+    </aside>
+  </main>
+  <footer><button type="button" id="back">← Back</button><button type="button" id="fwd">Next →</button><nav id="jump" aria-label="Scenes"></nav></footer>
+</div>
+
+<!-- ============ the notes ============ -->
+<div id="doc">
+<header class="head" id="top">
+  <div class="brand"><span class="mark" aria-hidden="true"></span><b>HICORE</b></div>
+  <h1>The notes behind the presentation</h1>
+  <p>What to say, what to press, and how all of it works.</p>
+  <p class="go"><a class="btn a" href="./">Open the presentation</a><a class="btn" href="#live">Presenter view</a><button class="btn" type="button" id="print">Print or save</button></p>
+</header>
+
+<div class="cols">
+<nav class="toc" aria-label="Contents">
+  <a href="#minute">The pitch in a minute</a>
+  <b>Presenting it</b>
+  <a href="#before">Before you start</a><a href="#keys">Keys</a><a href="#scenes">Scene by scene</a><a href="#short">Short on time</a><a href="#trouble">If something goes wrong</a><a href="#honest">Say it honestly</a>
+  <b>How it works</b>
+  <a href="#problem">The problem</a><a href="#street">One machine on a busy road</a><a href="#places">Five places it begins</a><a href="#listens">What it listens to</a><a href="#path">From machine to phone</a><a href="#decides">How it decides</a><a href="#people">Who sees what</a><a href="#money">The two bills</a><a href="#earn">Ways to earn</a><a href="#rig">The prototype</a><a href="#safe">Keeping it safe</a>
+  <b>Standing behind it</b>
+  <a href="#today">What is real today</a><a href="#sources">Numbers and sources</a><a href="#questions">Questions to expect</a><a href="#words">Short forms</a>
+</nav>
+
+<article>
+
+<section id="minute">
+<h2>The pitch in a minute</h2>
+<p class="big">Learn this paragraph. If the screen dies, it is the whole pitch.</p>
+<blockquote>
+<p>An excavator’s pump rarely fails all at once. For days before, it has <b>rough spells</b>: a few minutes when it shakes or leaks more than it normally does. Then it settles again by itself, and nobody notices. When it finally stops, everything that depends on it stops too. On a metro site in the middle of a city road, nobody can even take it away before night. And the repair costs about ₹2,65,000 instead of ₹78,000.</p>
+<p>HICORE is a box that fits an excavator the owner already has. It listens to the pump and the oil all day, learns what is normal for that one machine, and tells the owner days ahead: plan a repair.</p>
+<p>On 373 simulated machines it warned of 183 out of 185 failures in time, without one false alarm. When two faults grow in one machine at the same time, it names both. The dashboard works, the cloud behind it works, and a prototype copies the heart of the machine on a table. What we need now is one excavator and ninety days.</p>
+</blockquote>
+</section>
+
+<h2 class="part">Presenting it</h2>
+
+<section id="before">
+<h3>Before you start</h3>
+<ol class="steps">
+<li><b>Open it ten minutes early</b> in Chrome or Edge, on the computer that will present. It loads once, about 7 MB (megabytes), all from this one address, and keeps a copy in the browser. If the network drops later, it carries on.</li>
+<li><b>Press N.</b> The presenter view opens in its own window: your words, what comes next, and a clock. In Windows, press Windows + P and choose Extend, then drag this window to your own screen.</li>
+<li><b>Click the presentation and press F</b> for full screen on the projector.</li>
+<li><b>Walk through it once</b> with the right arrow, to the end. That also loads the dashboard that runs inside the slides.</li>
+<li><b>Press Home</b> to return to the first scene.</li>
+</ol>
+</section>
+
+<section id="keys">
+<h3>Keys</h3>
+<table class="keys">
+<tr><td><kbd>→</kbd> <kbd>Space</kbd> <kbd>Page Down</kbd></td><td>Next. A presenter remote sends these too.</td></tr>
+<tr><td><kbd>←</kbd> <kbd>Page Up</kbd></td><td>Back</td></tr>
+<tr><td><kbd>F</kbd></td><td>Full screen, and out again</td></tr>
+<tr><td><kbd>N</kbd></td><td>Presenter view in a second window</td></tr>
+<tr><td><kbd>O</kbd></td><td>All scenes. Click one to jump there.</td></tr>
+<tr><td><kbd>B</kbd></td><td>Black screen, and back. Use it when the room should look at you, or at the prototype.</td></tr>
+<tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></td><td>On the prototype scene: pinch the hose, dirty the water, heat it, shake the pump. The same key again lets it recover.</td></tr>
+<tr><td><kbd>Home</kbd> <kbd>End</kbd></td><td>First and last scene</td></tr>
+</table>
+<p>On a phone, tap the right side for next and the left edge for back, or swipe.</p>
+</section>
+
+<section id="scenes">
+<h3>Scene by scene</h3>
+<p>Eighteen scenes, about <span id="total">eleven minutes</span>, at a calm speaking pace. The quoted lines are what to say; change them until they sound like you. The brown lines are what to do.</p>
+<div id="guide"></div>
+</section>
+
+<section id="short">
+<h3>Short on time</h3>
+<p>Open <a href="./?short">the short version</a>: eleven scenes, about six and a half minutes. It leaves out <i>The bill</i>, <i>Inside the machine</i>, <i>A quiet night</i>, <i>Three people</i>, <i>Proof</i>, <i>Why HICORE</i> and <i>The opportunity</i>. Those answer the questions people ask most, so keep the full version open in another tab.</p>
+</section>
+
+<section id="trouble">
+<h3>If something goes wrong</h3>
+<dl class="qa">
+<dt>The picture stutters</dt><dd>Give it a few seconds. The presentation lowers its own picture quality until it runs smoothly, and on a very slow computer it switches to still pictures by itself. To choose still pictures from the start, open <a href="./?pics">the picture version</a>.</dd>
+<dt>Nothing glides, scenes just change</dt><dd>Windows is set to show no animations, and the presentation respects that. Turn on <i>Animation effects</i> under Settings, Accessibility, Visual effects. If that switch is locked, open <a href="./?move">this address</a> instead: it moves anyway.</dd>
+<dt>The dashboard inside the slide stays empty</dt><dd>Go one scene back and forward again. If it stays empty, say the lines and move on. Show the dashboard later in its own tab.</dd>
+<dt>Someone clicked around in the dashboard and it looks different</dt><dd>Go one scene back and forward. It starts clean every time.</dd>
+<dt>The network drops</dt><dd>Carry on. Everything was saved when the page first opened. If the page never opened, use the PowerPoint copy.</dd>
+<dt>The presenter view doesn’t follow</dt><dd>Both windows must be in the same browser on the same computer. Press N in the presentation again. On a phone, the presenter view still works as a set of cue cards: move it by hand.</dd>
+<dt>The wrong screen goes full</dt><dd>Press F to leave, drag the window to the projector, press F again.</dd>
+</dl>
+</section>
+
+<section id="honest">
+<h3>Say it honestly</h3>
+<p>Reviewers forgive an unfinished product. They don’t forgive a claim that falls apart. Five lines to hold:</p>
+<ul>
+<li>It has <b>not run on a real excavator yet</b>. That is what we are asking for.</li>
+<li>“183 of 185” is on <b>simulated</b> machines. Say the word before anyone asks.</li>
+<li>The rupee figures are <b>our estimates</b> for a 20-tonne excavator, from Indian supplier listings. They are not quotes.</li>
+<li>The metro site is <b>a scene we built</b>. The two breakdowns named on the slide are real, and both have a source below.</li>
+<li>The prototype on the screen is an <b>animated copy</b> of the one we built, judged by the same rules. Say which one you are showing.</li>
+</ul>
+</section>
+
+<h2 class="part">How it works</h2>
+
+<section id="problem">
+<h3>The problem</h3>
+<p>An excavator does everything with oil under pressure. One main pump pushes the oil; the oil moves the arm, the bucket, the tracks. When that pump wears out, the machine is finished for the day, and so is everyone who was waiting for it to dig.</p>
+<p>Most of these failures start small. Dirt gets into the oil, or the oil runs hot, or a hose lets in air. The pump’s inside surfaces wear, and a little oil begins to slip past them instead of doing work. For a long time the machine still digs, only with bad moments in between. The operator may feel it. The owner, who is somewhere else, doesn’t hear about it until the machine stops.</p>
+<p>Two habits fill the gap today. Oil samples go to a laboratory every few weeks, and trackers report where a machine is and how long it ran. The first is accurate but rare; a sample can be fine on Monday and the pump can fail on Friday. The second is constant but looks at the wrong thing. HICORE sits between them: it looks at the oil and the pump, and it never stops looking.</p>
+</section>
+
+<section id="street">
+<h3>One machine on a busy road</h3>
+<p>The story opens on a metro site between two lanes of morning traffic, because that is where one failure reaches furthest. The second phase of Chennai’s metro is 118.9 kilometres long, much of it along roads that stay open. On such a site there is one narrow strip of ground and usually one excavator at a pillar, and everything else is timed to it.</p>
+<table class="wide">
+<thead><tr><th>What stops</th><th>Why</th><th>What it costs to wait a day</th></tr></thead>
+<tbody>
+<tr><th>The excavator</th><td>Its pump has failed</td><td>₹18,000</td></tr>
+<tr><th>Six lorries</th><td>There is no earth to carry</td><td>₹46,000<small>₹2,30,000 a month each</small></td></tr>
+<tr><th>The crane</th><td>It holds the steel for a pillar that has no hole</td><td>₹35,000</td></tr>
+<tr><th>Thirty people</th><td>Their work comes after the hole</td><td>₹24,000<small>about ₹800 each</small></td></tr>
+</tbody>
+<tfoot><tr><th>Together</th><td></td><td>₹1,23,000</td></tr></tfoot>
+</table>
+<p>On the slide we say “about ₹1,20,000 a day”. It is our estimate from hire rates and state wages. It leaves out the concrete, which must leave its lorry within two hours of mixing, and any penalty for being late.</p>
+<p>Then the machine has to leave. Chennai’s police keep heavy goods vehicles and trailers off several main roads from 7 in the morning to 9 at night, so a broken excavator can sit in the way all day. When the trailer does come, it needs a lane.</p>
+<p>Two days it really happened: on 22 July 2025 a metro building machine broke down in Nungambakkam and traffic crawled for several kilometres. On 10 July 2026 a giant crane working on the metro stopped in the middle of Dr Radhakrishnan Salai during the morning rush. We don’t know what failed in either machine, so never say that HICORE would have caught them.</p>
+<p>That is the whole case for a warning. The same worn part, changed on a quiet night, costs one planned stop that nobody notices.</p>
+</section>
+
+<section id="places">
+<h3>Five places it begins</h3>
+<p>The tour inside the machine follows the oil on its way round. Each stop is a place where a breakdown starts, and each one changes something HICORE can read.</p>
+<h4>What you see through the glass</h4>
+<p>The parts stand where a 20-tonne excavator has them. The engine lies across the rear. Two main pumps and a small one for the levers are bolted to its right end, in one line. Behind the left door stand the radiator and the oil cooler with their fan. The oil tank is on the right, with a strainer at its outlet and the return filter inside it; the tank in front of it holds fuel. The control valve sits in the middle. The joint at the turning centre lets oil pass to the tracks while the machine turns.</p>
+<table class="wide">
+<thead><tr><th>Line</th><th>Where the oil goes</th></tr></thead>
+<tbody>
+<tr><th>Wide hose</th><td>From the tank, through the strainer, into both pumps</td></tr>
+<tr><th>Yellow</th><td>Pushed out: pumps, control valve, then one side of each cylinder, the swing motor and the two track motors</td></tr>
+<tr><th>Red</th><td>On its way back: the other side of each cylinder and motor, the control valve, the cooler, the filter, the tank</td></tr>
+<tr><th>Thin</th><td>What leaks inside the pump, straight back to the tank; and low-pressure oil to the levers in the cab</td></tr>
+</tbody></table>
+<p>For a clear picture the pipes are drawn a little thicker than real ones, both pumps are cut open, and it shows one moment: the boom rising while the arm and the bucket dig in.</p>
+<h4>What goes wrong in each place</h4>
+<table class="wide">
+<thead><tr><th>Place</th><th>What goes wrong</th><th>What gives it away</th></tr></thead>
+<tbody>
+<tr><th>1. Tank</th><td>Dust and water get in through a worn breather cap or a careless refill</td><td>Dirt and water in the oil</td></tr>
+<tr><th>2. Suction hose</th><td>A clamp works loose and the pump swallows air with the oil</td><td>Air in the oil, an uneven pull before the pump, more shaking</td></tr>
+<tr><th>3. Pump</th><td>The faces that slide on each other wear, and oil slips back between them</td><td>More leaking inside, more shaking, metal in the oil</td></tr>
+<tr><th>4. Cooler</th><td>Dust closes its fins from outside, so the oil stays hot and thin</td><td>Oil hotter than the day and the work explain</td></tr>
+<tr><th>5. Filter</th><td>It fills up. A small valve then opens, and dirty oil goes round it</td><td>A growing difference in pressure before and after it</td></tr>
+</tbody></table>
+<p>They feed each other. A blocked filter lets dirt through, dirt wears the pump, and a worn pump puts metal back into the oil. Catching the first one is cheap.</p>
+</section>
+
+<section id="listens">
+<h3>What it listens to</h3>
+<p>These are the readings HICORE is designed to take on an excavator. The simulated machines send all of them. The prototype sends five.</p>
+<table class="wide">
+<thead><tr><th>Reading</th><th>In plain words</th><th>What it gives away</th></tr></thead>
+<tbody>
+<tr><th>Dirt in the oil</th><td>How many tiny specks float in it</td><td>Something is wearing, or dirt is getting in</td></tr>
+<tr><th>Pump shaking</th><td>A stethoscope on the pump</td><td>Worn or damaged parts inside</td></tr>
+<tr><th>Leak inside the pump</th><td>Oil that slips past worn parts and does no work</td><td>The pump is wearing out. The clearest sign of all</td></tr>
+<tr><th>Pressure before and after the pump</th><td>How hard it sucks and how hard it pushes</td><td>A starved pump, or a weak one</td></tr>
+<tr><th>Pressure before and after the filter</th><td>How hard the oil must push to get through</td><td>The filter is filling up</td></tr>
+<tr><th>Oil heat</th><td>Compared with what this site and this work should give</td><td>A dirty cooler. Hot oil ages fast and leaks more</td></tr>
+<tr><th>Oil flow and oil level</th><td>How much moves, how much is left</td><td>A tired pump, or a leak to the outside</td></tr>
+<tr><th>Water and air in the oil</th><td>What should never be there</td><td>A worn seal, or a loose hose on the sucking side</td></tr>
+</tbody></table>
+<p>No single reading is trusted alone. Dirt sensors, for example, can be fooled by air bubbles and water drops, which is why the shaking, the leak and the heat are read with it.</p>
+</section>
+
+<section id="path">
+<h3>From machine to phone</h3>
+<ol class="flow">
+<li><b>Sensors</b><span>Read the oil and the pump.</span></li>
+<li><b>HICORE box</b><span>Collects the readings, stamps the time and sends them. Shows a green, yellow or red light on the machine.</span></li>
+<li><b>Cloud entrance</b><span>Checks who is sending. Turns away anything it doesn’t know.</span></li>
+<li><b>Check and store</b><span>Marks impossible values and keeps ninety days of readings.</span></li>
+<li><b>Health check</b><span>Every minute, compares each machine with its own normal.</span></li>
+<li><b>Dashboard</b><span>Tells the owner what to do. Asks for news every thirty seconds.</span></li>
+</ol>
+<p>The cloud is Amazon’s: AWS (Amazon Web Services). Our <a href="https://hicore-flow.vercel.app" target="_blank" rel="noopener">data flow page</a> shows this path live. A dot moves on it only when a real message has just passed, so when the cloud is switched off, nothing moves.</p>
+</section>
+
+<section id="decides">
+<h3>How it decides</h3>
+<h4>1. It learns this machine’s normal</h4>
+<p>In its first fifty working hours, about a week, each machine teaches HICORE what every reading should be at each oil temperature, load and engine speed. From then on only the <i>difference</i> counts. A hot site or a hard day of digging is not mistaken for a fault.</p>
+<h4>2. It counts rough spells</h4>
+<p>“Spell” is the everyday word for a short stretch of time, as in a dizzy spell. A <b>rough spell</b> is a few minutes in which a part runs worse than this machine’s own normal, and then settles by itself.</p>
+<p>Every minute, each part is judged on its last five minutes alone. Three rough minutes make a spell, and three normal ones end it. A healthy machine has one now and then. A failing one has them again and again, and they last longer, until they join up.</p>
+<figure class="mins" role="img" aria-label="A row of minutes. A few rough minutes in a row form one spell; it ends when the readings return to normal."><div id="mins"></div><figcaption><span><i class="r"></i>rough minute</span><span><i></i>normal minute</span></figcaption></figure>
+<h4>3. It names the fault</h4>
+<p>A program that has studied 126 simulated machines looks at how far each reading has moved, and how fast. It names what fits: pump wear, a clogged filter, dirty oil, overheating, air getting in, water in the oil, or oil that has aged. When it is unsure, the three closest past cases may decide, but only if they agree.</p>
+<h4>Several faults at once</h4>
+<p>Each fault moves its own readings, and some of the others too. Air in the pump, for example, also makes it shake. So when HICORE has named one fault, it takes off everything that this fault explains and looks at what is left. If the rest still looks like a fault, it names that one as well, and looks again. Each fault gets its own health number; the worst one leads.</p>
+<h4>4. It gives a health number</h4>
+<p>100 means the machine is at its own normal. The number falls as the fault’s readings move towards the point where the part is worn out.</p>
+<figure class="scale" role="img" aria-label="Health from 100 down to 0. Above 70 healthy, 40 to 70 plan a repair, below 40 act now. 25 is the part's limit."><div><span style="--w:30">Healthy</span><span style="--w:30">Plan a repair</span><span style="--w:40">Act now</span></div><p><i style="--x:0">100</i><i style="--x:30">70</i><i style="--x:60">40</i><i style="--x:75">25, worn out</i></p></figure>
+<div class="work">
+<p><b>Worked through.</b> A healthy pump leaks 4.0 litres a minute inside. It is due for overhaul at 90 % more, which is 7.6. Today it reads 5.6.</p>
+<p>It has moved 1.6 of the 3.6 litres that separate healthy from worn out: 44 % of the way.<br>Health = 100 − 75 × 0.44 = <b>67</b>. That is under 70, so: plan a repair.</p>
+</div>
+<h4>5. It works out the days left</h4>
+<p>Wear speeds up as it goes. If this pump took ten days to come 44 % of the way, the rest takes about nine more, not thirteen. HICORE shows a range, such as “2 to 4 days”, because wear never runs like a clock.</p>
+<h4>One bad hour is never an alarm</h4>
+<p>A judgement needs at least twelve hours of readings, and a trend needs three days. That is why the tests gave no false alarm, and it is also why HICORE can’t catch a hose that bursts without warning.</p>
+</section>
+
+<section id="people">
+<h3>Who sees what</h3>
+<table class="wide">
+<thead><tr><th>Person</th><th>What they need</th><th>What they get</th></tr></thead>
+<tbody>
+<tr><th>Owner</th><td>Which machine, how long, what waiting costs</td><td>A map of their sites, one page per machine, the money, and a button to book a mechanic</td></tr>
+<tr><th>Site manager</th><td>Which machines can work today</td><td>One page. They tap in what the operator noticed, in place of the paper log book they already fill</td></tr>
+<tr><th>Mechanic</th><td>What is wrong, before they travel</td><td>Their jobs, their calendar, and only the machines they are booked on</td></tr>
+<tr><th>HICORE team</th><td>All customers at a glance</td><td>One card per customer, and the prototype</td></tr>
+</tbody></table>
+<p>The operator doesn’t get an app. Many are paid by the day and change machines often. On Indian sites a plant and machinery in-charge already keeps the machines running and fills in a log every day, so the page is made for that person.</p>
+<p>What they write is shared. A note from the site reaches the owner and the mechanic within fifteen seconds. Two owners can’t book the same mechanic on the same day; the second is told that the day has just gone. On a site without signal, the notes wait on the phone and go out later.</p>
+</section>
+
+<section id="money">
+<h3>The two bills</h3>
+<p>One worn main pump on a 20-tonne excavator, caught early or left to break. These are our estimates from Indian supplier listings in December 2026.</p>
+<table class="sum">
+<thead><tr><th></th><th>Caught early</th><th>After it breaks</th></tr></thead>
+<tbody>
+<tr><th>The pump</th><td>₹60,000<small>overhaul</small></td><td>₹1,45,000<small>new pump, fitted</small></td></tr>
+<tr><th>The oil</th><td>–</td><td>₹30,000<small>metal from the pump is in it</small></td></tr>
+<tr><th>Machine standing</th><td>₹18,000<small>1 day</small></td><td>₹90,000<small>5 days at ₹18,000</small></td></tr>
+</tbody>
+<tfoot><tr><th>Total</th><td>₹78,000</td><td>₹2,65,000</td></tr></tfoot>
+</table>
+<p>The difference is ₹1,87,000: ₹85,000 more for the pump, ₹72,000 for four more days of standing still, and ₹30,000 for the oil. The day rate is the owner’s own figure and can be changed in the dashboard.</p>
+</section>
+
+<section id="earn">
+<h3>Ways to earn</h3>
+<p>The slide shows the simplest one: a price for the box, and a monthly plan for the watching. Here is what else we would try, and what each one asks of us.</p>
+<table class="wide">
+<thead><tr><th>Way</th><th>How it works</th><th>Take care</th></tr></thead>
+<tbody>
+<tr><th>Pay by the hour<small>our pick for later</small></th><td>No price for the box. The owner pays a few rupees for every hour the machine works. Owners already bill their own customers by the hour, and HICORE already counts the hours.</td><td>We pay for the boxes first and earn it back slowly. Start it after the first machines have proved the numbers.</td></tr>
+<tr><th>One plan for a whole site</th><td>The builder pays for every machine on the site, whoever owns it. By our estimate, a stopped machine costs the site about seven times what it costs the owner.</td><td>Many owners must agree to have a box fitted.</td></tr>
+<tr><th>A promise</th><td>A higher plan that pays out if a covered pump fails without a warning, together with an insurer.</td><td>Only with proof from real machines.</td></tr>
+<tr><th>A health certificate</th><td>A used machine sells with the history HICORE has kept. The seller pays once.</td><td>It takes a year or two of history to be worth something.</td></tr>
+<tr><th>Through the makers</th><td>A dealer or a maker fits it to their machines and pays per machine.</td><td>Slow to agree, and they will want their own name on it.</td></tr>
+</tbody></table>
+<p>One idea to leave alone: taking a share of each repair. It would pay us for finding faults, and an owner would be right to wonder whether every warning is true.</p>
+<p>Paying by the hour is not new. Rolls-Royce has sold the use of its aircraft engines that way <a href="https://www.bain.com/insights/choosing-the-right-pricing-model-for-equipment-as-a-service/" target="_blank" rel="noopener">since 1962</a>, and <a href="https://volvoce.com/asia/en-as/about-us/blog/2022/equipment-as-a-service-a-new-construction-business-model" target="_blank" rel="noopener">Volvo has written about it for building machines</a>.</p>
+</section>
+
+<section id="rig">
+<h3>The prototype</h3>
+<p>The prototype is the heart of an excavator at table size: a small pump that pushes water round a loop, with sensors on the way. Any fault we want to show can be given to it by hand, in seconds, and taken away again.</p>
+<p>The one on the slide is an animated copy. We took the place of every part from a video of the real one: the jar on its stand, the pump, the flow sensor, the light box, the hoses and the two boards.</p>
+<figure class="pic"><img src="img/rig.jpg" alt="The prototype on the bench: a jar of water on a wooden box, a small pump, clear green hoses, and the sensor boards" loading="lazy"><figcaption>The prototype as built, December 2026</figcaption></figure>
+<table class="wide">
+<thead><tr><th>On the prototype</th><th>Stands for</th><th>How it reads</th></tr></thead>
+<tbody>
+<tr><th>Jar of water</th><td>The oil tank</td><td>A sound sensor in the lid measures the distance to the water</td></tr>
+<tr><th>Small 12-volt pump</th><td>The main pump</td><td>A vibration sensor on its body</td></tr>
+<tr><th>Flow sensor</th><td>What the pump delivers</td><td>A little wheel turns in the stream</td></tr>
+<tr><th>Clear tube, laser and light sensor</th><td>The dirt sensor</td><td>Dirty water lets less light through. Bubbles make it flicker</td></tr>
+<tr><th>Temperature probe</th><td>Oil heat</td><td>Sits in the water</td></tr>
+<tr><th>Arduino Uno board</th><td>The machine’s own electronics</td><td>Reads the sensors. Knows nothing about the cloud</td></tr>
+<tr><th>Red box</th><td>The HICORE unit</td><td>An ESP32 board that listens to the first board, runs the pump and the lights, and sends a reading every five seconds</td></tr>
+</tbody></table>
+<p>The two boards talk over a two-wire line called CAN (Controller Area Network), the same kind of wiring that lets the electronics in real machines talk to each other. That is deliberate: on an excavator the box would listen in the same way.</p>
+<h4>Teaching it</h4>
+<p>First the sensors are set to this one prototype: the empty and full water lines, clean water through the light, the shaking when the pump is off, and a measuring jug for the flow. Then the pump runs for five minutes with clean water, and that becomes its normal. From then on a reading counts only when it leaves its normal by a set step <i>and</i> by four times its usual wander.</p>
+<p>The board measures all this itself when somebody presses <i>Measure</i> on the Connect board page, and keeps it even when it is switched off. It numbers every calibration and sends the number along with each reading. When the cloud sees a new number, it forgets the old normal and learns again from the next five minutes of pumping. So nothing has to be set up twice.</p>
+<table class="wide two">
+<thead><tr><th>Reading</th><th>Counts as a fault when</th></tr></thead>
+<tbody>
+<tr><th>Flow</th><td>10 % below or above normal</td></tr>
+<tr><th>Dirt</th><td>10 % of the clean-water light is lost</td></tr>
+<tr><th>Bubbles</th><td>The light flickers 3 points more than normal</td></tr>
+<tr><th>Heat</th><td>5 °C warmer than it should be by now, or above 45 °C</td></tr>
+<tr><th>Shaking</th><td>40 % above normal</td></tr>
+<tr><th>Water level</th><td>8 points below normal</td></tr>
+</tbody></table>
+<p>It shows <i>watching</i> at the first odd reading, <i>plan</i> after about 20 seconds and <i>act now</i> after about 45. In the slides the same rules run about twelve times faster, so the room doesn’t have to wait. Several faults can run together: each one gets its own clock and its own verdict.</p>
+<h4>What it is not</h4>
+<p>It runs on water, not oil, and at a tiny fraction of an excavator’s pressure. It has no pressure sensor; its pressures are worked out from the pump’s label and the flow, and are marked that way. The prototype shows the listening, the learning and the warning. It can’t prove the numbers for a real pump. Only a real machine can.</p>
+</section>
+
+<section id="safe">
+<h3>Keeping it safe</h3>
+<ul>
+<li><b>No keys in the web pages.</b> When our website needs the cloud, it is handed a pass that works for one task and lasts minutes.</li>
+<li><b>A switch with a time limit.</b> The cloud runs only when an operator connects it with a password, for eight hours at most. Then it stops by itself, so a forgotten switch can’t run up a bill.</li>
+<li><b>People see only their own.</b> Owners see their machines, site managers their site, mechanics their jobs. The server checks this, not the page.</li>
+<li><b>Demo records don’t pile up.</b> What people type into the demo is deleted after thirty days.</li>
+<li><b>The sign-in is still a demo.</b> Everyone shares one password that is printed on the page. Real customers need their own accounts first.</li>
+</ul>
+</section>
+
+<h2 class="part">Standing behind it</h2>
+
+<section id="today">
+<h3>What is real today</h3>
+<p>As of 26 December 2026.</p>
+<table class="wide state">
+<tbody>
+<tr><th><i class="s1"></i>Works now</th><td>The dashboard with its four kinds of people. The shared records. The path through the cloud, the health check and the switch. Weather, altitude and market prices, which come from public services (when one doesn’t answer, the last saved copy is shown). The dashboard inside the slides is the real one, not pictures of it.</td></tr>
+<tr><th><i class="s2"></i>Built, still to be proven</th><td>The prototype. It stands on the bench and its water goes round. Its circuit has been checked on paper. The programs for its two boards have run together against a simulated copy on a computer; running them on the bench and teaching the prototype its normal come next.</td></tr>
+<tr><th><i class="s3"></i>Simulated</th><td>The 22 sample machines on the dashboard, each marked “Sample”. The 373 test machines. The prototype and the metro site in the slides.</td></tr>
+<tr><th><i class="s4"></i>Not started</th><td>A box that survives dust, heat and shaking on a real excavator. Fitting it. Accounts for real customers.</td></tr>
+</tbody></table>
+<h4>What the test on 373 machines showed</h4>
+<p>We simulated 373 excavators of three sizes on seven kinds of site, for thirty days each. None of them had been used to teach the program. In <b>185</b> of them we let one fault grow slowly, a different one from machine to machine. The other <b>188</b> stayed healthy, to see whether it keeps quiet when it should. It found <b>183</b> of the 185.</p>
+<table class="wide two">
+<tbody>
+<tr><th>Healthy machines told to plan or act</th><td>0 of 188</td></tr>
+<tr><th>Failing machines warned before the part was worn out</th><td>183 of 185</td></tr>
+<tr><th>“Plan a repair” came ahead of the limit by</th><td>13 days in the middle case, and more than 7 days for nine in ten</td></tr>
+<tr><th>“Act now” came ahead by</th><td>3 days in the middle case</td></tr>
+<tr><th>The warning named the right fault</th><td>Every time</td></tr>
+<tr><th>The time shown held the time that was really left</th><td>On 78 % of days</td></tr>
+</tbody></table>
+<h4>And with several faults in one machine</h4>
+<table class="wide two">
+<tbody>
+<tr><th>Two faults growing side by side (every pair of the seven)</th><td>Both named on 564 of the 610 days on which both were clear: 92 %</td></tr>
+<tr><th>Three at once</th><td>All three named on 126 of 139 days: 91 %</td></tr>
+<tr><th>A fault named that wasn’t there</th><td>10 times in about 6,500 machine-days</td></tr>
+</tbody></table>
+<p>One fault can still hide behind another that moves the same reading the other way: slightly aged oil behind a badly worn pump, for example. It shows once the pump is repaired.</p>
+<p>Simulated machines follow rules we wrote, so they are easier than real ones. Expect these figures to drop on real machines, and expect to measure them again.</p>
+</section>
+
+<section id="sources">
+<h3>Numbers and sources</h3>
+<table class="wide">
+<thead><tr><th>On the slide</th><th>Where it comes from</th><th>Take care</th></tr></thead>
+<tbody>
+<tr><th>10 kilometres take 34 minutes</th><td><a href="https://www.tomtom.com/traffic-index/city/chennai/" target="_blank" rel="noopener">TomTom Traffic Index 2025</a>: 33 min 54 s in the morning rush in Chennai</td><td>An average for the city. The evening is worse: 41 minutes.</td></tr>
+<tr><th>Trailers kept off from 7 am to 9 pm</th><td>Chennai police order of April 2025, reported by <a href="https://www.dtnext.in/news/chennai/chennai-police-bar-heavy-vehicles-lmvs-on-key-city-roads-to-ease-congestion-829977" target="_blank" rel="noopener">DT Next</a></td><td>It names certain main roads, not every road, and lets some goods through. Say “roads like this”.</td></tr>
+<tr><th>“It has happened here”</th><td>LiveChennai: <a href="https://www.livechennai.com/detailnews.asp?newsid=75096" target="_blank" rel="noopener">Nungambakkam, 22 July 2025</a> and <a href="https://www.livechennai.com/detailnews.asp?newsid=81390" target="_blank" rel="noopener">Dr Radhakrishnan Salai, 10 July 2026</a></td><td>A building machine and a crane. The reports don’t say which part failed.</td></tr>
+<tr><th>Concrete, two hours</th><td><a href="https://law.resource.org/pub/in/bis/S03/is.4926.2003.pdf" target="_blank" rel="noopener">Indian Standard 4926</a>, for ready-mixed concrete</td><td>Additives can stretch it if everyone agrees beforehand.</td></tr>
+<tr><th>₹1,20,000 a day</th><td>Our estimate, worked out in <a href="#street">One machine on a busy road</a>. Hire rates from <a href="https://m.indiamart.com/impcat/tipper-services.html" target="_blank" rel="noopener">IndiaMART</a> and <a href="https://transrentals.in/crane-on-rent" target="_blank" rel="noopener">Trans Rentals</a>, wages from the <a href="https://www.dtnext.in/news/tamilnadu/government-revises-wages-for-87-categories" target="_blank" rel="noopener">state’s 2026–27 minimum</a></td><td>A picture of one pillar on one day. A real site can be cheaper or much dearer.</td></tr>
+<tr><th>118.9 kilometres of metro</th><td>In these notes only: Chennai’s second phase, from <a href="https://swarajyamag.com/amp/story/infrastructure%2Fchennai-metro-phase-ii-achieves-31st-tunnelling-breakthrough-completes-19-km-underground-stretch" target="_blank" rel="noopener">Swarajya, December 2026</a></td><td>Part of it runs underground.</td></tr>
+<tr><th>8 in 10 failures traced to dirty oil</th><td><a href="https://www.cat.com/en_ID/products/new/parts/hydraulics.html" target="_blank" rel="noopener">Caterpillar</a> gives 75 to 85 %: of every 100 hydraulic failures, 75 to 85 come from dirt in the oil. <a href="https://www.themanufacturer.com/articles/oil-contamination-identified-as-a-major-cause-of-machinery-failure/" target="_blank" rel="noopener">Bosch Rexroth</a> gives 70 to 80 %.</td><td>Both sell filters. Say “makers say about eight in ten”.</td></tr>
+<tr><th>97,236 machines in a year</th><td>Earthmoving machines sold in 2025–26, from <a href="https://www.autocarpro.in/news/indian-construction-equipment-industry-sees-2-sales-decline-in-fy26-amid-slower-infrastructure-execution-132488" target="_blank" rel="noopener">ICEMA (Indian Construction Equipment Manufacturers’ Association)</a></td><td>Includes exports, and machines other than excavators.</td></tr>
+<tr><th>₹78,000 and ₹2,65,000</th><td>Our estimate, worked out in <a href="#money">The two bills</a></td><td>For a 20-tonne excavator. A mining machine costs more, a small one less.</td></tr>
+<tr><th>183 of 185, no false alarm, 13 days</th><td>Our own test, on machines the program had never seen</td><td>Simulated.</td></tr>
+<tr><th>Trackers: place, hours, fuel, fault codes</th><td><a href="https://www.komatsu.com/en/komtrax" target="_blank" rel="noopener">Komatsu Komtrax</a> and <a href="https://www.cat.com/en_GB/support/technology/equipment-management/product-link-hardware.html" target="_blank" rel="noopener">Caterpillar Product Link</a></td><td>What they list, not everything they can do. Caterpillar can also show laboratory oil results and be fitted to older machines.</td></tr>
+<tr><th>The ten days with their dots</th><td>The dashboard’s own demo of a pump wearing out</td><td>Simulated, and one example only. Ten days is how long this pump lasted, not a limit of HICORE. You can play it in the dashboard’s settings.</td></tr>
+<tr><th>Two faults named on 9 days in 10</th><td>Our own test, in <a href="#today">What is real today</a></td><td>Simulated.</td></tr>
+<tr><th>The parts and lines inside the machine</th><td>A dealer’s <a href="https://www.manualsdir.com/manuals/268482/milton-cat-320d-lrr.html?page=14" target="_blank" rel="noopener">guide to a 20-tonne excavator</a> for the places, and a <a href="https://www.scribd.com/document/446298514/3-2-pdf" target="_blank" rel="noopener">workshop manual</a> for the way the oil goes</td><td>A typical machine. Makers move parts around.</td></tr>
+<tr><th>“In your currency”</th><td>The dashboard’s settings: rupee, US dollar, euro, pound or dirham</td><td>Costs are worked out in rupees and converted at the latest rate from the St. Louis Fed’s public data.</td></tr>
+</tbody></table>
+</section>
+
+<section id="questions">
+<h3>Questions to expect</h3>
+<dl class="qa">
+<dt>Has it worked on a real excavator?</dt><dd>Not yet. It has worked on 373 simulated machines, and we have built a prototype to test the listening on real sensors. One excavator for ninety days is how we find out.</dd>
+<dt>Can it find more than one fault at once?</dt><dd>Yes, up to four. When it has named one, it takes off everything that fault explains and looks at what is left. With two faults growing side by side it named both on 92 of every 100 days on which both were clear. The prototype does it too: press two buttons on the slide. What stays hard is a faint fault hiding behind a strong one that moves the same reading the other way.</dd>
+<dt>Why ten days?</dt><dd>That is only the example on the slide: one simulated pump that lasted ten working days from its first signs. There HICORE said “plan a repair” on day 4 and “act now” on day 7. In the big test the middle warning came 13 days ahead. A slow fault gives weeks. A hose that bursts gives nothing.</dd>
+<dt>What are the 373 machines?</dt><dd>Simulated excavators that the program had never seen. 185 had a fault growing in them, 188 were healthy. It found 183 of the 185 and raised no alarm on the healthy ones.</dd>
+<dt>Can’t they just repair the excavator where it stands?</dt><dd>Sometimes. A mechanic can change a pump on site if the part is in stock and a small crane can get in. That is what a warning buys: time to find the part and choose a quiet hour. Without one, the part takes days and the road doesn’t wait.</dd>
+<dt>Is that metro site real?</dt><dd>It is a scene we built to show the scale. The traffic figure, the hours for trailers and the two breakdowns are real, with their sources above. The cost of a waiting day is our estimate.</dd>
+<dt>Why ninety days?</dt><dd>That is our proposal. The first week or so teaches it the machine’s normal. In the tests, warnings came about thirteen days ahead, so ninety days leaves room for several changes to grow, a routine service in between, and a mechanic to check each thing HICORE says.</dd>
+<dt>Don’t Caterpillar and Komatsu do this already?</dt><dd>Their trackers are good at where, how long and how much fuel, and new machines report fault codes. HICORE watches the oil and the pump themselves, all day, on any make, and answers in days left and in the owner’s own currency. A tracker sends a code when something is already wrong; HICORE speaks before. It can sit beside a tracker.</dd>
+<dt>Why not just send oil samples to a laboratory?</dt><dd>Keep doing it; a laboratory sees more than any sensor. But samples are weeks apart. <a href="https://discovery.ucl.ac.uk/10053187/1/1-s2.0-S0888327016301881-main.pdf" target="_blank" rel="noopener">A study at University College London</a> followed one 22-tonne excavator for 1,900 hours and found that samples are often too far apart to catch the time just before a failure. HICORE watches in between, and tells you when a sample is worth taking.</dd>
+<dt>Aren’t dirt sensors unreliable?</dt><dd>Alone, yes. The same study says so: air and water mislead them. That is why HICORE reads the shaking, the leak inside the pump, the heat and the pressures together, and compares each with this machine’s own normal.</dd>
+<dt>Why water in the prototype?</dt><dd>It is safe, cheap and easy to see through. It behaves the same way for what we test: flow drops when a hose is pinched, light drops when it gets dirty. The numbers don’t carry over to oil, and they don’t need to, because every machine learns its own.</dd>
+<dt>What about the two failures it missed?</dt><dd>They reached their limit before HICORE was sure enough to speak. We could make it speak sooner, but then it would also cry wolf, and an owner who has had three false alarms stops reading them.</dd>
+<dt>What will it cost?</dt><dd>We haven’t set a price. The plan is a one-time price for the box and a monthly plan for the watching. <a href="#earn">Ways to earn</a> lists what could come later, such as paying by the working hour. The yardstick is ₹1,87,000: it has to cost clearly less than one saved pump.</dd>
+<dt>What if the site has no network?</dt><dd>The site manager’s notes wait on the phone. The box for a real excavator will need to store days of readings and send them later; the lab version holds a few minutes.</dd>
+<dt>Will operators feel watched?</dt><dd>It watches the oil, not the person. The log asks what the operator <i>noticed</i>, which makes them the first to be heard.</dd>
+<dt>Where is the data kept?</dt><dd>On Amazon’s servers in Sydney, because that is what our present account allows. For customers in India we would want it in India.</dd>
+<dt>Does it work on other machines?</dt><dd>Anything with a hydraulic pump wears in much the same way: loaders, cranes, presses. We start with excavators because so much waits for them.</dd>
+</dl>
+</section>
+
+<section id="words">
+<h3>Short forms</h3>
+<table class="wide two">
+<tbody>
+<tr><th>AWS</th><td>Amazon Web Services, the cloud we use</td></tr>
+<tr><th>CAN</th><td>Controller Area Network, the two-wire line between a machine’s electronics</td></tr>
+<tr><th>Arduino Uno, ESP32</th><td>Names of the two small computer boards on the prototype</td></tr>
+<tr><th>ICEMA</th><td>Indian Construction Equipment Manufacturers’ Association</td></tr>
+<tr><th>MB</th><td>Megabyte, a measure of file size</td></tr>
+<tr><th>SEM-0003</th><td>A machine’s name: the customer’s three letters, then the machine’s number</td></tr>
+</tbody></table>
+<p class="go"><a class="btn a" href="./">Open the presentation</a><a class="btn" href="/" target="_blank" rel="noopener">The dashboard</a><a class="btn" href="https://hicore-flow.vercel.app" target="_blank" rel="noopener">The data flow</a></p>
+</section>
+
+</article>
+</div>
+</div>
+<script src="notes.js"></script>
+</body>
+</html>

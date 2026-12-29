@@ -19,6 +19,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 <link rel="stylesheet" href="js/forecast-cards.css">
 <link rel="stylesheet" href="js/test-rig.css">
 <link rel="stylesheet" href="js/operations.css">
+<link rel="stylesheet" href="js/plus.css">
 <script defer src="js/operations.js"></script>
 </head>
 <body>
@@ -36,6 +37,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
    <a href="#alerts" data-r="ca"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15Z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg><span>Alerts</span> <span class="ct" id="nav-al" hidden></span></a>
    <a href="#service" data-r="ca"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5L3.8 16.8a1.8 1.8 0 0 0 2.5 2.5l5.5-5.5a4 4 0 0 0 5-5.4l-2.4 2.4-2.3-.5-.5-2.3Z"/></svg><span>Service</span></a>
    <a href="#shift" data-r="d" hidden><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M4 12h4l2-4 4 8 2-4h4"/></svg><span>My machine</span></a>
+   <a href="#site" data-r="s" hidden><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20h18M5 20V9l7-5 7 5v11M9 20v-6h6v6"/></svg><span>My site</span></a>
    <a href="#jobs" data-r="m"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5L3.8 16.8a1.8 1.8 0 0 0 2.5 2.5l5.5-5.5a4 4 0 0 0 5-5.4l-2.4 2.4-2.3-.5-.5-2.3Z"/></svg><span>My jobs</span></a>
    <a href="#cal" data-r="m"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><span>Calendar</span></a>
    <a href="#mechs" data-r="a"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19.5a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14.2a4.6 4.6 0 0 1 5 4.6"/></svg><span>Mechanics</span></a>
@@ -51,6 +53,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
     <div class="pop acp" id="acp" hidden>
      <div class="ah"><b id="who-n"></b><span id="who"></span><span class="conn" id="conn" role="status">Connecting…</span></div>
      <a class="mi" href="#data"><svg class="mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.5 7.5 0 0 0-2.6-1.5L14 2.6h-4l-.5 2.4a7.5 7.5 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9a7.5 7.5 0 0 0 2.6 1.5l.5 2.4h4l.5-2.4a7.5 7.5 0 0 0 2.6-1.5l2.3.9 2-3.4Z"/></svg>Settings</a>
+     <a class="mi" id="pt-lnk" href="/pitch/" target="_blank" rel="noopener" hidden><svg class="mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v12H3zM8 21l4-5 4 5"/></svg>Investor presentation</a>
      <a class="mi" id="fl-lnk" href="https://github.com/getthecodeoutofit/HICORE/blob/main/README.md#what-is-running" target="_blank" rel="noopener" hidden><svg class="mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="M7 11l10-4M7 13l10 4"/></svg>Cloud data flow</a>
      <button class="mi" id="so-btn" type="button" hidden><svg class="mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4.5h3.5a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H14"/><path d="M10 16.5 5.5 12 10 7.5M5.5 12H15"/></svg>Sign out</button>
     </div></div>
@@ -70,7 +73,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  <div class="lgb">
   <img src="brand/mark.svg" alt="" width="56" height="56">
   <h1>Sign in to HICORE</h1>
-  <p class="mut">Fleet owners see their machines. Drivers see their assigned machine. Maintenance engineers see their jobs and calendar.</p>
+  <p class="mut">Fleet owners see their machines. Site managers fill in the daily log. Drivers see their assigned machine. Maintenance engineers see their jobs and calendar.</p>
   <form id="lf" class="fm" novalidate>
    <label for="le">Email<input id="le" type="email" autocomplete="username" required></label>
    <label for="lp">Password<input id="lp" type="password" autocomplete="current-password" required></label>
@@ -192,6 +195,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  <div id="pane-early" role="tabpanel" aria-labelledby="tab-early" tabindex="0">
   <section class="cbx" id="event-outlook" hidden aria-label="Hydraulic forecasts"></section>
   <div class="cbx" id="mdo"></div>
+  <div class="cbx" id="mep" hidden></div>
  </div>
  <div id="pane-parts" role="tabpanel" aria-labelledby="tab-parts" tabindex="0" hidden>
  <section class="comp" id="standard-components" aria-labelledby="comp-h"><h2 id="comp-h">Pump, filter and hydraulic oil</h2><div class="cg" id="mcomp"></div></section>
@@ -241,6 +245,7 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
   <div class="cb" id="cb"><svg id="hc" role="img"></svg><div class="tip" id="tip" hidden></div></div>
   <div id="mrisk"></div>
  </div>
+ <div class="cbx" id="mrd" hidden></div>
  <details class="fold" id="mtech"><summary>Technical readings</summary><div><div id="mtd"></div></div></details>
  </div>
  <div id="mcx" role="tabpanel" aria-labelledby="tab-site" tabindex="0" hidden></div>
@@ -251,6 +256,8 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  <div class="th"><div><h1>My machine</h1><p class="mut" id="shift-name"></p></div><button class="btn" id="shift-refresh" type="button">Refresh</button></div>
  <div id="shift-board"></div>
 </div></section>
+
+<section class="view" data-v="site"><div class="wrap pg smp" id="smp"></div></section>
 
 <section class="view" data-v="jobs"><div class="wrap pg">
  <h1 id="jh"></h1>
@@ -285,11 +292,14 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 </div></section>
 
 <section class="view" data-v="costs"><div class="wrap pg">
- <div class="th"><div><h1>Spares and repair prices <span class="tag">Estimated prices</span></h1><p class="mut" id="cs-s"></p></div>
+ <div class="th"><div><h1>Spares and repair prices <span class="tag" id="cs-tag">Loading prices</span></h1><p class="mut" id="cs-s"></p></div>
  <div class="seg" id="cs-r" role="group" aria-label="Time range"><button type="button" data-cr="30" aria-pressed="false">30 days</button><button type="button" data-cr="90" aria-pressed="true">90 days</button><button type="button" data-cr="180" aria-pressed="false">6 months</button></div></div>
+ <p class="fxw" id="cs-fix" hidden></p>
  <div class="pcards" id="pcards"></div>
  <p class="ex-location" id="ex-costs" hidden>Estimates include the excavator fleet selected in Settings.</p>
  <div class="pbig" id="pbig"></div>
+ <p id="cs-out"></p>
+ <p class="mut sm" id="cs-src"></p>
  <h2>Repair now or wait?</h2>
  <div class="waits" id="waits"></div>
 </div></section>
@@ -374,8 +384,11 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
  <div class="seg" id="thm" role="group" aria-label="Theme"><button type="button" data-th="light" aria-pressed="false">Light</button><button type="button" data-th="dark" aria-pressed="false">Dark</button><button type="button" data-th="auto" aria-pressed="false">Match device</button></div>
  <div id="ds-c">
  <h2>Your costs</h2>
- <p class="mut sm">Every cost estimate in the dashboard uses these.</p>
+ <p class="mut sm">Every cost estimate in the dashboard uses these. Enter them in rupees.</p>
  <div class="rates" id="rt"></div>
+ <h2>Currency</h2>
+ <p class="mut sm">Costs are worked out in rupees and shown in the currency you choose. <span id="cur-r"></span></p>
+ <div class="seg" id="curm" role="group" aria-label="Currency"></div>
  <h2>Pump wear walkthrough</h2>
  <p class="mut sm" id="dm-d"></p>
  <div class="acts"><button class="btn pri" id="dm-start" type="button">Start walkthrough</button></div>
@@ -410,6 +423,11 @@ try{var t=localStorage.getItem('hicore-theme');if(t==='light'||t==='dark')docume
 <script src="js/globe-data.js"></script>
 <script src="js/globe.js"></script>
 <script src="js/auth.js"></script>
+<script src="js/episodes.js"></script>
+<script src="js/market.js"></script>
+<script src="js/site-log.js"></script>
+<script src="js/readings.js"></script>
+<script src="js/plus.js"></script>
 <script src="js/service-forecast.js"></script>
 <script src="js/rig.js"></script>
 <script src="js/api.js"></script>

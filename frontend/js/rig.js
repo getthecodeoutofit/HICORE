@@ -470,8 +470,8 @@ window.Rig = (() => {
         if(rank>0&&!archived){
           const amount=document.createElement('small')
           const price=HC.COST[key],extra=price.b(rates)-price.e(rates)
-          amount.textContent=extra>0?'A breakdown could cost ₹'+extra.toLocaleString('en-IN')+' more':
-            'Est. breakdown cost ₹'+price.b(rates).toLocaleString('en-IN')
+          amount.textContent=extra>0?'A breakdown could cost '+HC.money(extra)+' more':
+            'Est. breakdown cost '+HC.money(price.b(rates))
           footer.append(amount)
         }
         fragment.append(card)
@@ -489,7 +489,7 @@ window.Rig = (() => {
       el.append(text)
       if(rank>0){
         const cost=document.createElement('small')
-        cost.textContent='If it breaks: ₹'+HC.COST[key].b(rates).toLocaleString('en-IN')
+        cost.textContent='If it breaks: '+HC.money(HC.COST[key].b(rates))
         el.append(cost)
       }
       const probs=p?.trained?Object.entries(c?.probabilities||{}).filter(([h,v])=>config.profile.horizons.includes(Number(h))&&validRisk(v)):[]
