@@ -8,6 +8,9 @@ from hydraulic.runtime import EVENTS, LIMITS, PARTS, infer, severity, window
 
 VERSION = 'calibration-v2'
 REQUIRED = 8
+# Node 1 is a short demonstration bench. It learns from overlapping windows, five seconds
+# apart, so the first full window plus six more take one minute instead of about five.
+REQUIRED_NODE1 = 7
 # Coordinates in the simulator's healthy operating region, in the order of F.
 # Temperature, leakage and vibration are corrected for the applied pressure.
 REFERENCE = np.array([65., .0616, 16., 76., 1.455, P['clean_dp'], 0.])
@@ -127,7 +130,7 @@ def measured(v):
     return max(severity(d, part) for part in PARTS)
 
 
-def learn(profile, readings, times, z):
+def learn(profile, readings, times, z, quick=False):
     middle = np.median(z, axis=0)
     spread = 1.4826 * np.median(abs(z - middle), axis=0)
     # Reject pre-existing alarms and quiet but already badly restricted filters.
@@ -137,17 +140,22 @@ def learn(profile, readings, times, z):
         profile.clear()
         profile.update(samples=[], reason='Waiting for stable, fault-free operation')
         return
-    if profile.get('through', 0) >= times[0]:
+    if profile.get('through', 0) >= times[-1 if quick else 0]:
         return
     samples = profile.setdefault('samples', [])
     samples.append([middle.tolist(), spread.tolist()])
     profile.update(through=times[-1], reason='Learning normal operation')
-    if len(samples) < REQUIRED:
+    if len(samples) < (REQUIRED_NODE1 if quick else REQUIRED):
         return
     m, s = np.transpose(np.array(samples), (1, 0, 2))
     center = np.median(m, axis=0)
     shift = abs(np.median(m[4:], axis=0) - np.median(m[:4], axis=0))
     if np.any(shift[:6] > 2 * NOISE[:6]):
+        if quick:
+            # The pump was still settling. Forget only the oldest window and look again.
+            samples.pop(0)
+            profile['reason'] = 'Waiting for the readings to settle'
+            return
         profile.clear()
         profile.update(samples=[], reason='Drift during calibration')
         return
@@ -434,7 +442,7 @@ def assess(batch, folder, previous=None, *, live=False):
                 if (compact and reason == 'Collecting a complete Node 1 window'
                         and name == 'excavator' and profile.get('samples')
                         and 0 < ts - profile['through'] <= 90000):
-                    report.update(accepted=len(profile['samples']), required=REQUIRED)
+                    report.update(accepted=len(profile['samples']), required=REQUIRED_NODE1)
                     continue
                 if (not compact and reason in (LIGHT, 'Collecting a 30-second window')
                         and profile.get('samples') and 0 < ts - profile['through'] <= PAUSE_MS):
@@ -452,14 +460,15 @@ def assess(batch, folder, previous=None, *, live=False):
     mode, times, values, data = obs
     z = coordinates(values, cycles=asset != 'hicore-node-1')
     profile = state.setdefault('profiles', {}).setdefault(mode, {})
-    report.update(mode=mode, required=REQUIRED)
+    required = REQUIRED_NODE1 if compact else REQUIRED
+    report.update(mode=mode, required=required)
     if 'center' not in profile:
         if last['stream'] in ('real/bench-v11-hybrid', 'real/bench-v12-hybrid'):
             reference = np.median(z, axis=0)
             if abs(reference[5] - P['clean_dp']) > 2 * NOISE[5] or abs(reference[1] - REFERENCE[1]) > 3 * NOISE[1]:
                 profile.clear()
                 return state, dict(report, reason='Waiting for neutral flow and filter restriction')
-        learn(profile, data, times, z)
+        learn(profile, data, times, z, compact)
         if 'center' not in profile:
             return state, dict(report, accepted=len(profile.get('samples', [])), reason=profile['reason'])
     delta = (np.median(z, axis=0) - profile['center']) / profile['scale']
@@ -860,7 +869,7 @@ def live_forecast(batch, folder, previous=None):
     if not report['ready']:
         reason = report['reason']
         if 'accepted' in report:
-            reason += ' (%d/%d)' % (report['accepted'], REQUIRED)
+            reason += ' (%d/%d)' % (report['accepted'], report['required'])
         out = infer(batch, folder, hold=reason)
         mismatch = check_pair(last)
         if last.get('sensor_ok',127)!=127:
