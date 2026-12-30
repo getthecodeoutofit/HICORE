@@ -23,6 +23,12 @@
     const b = m.bundle, parts = Rig.parts(m), top = Rig.focus(m);
     m.node = true; m.saved = Rig.savedForecast(b); m.row = b.live || b.history[b.history.length - 1] || null;
     m.brief = H.brief(m, HC.api.now()) || null;
+    if (!m.brief && (m.st === 'act' || m.st === 'plan') && m.row && !m.sensor) {      /* no forecast yet, but a reading is past its limit: name it */
+      const k = off(m)[0], t = k && `${CK[k][1]} is too ${limit(k)[2] > 0 ? 'high' : 'low'}`;
+      if (t) m.brief = { title: t, summary: `${t} · ${waiting(m)}` };
+    }
+    /* After a problem clears, the cloud's score recovers later than its status: leave the score out until the two agree. */
+    m.settling = m.h != null && (m.st === 'ok' && m.h < 70 || m.st === 'plan' && m.h < 40); if (m.settling) m.h = null;
     if (m.st === 'act' || m.st === 'plan') {
       m.also = parts.filter(p => p.rank > 0 && p.key !== m.f).map(p => ({ f: p.key, h: fin(p.c && p.c.health_score) ? Math.round(p.c.health_score) : null }));
       const t = top && top.time;
@@ -37,8 +43,9 @@
   N.words = function (m) {
     if (m.st === 'nd') return { big: m.last == null ? 'No data yet' : null, sub: m.saved ? `The last saved forecast, from ${N.stamp(m.saved.p.observed_ms)}, is shown below. New predictions start when readings arrive.` : 'New predictions start when readings arrive.' };
     const t = Rig.outlook(m), b = m.brief;
-    if (m.st === 'ok') return { big: m.sensor ? 'Check a sensor' : m.bundle.currentForecast ? 'Working normally' : 'Readings are normal', sub: m.sensor ? m.sensorWhy : t || (m.bundle.currentForecast ? 'Every reading is inside its limits.' : Rig.summary(m)) };
-    return { big: b ? b.title : null, sub: [b && b.summary.split(' · ').slice(1, 3).join('. ').replace(/\.?$/, '.'), t].filter(Boolean).join(' ') };
+    if (m.st === 'ok' && m.settling && !m.sensor) return { big: 'Readings are normal again', sub: 'The forecast is still recovering.' };
+    if (m.st === 'ok') return { big: m.sensor ? 'Check a sensor' : m.bundle.currentForecast ? 'Working normally' : 'Readings are normal', sub: m.sensor ? m.sensorWhy : t || (m.bundle.currentForecast ? 'Every reading is inside its limits.' : waiting(m)) };
+    return { big: b ? b.title : null, sub: (b && b.summary.split(' · ')[1] || '').replace(/([^.])$/, '$1.') || t || '' };
   };
   /* The most telling reading, for the middle of the loop. */
   N.mid = function (m) {
@@ -51,36 +58,42 @@
   const off = m => CH.map(c => c[0]).filter(k => ['act', 'plan'].includes(grade(k, val(m.row, k)))).sort((a, b) => (grade(a, val(m.row, a)) === 'act' ? 0 : 1) - (grade(b, val(m.row, b)) === 'act' ? 0 : 1));
 
   const PN = { pump: 'Hydraulic pump', filter: 'Return filter', oil: 'Hydraulic oil' };
+  const PK = { pump: ['vib'], filter: ['dp'], oil: ['temp', 'level', 'part'] };
   const cond = m => Rig.overviewParts(m, m.saved && m.st === 'nd' ? m.saved : null).map(p => {
-    const rank = Math.max(p.rank, p.reading), sc = p.c && p.c.health_score;
-    return Object.assign({}, p, { st: ['ok', 'plan', 'act'][rank] || 'nd', h: fin(sc) ? Math.round(sc) : null });
+    let rank = Math.max(p.rank, p.reading); const sc = p.c && p.c.health_score;
+    /* A late reading is held back from the forecast, but its values are good: show them against their limits. */
+    if (rank < 0 && m.st !== 'nd' && !m.sensor && m.row && m.row.pump_on) rank = Math.max(0, ...PK[p.key].map(k => ['ok', 'plan', 'act'].indexOf(grade(k, val(m.row, k)))));
+    return Object.assign({}, p, { st: ['ok', 'plan', 'act'][rank] || 'nd', h: fin(sc) && !(rank === 0 && sc < 70) ? Math.round(sc) : null });
   });
-  N.comps = m => cond(m).map(p => ({ c: HC.COMP.find(c => c.key === p.key), score: null, h: p.h, st: m.st === 'nd' && !m.saved ? 'nd' : p.st, isF: p.rank > 0, risk: null }));
+  N.comps = m => cond(m).map(p => ({ c: HC.COMP.find(c => c.key === p.key), score: null, h: p.h, st: m.st === 'nd' && !m.saved ? 'nd' : p.st, isF: p.rank > 0, risk: null,
+    word: m.st === 'nd' || m.sensor || m.bundle.currentForecast ? '' : { ok: 'Normal now', plan: 'Past its limit', act: 'Past its limit' }[p.st] || '' }));
 
   /* ---------- tab: Predictions ---------- */
   const forecast = m => (m.st === 'nd' ? m.saved && m.saved.p : m.sensor ? null : m.bundle.currentForecast);
+  const LATE = /^(Sensor or operating gap|Waiting for valid running data)$/;
   function waiting(m) {
     const r = m.row;
     if (m.st === 'nd') return 'No readings are arriving, so there is no current forecast.';
     if (m.sensor) return m.sensorWhy || 'Check the sensor first.';
     if (r && !r.pump_on) return 'The pump is off. Predictions need the pump running under load.';
-    return H.collecting(m.bundle.assessment) + '.';
+    const w = H.collecting(m.bundle.assessment);
+    return LATE.test(w) ? 'Some readings arrived late. The forecast returns after 30 seconds of steady readings.' : /^Collecting/.test(w) ? 'HICORE needs 30 seconds of steady readings for a forecast.' : w + '.';
   }
   N.predict = function (m, ring) {
     const p = forecast(m), past = m.st === 'nd', ps = cond(m), rows = ps.filter(x => x.time && x.time.life != null), cap = Math.max(1, ...rows.map(x => (x.time.bounds ? x.time.bounds[1] : x.time.life)));
     const tiles = EV.map(k => { const e = p && H.eventView(p, k, past), st = e ? STATE[e.state] : 'nd', s = p && p.events && p.events[k], v = s && fin(s.by_horizon_score) ? s.by_horizon_score : null;
-      return `<li class="${st}"><span>${H.eventNames[k]}</span><b>${e ? e.text : 'Waiting'}</b><small>${e ? (past ? 'then: next ' : 'next ') + h(s.hours) + ' operating hours' : '&nbsp;'}</small><i class="nsc" aria-hidden="true"><u style="width:${v == null ? 0 : Math.max(2, v * 100).toFixed(1)}%"></u></i>${v == null ? '' : `<em>risk ${v < .01 ? '&lt;1' : Math.round(v * 100)} of 100</em>`}</li>`; }).join('');
+      return `<li class="${st}"><span>${H.eventNames[k]}</span><b>${e ? e.text : 'Waiting'}</b><small>${e ? (past ? 'then: next ' : 'next ') + h(s.hours) + ' operating hours' : '&nbsp;'}</small><i class="nsc" aria-hidden="true"><u style="width:${v == null ? 0 : Math.max(2, v * 100).toFixed(1)}%"></u></i></li>`; }).join('');
     const life = ps.map(x => { const t = x.time, b = t && t.bounds, X = v => (v / cap * 100).toFixed(1); return `<div class="nlf ${x.st}">${ring(x.h, x.st, 44)}<span><b>${PN[x.key]}</b><small>${t ? (t.planned ? (t.mid ? 'check in ' + t.short : 'check now') : 'estimated life') : 'no estimate yet'}</small></span>
         <span class="nlt" aria-hidden="true">${t && t.life != null ? `${b ? `<i style="left:${X(b[0])}%;width:${X(b[1] - b[0])}%"></i>` : ''}<u style="left:${X(t.life)}%"></u>` : ''}</span><span class="nlv">${t ? `<b>${t.lifeText}</b>${b ? `<small>${h(b[0])}–${h(b[1])} h</small>` : ''}` : '—'}</span></div>`; }).join('');
     if (!p) {
       const r = m.row, rows = r ? CH.map(([k, l, u, dp]) => { const v = val(r, k), g = grade(k, v); return `<li class="${g}"><span>${esc(l)}</span><b>${v == null ? 'no valid reading' : `${n(v, dp)} ${esc(u)}`}</b><em>${v == null ? '' : side(k, v)}</em></li>`; }).join('') : '';
-      $('npr').innerHTML = `<div class="box nof"><h2>No prediction right now</h2><p>${esc(waiting(m))}</p><h3>To get predictions again</h3><ol class="do">${(past ? ['Switch the machine and its HICORE unit on.', 'Check that the unit has Wi-Fi or a mobile signal.', 'Run the pump under load for about a minute.'] : m.sensor ? ['Check the sensor and its cable.', 'Run the pump under load for about a minute.'] : ['Run the pump under load.', 'Keep it running for about a minute. The prediction appears here by itself.']).map(x => `<li>${x}</li>`).join('')}</ol></div>
+      $('npr').innerHTML = `<div class="box nof"><h2>No prediction right now</h2><p>${esc(waiting(m))}</p><h3>To get predictions again</h3><ol class="do">${(past ? ['Switch the machine and its HICORE unit on.', 'Check that the unit has Wi-Fi or a mobile signal.', 'Run the pump under load for about a minute.'] : m.sensor ? ['Check the sensor and its cable.', 'Run the pump under load for about a minute.'] : m.row && m.row.pump_on ? ['Nothing to do. Keep the machine working, and the forecast comes back by itself.'] : ['Run the pump under load.', 'Keep it running for about a minute. The prediction appears here by itself.']).map(x => `<li>${x}</li>`).join('')}</ol></div>
         <div class="box"><h2>${past ? 'Last readings before it stopped' : 'Readings now'}</h2>${rows ? `<p class="mut sm">${N.stamp(r.ts_epoch_ms)}</p><ul class="nlr">${rows}</ul><div class="acts"><button class="btn" type="button" data-mt="live">See the sensor charts</button></div>` : '<p class="mut">No readings yet.</p>'}</div>`;
       return;
     }
     $('npr').innerHTML = `<div class="box"><h2>What HICORE predicts</h2><p class="mut sm">${p ? (past ? `Saved forecast, ${N.stamp(p.observed_ms)}` : `Updated ${clock(p.observed_ms, 1)} IST`) + '. HICORE learned from simulated data and is not yet proven on working machines.' : esc(waiting(m))}</p>
         <ul class="nev">${tiles}</ul></div>
-      <div class="box"><h2>How long each part is likely to last</h2><p class="mut sm">In hours of work. The dot is the best estimate, the band is the likely range. HICORE forecasts up to 1,000 hours ahead.${ps.some(x => x.c && x.c.evidence && x.c.evidence.service && fin(x.c.evidence.service.used_h)) ? ' The hours already worked are example values, because this machine is simulated.' : ' It does not know the hours this machine worked before HICORE was fitted.'}</p><div class="nls">${life}</div>
+      <div class="box"><h2>How long each part is likely to last</h2><p class="mut sm">In hours of work, up to 1,000 ahead. Dot: best estimate. Band: likely range.${ps.some(x => x.c && x.c.evidence && x.c.evidence.service && fin(x.c.evidence.service.used_h)) ? ' Simulated machine: hours already worked are example values.' : ' Hours worked before HICORE was fitted are not known.'}</p><div class="nls">${life}</div>
         <div class="acts"><a class="btn" href="/hydraulics.html?asset=${m.id.slice(-1)}">Open the full forecast</a><button class="btn" type="button" data-mt="live">See the sensors</button></div></div>`;
   };
 
@@ -164,10 +177,12 @@
   }
 
   /* ---------- tab: Parts ---------- */
+  const more = h => (h ? `<details class="xtra"><summary>More numbers</summary>${h}</details>` : '');
+  const calm = x => x.st === 'ok' && !(x.rank > 0) && x.time && x.time.lifeText;   /* a healthy part: one line, the rest a tap away */
   N.parts = function (m, ring, chip) {
     const past = m.st === 'nd', row = past && m.saved ? m.saved.row : m.row, p = forecast(m), cfg = Rig.rules;
     return cond(m).map(x => `<article class="cc ${x.st} npt" id="pt-${x.key}"><div class="cch">${ring(x.h, x.st, 48)}<div><h3>${PN[x.key]}</h3><span class="rsk ${x.st}">${past && p ? 'Saved forecast' : x.st === 'nd' ? 'No forecast yet' : 'Condition score of 100'}</span></div>${chip(x.st)}</div>
-      ${p && (x.c || x.time) ? H.render(x.time, x.c, x.rank, past, x.key) : `<p class="mut sm">${esc(waiting(m))}</p>`}${row && cfg ? H.why(x.key, row, cfg, past) : ''}${p && row ? H.guidance(p, row, x.key, past, m.bundle.history) : ''}</article>`).join('');
+      ${p && (x.c || x.time) ? (calm(x) ? `<p class="krl"><span>Est. remaining life</span><b>${x.time.lifeText}</b></p>` : H.render(x.time, x.c, x.rank, past, x.key)) : `<p class="mut sm">${esc(waiting(m))}</p>`}${row && cfg ? more((p && calm(x) ? H.render(x.time, x.c, x.rank, past, x.key) : '') + H.why(x.key, row, cfg, past) + (p ? H.guidance(p, row, x.key, past, m.bundle.history) : '')) : ''}</article>`).join('');
   };
 
   /* A push from the cloud when new readings are in; the page then asks for them. Without it the usual refresh goes on. */
