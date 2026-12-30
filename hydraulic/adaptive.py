@@ -514,6 +514,11 @@ def assess(batch, folder, previous=None, *, live=False):
     report['health_score'] = min(v['health_score'] for v in report['components'].values())
     if live:
         report['approaching'] = approaching(times, z, profile)
+        if asset != 'hicore-node-1':
+            others = any(k in drift or support(k, delta) or k in report['approaching'] for k in ('pump', 'filter'))
+            dirty = dirty_oil(tracks['oil'], ts, z, profile, others)
+            if dirty:
+                report['approaching'].setdefault('oil', dirty)
         report['forecast'] = forecast
         report['offset'] = (values[-1] - adjusted[-1]).tolist()
     return state, report
@@ -699,6 +704,29 @@ def approaching(times, z, profile):
                 continue
             found.setdefault(key, []).append(NAMES[i])
     return found
+
+
+# Share of the way from this machine's clean oil to the contamination limit, and how long.
+DIRTY, DIRTY_S = .5, 60
+
+
+def dirty_oil(track, ts, z, profile, others):
+    """Oil that stays well on its way to the contamination limit, with nothing else wrong.
+
+    Dirt is measured directly, so it needs no second symptom. A worn pump or a blocked filter
+    also sheds dirt, so then this stays silent and leaves the finding to that part.
+    """
+    center, limit = profile['center'][2], baseline_limits(np.asarray(profile['center']), 0)[2]
+    share = (np.median(z[:, 2]) - center) / max(limit - center, profile['scale'][2])
+    dt = (ts - track.get('dirty_ts', ts)) / 1000
+    track['dirty_ts'] = ts
+    if not 0 <= dt <= MAX_GAP / 1000:
+        track['dirty_s'] = dt = 0
+    held = track.get('dirty_s', 0)
+    # Once shown, keep it until the oil is clearly cleaner. It must not flicker at the line.
+    enough = DIRTY - .15 if held >= DIRTY_S else DIRTY
+    track['dirty_s'] = 0 if others or share < enough else min(600, held + dt)
+    return ['contamination'] if track['dirty_s'] >= DIRTY_S else None
 
 
 def deterioration(track, ts, key, change, profile, candidate, sustained, critical):
