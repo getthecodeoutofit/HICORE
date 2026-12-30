@@ -465,7 +465,7 @@
      Everything else is one tap away in the tabs under it, in the same screen. */
   let mtab = 'signs', mpart = '', mread = '';
   const MTABS = [['signs', 'Warning signs'], ['read', 'Sensors'], ['svc', 'Repair'], ['parts', 'Details']];
-  const NTABS = [['pred', 'Predictions'], ['live', 'Sensors'], ['svc', 'Repair'], ['parts', 'Details']];
+  const NTABS = [['pred', 'Predictions'], ['past', 'History'], ['live', 'Sensors'], ['svc', 'Repair'], ['parts', 'Details']];
   /* Two tabs hold two boxes each: what to do with its cost comparison, and the parts with the machine's own facts. */
   const PANES = { svc: ['svc', 'wait'], parts: ['parts', 'info'] };
   /* What HICORE is watching on a machine that needs nothing yet, in the owner's words. */
@@ -519,8 +519,9 @@
     tabBar($('mt'), tabs, mtab, 'mt'); showPanel($('mp'), mtab);
     $('mp').classList.toggle('multi', !!PANES[mtab]);
     if (PANES[mtab]) $('mp').querySelectorAll(':scope>section').forEach(x => { x.hidden = !PANES[mtab].includes(x.dataset.t) || x.dataset.t === 'wait' && !need; });
-    if (m.node && ['pred', 'live', 'parts'].includes(mtab)) {
+    if (m.node && ['pred', 'past', 'live', 'parts'].includes(mtab)) {
       if (mtab === 'pred') HC.node.predict(m, ring);
+      else if (mtab === 'past') HC.node.history(m, chip);
       else if (mtab === 'live') nodeLive(m);
       else { $('mcomp').className = 'cg'; keepOpen($('mcomp'), () => { $('mcomp').innerHTML = HC.node.parts(m, ring, chip); }); }
     }
@@ -1995,6 +1996,7 @@
     if (t.dataset.mt) { mGo(t.dataset.mt); const b = document.querySelector(`[data-mt=${mtab}]`); if (b) b.focus({ preventScroll: true }); return; }
     if (t.dataset.nrd != null) { HC.node.pick(t.dataset.nrd); if (cur) nodeLive(byKey(cur.key) || cur); return; }
     if (t.dataset.nb) { nodeTurn(t.dataset.nb); return; }
+    if (t.dataset.ef) { if (cur) HC.node.past(byKey(cur.key) || cur, t.dataset.ef); return; }
     if (t.dataset.rd != null) { mread = t.dataset.rd; if (cur) techView(byKey(cur.key) || cur); return; }
     if (t.id === 'rdcsv') { saveReadings(); return; }
     if (t.dataset.go && !e.target.closest('a')) { location.hash = t.dataset.go; return; }

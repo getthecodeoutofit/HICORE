@@ -85,3 +85,10 @@ body.out :is(.hlp,.lng){display:none}
 a,button,select,summary{-webkit-tap-highlight-color:transparent;touch-action:manipulation}.btn:active,.stp:active,.nr:active,.ht:active,.bfc:active{transform:scale(.985)}
 @media (max-width:760px){.mxh{flex-wrap:wrap}.stps2{order:9;flex:1 1 100%!important;margin:0}.stps2 [data-share]{margin-left:auto}}
 @media (max-width:899px){html[lang=ta] .tabs a>span:not(.ct),html[lang=ta] .mbtn span{font-size:9.5px;letter-spacing:-.02em}}
+
+/* Earlier forecasts on a machine page */
+.nef{list-style:none;margin:8px 0 0;padding:0}.nef li{border-top:1px solid var(--line)}
+.nef button{display:grid;grid-template-columns:minmax(104px,170px) 1fr auto;gap:12px;align-items:center;width:100%;min-height:52px;padding:8px 4px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.nef button:hover{background:color-mix(in srgb,var(--line) 35%,transparent)}.efw b,.efw small{display:block}.efw small{color:var(--mut)}.efp{display:flex;flex-wrap:wrap;gap:2px 12px}
+@media (max-width:640px){.nef button{grid-template-columns:1fr auto;gap:4px 12px}.efp{grid-column:1/-1;grid-row:2}}
+.efd{padding:0 4px 14px}.efd dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:8px 0}.efd dt{color:var(--mut);font-size:13.5px}.efd dd{margin:0}.efd dd small{margin-left:6px;color:var(--mut)}

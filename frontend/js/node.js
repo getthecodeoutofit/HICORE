@@ -2,6 +2,7 @@
    js/rig.js checks the cloud's rows and turns them into a machine; js/service-forecast.js reads the model's answer. This
    file fills in what every page needs (fill) and draws the tabs only these machines have:
      predict()   the five faults the model scores, each part's estimated life, and the latest readings with the forecast
+     history()   the earlier forecasts, newest first
      live()      the seven sensor readings against their limits, and the saved records of any day
      parts()     pump, filter and oil: estimated life, risk by operating hours, the readings behind it
    Nothing here is made up: with no forecast it says what the cloud is waiting for, and a saved forecast is marked saved. */
@@ -79,6 +80,61 @@
     const w = H.collecting(m.bundle.assessment);
     return LATE.test(w) ? 'Some readings arrived late. The forecast returns after 30 seconds of steady readings.' : /^Collecting/.test(w) ? 'HICORE needs 30 seconds of steady readings for a forecast.' : w + '.';
   }
+  /* Earlier forecasts: the cloud keeps every one (/api/data?kind=predictions, 120 a page). Forecasts that say the same
+     thing one after another are shown as one line; tapping it shows the last forecast of that time. */
+  const DAY1 = [Date.parse('2026-12-29T13:15:00+05:30'), Date.parse('2026-12-29T15:15:00+05:30')];   /* Excavator 1 was fed a repeated test sequence then */
+  let past = { id: '' };
+  function groups(b) {
+    const out = [];
+    for (const p of [...b.map.values()].sort((x, y) => x.observed_ms - y.observed_ms)) {
+      const ps = Rig.parts({ bundle: { currentForecast: p } }), rank = Math.max(['healthy', 'warning', 'critical'].indexOf(p.status), ...ps.map(x => x.rank)), bad = ps.filter(x => x.rank > 0).map(x => x.key), key = rank + bad.join(), g = out[out.length - 1];
+      if (g && g.key === key && p.observed_ms - g.to <= 120000) { g.to = p.observed_ms; g.p = p; g.ps = ps; } else out.push({ key, rank, bad, from: p.observed_ms, to: p.observed_ms, p, ps });
+    }
+    return out.reverse();
+  }
+  async function pull(m, b, before, want) {
+    b.busy = true; b.err = ''; const had = groups(b).length;
+    try {
+      for (let i = 0; i < 16; i++) {
+        const q = { kind: 'predictions', machine: m.id }; if (before) q.before = before;
+        const r = await fetch('/api/data?' + new URLSearchParams(q), { cache: 'no-store', signal: AbortSignal.timeout(12000) }), d = await r.json();
+        if (!r.ok || !Array.isArray(d)) throw Error();
+        const ok = d.filter(x => x && x.asset_id === m.id && Number.isSafeInteger(x.observed_ms) && Number.isSafeInteger(x.ts_epoch_ms));
+        for (const x of ok) if (x.trained && x.events && /^hicore-7-xgb-lstm-.*-cal\d+$/.test(x.model_version) && x.profile_hash === Rig.rules.profile_hash) b.map.set(x.observed_ms, x);
+        const low = Math.min(...ok.map(x => x.ts_epoch_ms));
+        if (!ok.length) { if (before || !b.low) b.end = true; break; }
+        if (!b.low || low < b.low) b.low = low;
+        const c = groups(b).length; if (!want || c > want || c > had && i >= 3) break;   /* one more than asked for, so the oldest line shown is whole */
+        if (past === b) b.draw();
+        before = b.low - 1;
+      }
+    } catch (e) { b.err = 'The earlier forecasts did not load. Try again.'; }
+    b.busy = false; b.at = performance.now();
+    if (past === b && b.draw) b.draw();
+  }
+  const span = g => { const a = clock(g.from), z = clock(g.to); return a === z ? a : day(g.from) === day(g.to) ? `${a}–${z}` : `${a}–${day(g.to)}, ${z}`; };
+  N.history = function (m, chip) {
+    if (past.id !== m.id) past = { id: m.id, map: new Map(), show: 6, open: 0, low: 0, end: false, busy: false, err: '', at: 0 };
+    const b = past; b.draw = () => { if (b === past) $('npt').html = `<div class="box" id="nef">${body()}</div>`; };
+    const test = g => m.id === 'hicore-node-1' && g.from >= DAY1[0] && g.to <= DAY1[1];
+    function body() {
+      const all = groups(b), gs = all.slice(0, b.show);
+      return `<h2>Earlier forecasts</h2><p class="mut sm">Newest first, India time. Tap one to see what HICORE said then.</p>${gs.length ? `<ul class="nef">${gs.map(g => { const o = b.open >= g.from && b.open <= g.to, st = ['ok', 'plan', 'act'][g.rank] || 'nd', ev = EV.map(k => [k, H.eventView(g.p, k, true)]).filter(x => x[1] && x[1].state !== 'low');
+        return `<li><button type="button" data-ef="${g.to}" aria-expanded="${o}"><span class="efw"><b>${day(g.from)}</b><small>${span(g)}</small></span><span class="efp">${g.bad.length ? g.bad.map(k => `<span>${PN[k]}</span>`).join('') : '<span>All parts normal</span>'}${test(g) ? '<small class="mut">Test sequence</small>' : ''}</span>${chip(st)}</button>${o ? `<div class="efd"><p class="mut sm">Forecast at ${N.stamp(g.p.observed_ms)}</p>${test(g) ? '<p class="sm"><b>Test sequence, not readings from the water loop.</b></p>' : ''}
+          <dl>${g.ps.map(x => `<div><dt>${PN[x.key]}</dt><dd><b>${x.time ? x.time.lifeText : 'No estimate'}</b>${x.time && x.time.bounds ? `<small>${h(x.time.bounds[0])}–${h(x.time.bounds[1])} h</small>` : ''}</dd></div>`).join('')}</dl>
+          ${ev.length || g.rank === 0 ? `<p class="sm">${ev.length ? ev.map(([k, e]) => `<span>${H.eventNames[k]}</span>: <b>${e.text}</b>`).join('<br>') : '<span>Low risk of all five faults</span>'}</p>` : ''}</div>` : ''}</li>`; }).join('')}</ul>` : b.busy ? '' : b.err ? '' : `<p class="empty">${b.end ? 'No earlier forecasts are saved for this machine.' : 'No forecast found yet.'}</p>`}
+        <div class="acts">${b.end && all.length <= b.show ? '' : `<button class="btn" type="button" data-ef="more"${b.busy ? ' disabled' : ''}>Show earlier</button>`}<span class="mut sm" role="status">${b.busy ? 'Loading earlier forecasts…' : esc(b.err) || (b.end && all.length && all.length <= b.show ? 'That is the first saved forecast.' : '')}</span></div>`;
+    }
+    if (!b.busy && (!b.at || m.st !== 'nd' && !b.err && performance.now() - b.at > 60000)) pull(m, b, 0, b.at ? 0 : b.show);
+    b.draw();
+  };
+  N.past = function (m, what) {
+    const b = past; if (b.id !== m.id) return;
+    if (what !== 'more') { const g = groups(b).find(x => x.to === +what); b.open = g && b.open >= g.from && b.open <= g.to ? 0 : +what; }
+    else if (!b.busy) { if (!b.err) b.show += 6; if (!b.end && groups(b).length <= b.show) pull(m, b, b.low ? b.low - 1 : 0, b.show); }
+    b.draw();
+    const el = document.querySelector(`#nef [data-ef="${what}"]`); if (el) el.focus({ preventScroll: true });
+  };
   N.predict = function (m, ring) {
     const p = forecast(m), past = m.st === 'nd', ps = cond(m), rows = ps.filter(x => x.time && x.time.life != null), cap = Math.max(1, ...rows.map(x => (x.time.bounds ? x.time.bounds[1] : x.time.life)));
     const tiles = EV.map(k => { const e = p && H.eventView(p, k, past), st = e ? STATE[e.state] : 'nd', s = p && p.events && p.events[k], v = s && fin(s.by_horizon_score) ? s.by_horizon_score : null;
