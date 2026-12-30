@@ -561,8 +561,12 @@ def update_meter(state, previous, batch):
     return meter
 
 
-def service_plan(meter, key, rank, median):
-    """Next scheduled check or earlier condition-based action, never a replacement lifetime."""
+def service_plan(meter, key, rank, median, early=None):
+    """Next scheduled check or earlier condition-based action, never a replacement lifetime.
+
+    `median` is the estimated life left. Half of all parts fail before it, so the check is
+    due at `early`, the hours by which about one in ten would have reached the limit.
+    """
     used = meter['ms'] / 3600000
     target = CHECK_TARGET_H[key]
     remaining = max(0, target - used)
@@ -575,7 +579,8 @@ def service_plan(meter, key, rank, median):
     else:
         warnings.pop(key, None)
         check = float('inf')
-    hours, basis = min([(check, 'inspection'), (remaining, 'scheduled'), (median, 'model')],
+    model = median if early is None else min(median, max(early, CHECK_WINDOW_H))
+    hours, basis = min([(check, 'inspection'), (remaining, 'scheduled'), (model, 'model')],
                        key=lambda pair: pair[0])
     plan = dict(hours=round(hours, 4), basis=basis, tracked_h=round(used, 4),
                 target_h=target, verified_start=bool(meter['start']),
@@ -949,7 +954,7 @@ def live_forecast(batch, folder, previous=None):
                 raw_score = float(np.clip(raw_score,prev[1]-step,prev[1]+step))
             track['published'] = [last['observed_ms'],raw_score]
             part['health_score'] = round(raw_score)
-        plan = service_plan(meter, key, rank, rul['q50'])
+        plan = service_plan(meter, key, rank, rul['q50'], rul['q10'])
         if used is not None:
             plan['used_h'] = round(used, 1)
         if plan['due']:

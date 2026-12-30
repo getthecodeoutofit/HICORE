@@ -168,6 +168,11 @@ class ServiceTiming(unittest.TestCase):
         self.assertEqual(service_plan(meter, 'pump', 2, 5508.14)['hours'], 0)
         self.assertEqual(service_plan(meter, 'oil', 0, 1700.92)['engine_check_h'], 249)
         self.assertEqual(service_plan(meter, 'filter', 0, 23)['hours'], 23)
+        # The check comes well before the estimated end of life, never on it.
+        self.assertEqual(service_plan(meter, 'filter', 0, 343.42, 68.68)['hours'], 68.68)
+        self.assertEqual(service_plan(meter, 'filter', 0, 343.42, 0)['hours'], 8)
+        self.assertEqual(service_plan(meter, 'filter', 0, 5, 1)['hours'], 5)
+        self.assertEqual(service_plan(meter, 'pump', 0, 5500, 3900)['basis'], 'scheduled')
         meter['ms'] *= 250
         self.assertTrue(service_plan(meter, 'oil', 0, 1700.92)['due'])
 
