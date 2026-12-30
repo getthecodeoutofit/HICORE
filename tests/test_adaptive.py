@@ -8,7 +8,7 @@ import numpy as np
 
 from cloud.lambdas.seven import compact, pack7
 from config.core import A, F, P, interp, viscosity
-from hydraulic.adaptive import approaching, assess, baseline_limits, stabilize, REQUIRED, PARTS
+from hydraulic.adaptive import approaching, assess, baseline_limits, stabilize, REQUIRED, REQUIRED_NODE1, PARTS
 from hydraulic.runtime import boosted, model
 
 FOLDER = os.environ.get('HICORE_MODEL_PATH', 'hydraulic/weights')
@@ -67,8 +67,14 @@ class Calibration(unittest.TestCase):
             s, r = run([frame(i, **kwargs) for i in range(61)])
             self.assertFalse(any(v['ready'] for v in r))
             self.assertNotIn('center', s['profiles']['excavator'])
-        _, r = run([frame(i, offset=i/48) for i in range(56)])
+        _, r = run([frame(i, node=2, offset=i/48) for i in range(56)])
         self.assertEqual(r[-1]['reason'], 'Drift during calibration')
+
+    def test_node1_waits_until_the_pump_settles(self):
+        # The bench reads higher every second while its pump starts, then holds.
+        s, r = run([frame(i, offset=min(i, 10)*.35) for i in range(11)])
+        self.assertFalse(any(v['ready'] for v in r))
+        self.assertNotIn('center', s['profiles']['excavator'])
 
     def test_score_rate_and_no_rebound_on_chatter(self):
         track = {}
@@ -90,8 +96,15 @@ class ModelReplay(unittest.TestCase):
         cls.state, cls.out = run(cls.rows)
 
     def test_baseline_maps_distinct_initial_values_and_bench(self):
-        self.assertEqual(sum(v['ready'] for v in self.out), 1)
-        self.assertEqual(self.out[-2]['accepted'], REQUIRED-1)
+        # Node 1: the first 30-second window and six more, five seconds apart, in one minute.
+        first = next(i for i, v in enumerate(self.out) if v['ready'])
+        self.assertEqual(first, REQUIRED_NODE1-1)
+        self.assertEqual(self.out[first]['observed_ms'], START + 60000)
+        self.assertEqual(self.out[first-1]['accepted'], REQUIRED_NODE1-1)
+        # Every other machine still needs eight separate windows.
+        _, other = run([frame(i, node=2) for i in range(56)])
+        self.assertEqual(sum(v['ready'] for v in other), 1)
+        self.assertEqual(other[-2]['accepted'], REQUIRED-1)
         for kw in [dict(node=2, offset=1), dict(node=5, offset=-1), dict(bench=True)]:
             state, r = run([frame(i, **kw) for i in range(56)])
             self.assertTrue(r[-1]['ready'])
