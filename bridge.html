@@ -75,23 +75,32 @@ button{font:inherit;font-size:14px;font-weight:650;cursor:pointer;color:#153746;
 <div><small>Tank level · height</small><strong id="pct">—</strong><p id="depth"></p></div>
 <div><h2 id="basis">Waiting for echo</h2><p id="guide"></p><p id="sim"></p></div>
 </section>
+<section class="pressures"><h2>Simulated flow</h2>
+<div style="align-items:center"><label style="flex:1;min-width:180px">Oil flow while water is moving · <output id="flowTarget">Flow sensor</output>
+<input type="range" min="60" max="380" step="2" value="320" id="flowSim" disabled style="width:100%;accent-color:#057a67"></label>
+<button id="flowMode" disabled>Use flow sensor</button></div>
+<p id="flowHelp"></p><p id="flowStatus" role="status"></p></section>
 <section class="pressures"><h2>Simulated pressure</h2>
-<div><label>Hydraulic pump<select id="pumpSim" disabled><option value="0">Normal · automatic</option><option value="5000">Warning · −50 bar</option><option value="10500">Critical · −105 bar</option></select></label>
+<div><label>Hydraulic pump<select id="pumpSim" disabled><option value="0">Normal · automatic</option><option value="5000">Warning · −50 bar</option><option value="10500">Critical · −105 bar</option><option id="customPump" value="pct" disabled>Custom percentage</option></select></label>
 <label>Return filter<select id="filterSim" disabled><option value="0">Normal · automatic</option><option value="2200">Warning · 2.2 bar</option><option value="3700">Critical · 3.7 bar</option><option id="custom" value="pct" disabled>Custom percentage · v20.5</option></select></label></div>
+<div style="align-items:center"><label style="flex:1;min-width:180px">Pump differential · <output id="pumpTarget">Automatic</output>
+<input type="range" min="0" max="100" step="1" value="50" id="pumpPct" disabled style="width:100%;accent-color:#057a67"></label>
+<button id="autoPump" disabled>Reset pump to automatic</button></div>
+<p id="pumpHelp"></p><p id="pumpStatus" role="status"></p>
 <div style="align-items:center"><label style="flex:1;min-width:180px">Filter differential · <output id="target">Automatic</output>
 <input type="range" min="0" max="100" step="1" value="50" id="filterPct" disabled style="width:100%;accent-color:#057a67"></label>
 <button id="autoFilter" disabled>Reset filter to automatic</button></div>
-<p id="pctHelp"></p><p id="simStatus" role="status"></p><p>Preset targets depend on flow and load. Custom filter values also apply at zero flow. Both channels return to automatic within 3 seconds of losing the bridge. Test readings can trigger cloud alerts.</p></section>
-<p class="hint">Use ESP32 v20.5 and the existing v20 Uno for seven-channel telemetry. Close Arduino Serial Monitor first. Opening a port may reset the board. Keep the pump off during setup.</p>
+<p id="pctHelp"></p><p id="simStatus" role="status"></p><p>Preset targets depend on flow and load. Custom pump and filter values also apply at zero flow. Flow and both pressures return to the sensor and automatic values within 3 seconds of losing the bridge. Test readings can trigger cloud alerts.</p></section>
+<p class="hint">Use ESP32 v20.8 and the existing v20 Uno for seven-channel telemetry. Close Arduino Serial Monitor first. Opening a port may reset the board. Keep the pump off during setup.</p>
 <div class="bottom">
 <section><div class="heading row"><div><h2>Sensor readings</h2><p id="fresh">Waiting for the first sample</p></div><span class="chip" id="path">No data</span></div>
 <table><thead><tr><th>Channel</th><th>Bench · raw</th><th>ESP32 · model</th></tr></thead><tbody id="readings"></tbody></table>
-<p class="foot">The left column shows bench values. Pressure rows show simulations. The right column previews excavator equivalents. AWS ACK confirms MQTT delivery only.</p></section>
+<p class="foot">The left column shows bench values. Pressure rows show simulations. Flow marked "sim" comes from the slider above. The right column previews excavator equivalents. AWS ACK confirms MQTT delivery only.</p></section>
 <section><div class="heading"><h2>Bridge activity</h2><p>Time in IST after sync · elapsed seconds before sync</p></div>
 <div class="metrics"><div><span class="num">USB sent</span><b id="sent">0</b></div><div><span class="num">Accepted</span><b id="received">0</b></div><div><span class="num">AWS ACK</span><b id="acks">0</b></div></div>
 <ul id="events" aria-label="Events"></ul></section></div>
-<details class="packet"><summary>Last acknowledged MQTT message <small id="packetTime">Waiting for v20.5</small></summary>
-<p>These are excavator equivalents. Both pressure differences are simulated. A null value means the reading was unavailable. AWS storage and prediction run after the MQTT acknowledgement.</p>
+<details class="packet"><summary>Last acknowledged MQTT message <small id="packetTime">Waiting for an acknowledgement</small></summary>
+<p>These are excavator equivalents. Both pressure differences are simulated. Flow is simulated too while its slider is on, and the dashboard does not show that. A null value means the reading was unavailable. AWS storage and prediction run after the MQTT acknowledgement.</p>
 <pre id="packet">No confirmed payload in this session.</pre></details>
 <details><summary>Setup and troubleshooting</summary>
 <ol><li>Use desktop Chrome or Edge over HTTPS or localhost. Use the v20 gateway for pressure controls. Keep the Wi-Fi settings, device certificate and private key on the ESP32.</li>
@@ -106,6 +115,7 @@ button{font:inherit;font-size:14px;font-weight:650;cursor:pointer;color:#153746;
 // The downloaded page has a file: origin, so only the HTTPS page reads HTTP headers.
 // The HTTPS helper contains no board code execution and returns only a timestamp.
 const CLOCK_ORIGIN='https://hicore.vercel.app';
+const TEST_ORIGIN='https://hicore-test.vercel.app';
 const MIN_CLOCK=1798416000000, MAX_CLOCK=2145916800000;
 const mono=()=>performance.now();
 const responseTime=r=>Date.parse((r.headers.get('date')||'').split('GMT')[0]+'GMT');
@@ -173,6 +183,23 @@ const recent=(a,ms=2600)=>!!a&&mono()-a.time>=0&&mono()-a.time<ms;
 let serverRef;
 const at=()=>usableRef(serverRef)?new Date(serverRef.epoch+mono()-serverRef.mid).toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour12:false}):'+'+Math.floor(mono()/1000)+'s';
 let panel,manualStop=false;
+const modelKeys=['oil_temp_c','flow_lpm','oil_cleanliness_iso4um','oil_level_pct','vibration_rms_mms','filter_dp_bar','pump_dp_bar'];
+// Same limits as the v20.8 gateway applies to USB readings before AWS replies.
+function lampReason(b){
+ if(!(b&10))return '';
+ const v=recent(reading)&&reading.route==='USB'?reading.values.map(x=>x==null?null:Number(x)):null;
+ if(!v)return b&2?'AWS verdict':'AWS verdict or waiting for one';
+ if(b&2)return v[3]!=null&&v[3]<25?'tank '+v[3].toFixed(1)+'% is below 25%':'AWS verdict';
+ const why=[];
+ if(reading.mask!==127)why.push('a reading is missing');
+ if(v[1]===0)why.push('no flow');
+ if(v[3]!=null&&v[3]<=35)why.push('tank '+v[3].toFixed(1)+'% is not above 35%');
+ if(v[4]>=4.5)why.push('vibration '+v[4].toFixed(1)+' mm/s');
+ if(v[0]>=85)why.push('oil '+v[0].toFixed(0)+' °C');
+ if(v[2]>=19)why.push('oil cleanliness '+v[2].toFixed(1));
+ if(v[5]>=2)why.push('filter '+v[5].toFixed(1)+' bar');
+ return why.join(', ')||'AWS warning or waiting for a healthy verdict';
+}
 let delivery,level,raw,reading,beat,ack,enabled=false,sent=0,accepted=0,acks=0,requests=new Map(),lastIssue='';
 const supported=window.isSecureContext && !!navigator.serial;
 function log(s){const li=document.createElement('li'),t=document.createElement('time');t.textContent=at();li.append(t,document.createTextNode(s));$('events').prepend(li);while($('events').children.length>35)$('events').lastChild.remove()}
@@ -212,7 +239,7 @@ function send(key,line){
 }
 async function writeLine(key,line){
  const p=ports[key];
- if((!enabled&&!(key==="esp"&&/^(HC17S:[0-9A-F]{20}|CLOCK [0-9]{13})$/.test(line)))||!p?.verified||p.writing||p.closing||!p.port.writable)return false;
+ if((!enabled&&!(key==="esp"&&/^(HC17S:(?:[0-9A-F]{20}|[0-9A-F]{24})|CLOCK [0-9]{13})$/.test(line)))||!p?.verified||p.writing||p.closing||!p.port.writable)return false;
  p.writing=true;
  let writer;
  try{writer=p.port.writable.getWriter();await writer.write(encoder.encode(line+'\n'));return true}
@@ -222,15 +249,25 @@ async function writeLine(key,line){
 function verify(p){
  if(!p.verified){p.verified=true;log(boards[p.key]+' verified · USB')}
 }
-let pressureBeat,applied;
+let pressureBeat,applied,flowSeen,flowOn=true;
 const pumpSim=$('pumpSim'),filterSim=$('filterSim');
 const slider=$("filterPct");
 const selectedFilter=()=>filterSim.value==='pct'?String(10000+Number(slider.value)):filterSim.value;
 slider.oninput=()=>{filterSim.value='pct';applied=null;draw()};
+const pumpSlider=$('pumpPct');
+const selectedPump=()=>pumpSim.value==='pct'?String(20000+Number(pumpSlider.value)):pumpSim.value;
+pumpSlider.oninput=()=>{pumpSim.value='pct';applied=null;draw()};
+const flowSlider=$('flowSim');
+const flowCapable=()=>recent(ports.esp?.flowCap,2700);
+const selectedFlow=()=>flowOn?Number(flowSlider.value):0;
+flowSlider.oninput=()=>{flowOn=true;flowSeen=null;draw()};
+$('flowMode').onclick=()=>{flowOn=!flowOn;flowSeen=null;draw()};
+$('autoPump').onclick=()=>{pumpSim.value='0';applied=null;draw()};
 $('autoFilter').onclick=()=>{filterSim.value='0';applied=null;draw()};
 function pressureFrame(ticket){
  const hex=n=>Number(n).toString(16).padStart(4,'0');
- const data=ticket+hex(selectedFilter())+hex(pumpSim.value);
+ // Older ESP32 programs accept only the two pressures.
+ const data=ticket+hex(selectedFilter())+hex(selectedPump())+(flowCapable()?hex(selectedFlow()):'');
  let crc=65535;
  for(const x of data.match(/../g)){
    crc^=parseInt(x,16)<<8;
@@ -262,7 +299,13 @@ function line(p,s){
      send('esp',s).then(ok=>{if(ok)put('sent',++sent)});
    }
  }else{
-   if(p.verified&&/^AWS verdict (healthy|warning|critical) [|] sample [0-9]{13} [|] (RED|GREEN|YELLOW|partial, green suppressed)$/.test(s)){log(s);return}
+   const verdict=/^AWS verdict (healthy|warning|critical) [|] sample [0-9]{13} [|] (RED|GREEN|YELLOW|partial, green suppressed)$/.exec(s);
+   if(p.verified&&verdict){
+     // One arrives per sample. List it only when the result changes.
+     const now=verdict[1]+' · '+verdict[2];
+     if(now!==p.verdict)log('AWS verdict · '+now);
+     p.verdict=now;return
+   }
    if(s.startsWith('CERT ')||s.startsWith('CONFIG PEM')||s.startsWith('TIME UTC ready')||s.startsWith('TIME AWS ')||s.startsWith('AWS authorization refused')){
      if(s.startsWith('CERT '))log(s.includes('no policy')?'Certificate had no AWS policy at the last check. Verify it in IoT Core.':s.includes('unrecognized')?'Verify the device certificate policy in IoT Core.':'Node 1 certificate pair recognized.');
      else if(s.startsWith('CONFIG PEM'))log('Check the ESP32 device certificate and matching private key.');
@@ -313,6 +356,10 @@ function line(p,s){
      draw();return
    }
    if(p.verified&&s==='HC24F:6000'){p.filterCap={time:mono()};p.build=p.build||'20.4+';p.legacy=false;return}
+   if(p.verified&&s==='HC24P:350'){p.pumpCap={time:mono()};return}
+   if(p.verified&&s==='HC24Q:380'){p.flowCap={time:mono()};return}
+   const flowReply=/^HC25A:(\d{1,3}),(\d{1,3}),(\d{1,3})$/.exec(s);
+   if(p.verified&&flowReply){flowSeen={time:mono(),seq:+flowReply[1],target:+flowReply[2],flow:+flowReply[3]};draw();return}
    if(p.verified&&/^HC17Q:[0-9A-F]{8}$/.test(s)){
      if(!recent(pressureBeat,2600))pumpSim.value=filterSim.value='0';
      pressureBeat={time:mono()};
@@ -322,9 +369,22 @@ function line(p,s){
      const [seq,f,w]=s.slice(6).split(',');
      applied={time:mono(),seq:+seq,f,w};draw();return
    }
-   const lamps=/^HC26L:(\d{1,2}),([01]),([01])$/.exec(s);
+   // v20.6 sends bits,running,complete. v20.8 sends only the lamp bits.
+   const receipt=/^HC26P:(CAN|USB),(\d{1,3}),(\d{1,3}),(\d{13}),(\{.*\})$/.exec(s);
+   if(p.verified&&receipt){
+     const [,route,seq,mask,stamp,json]=receipt;
+     if(!p.build||p.build==='20.4+')p.build='20.8';
+     line(p,'AWS JSON '+json);
+     if(+seq>255||+mask<1||+mask>127||p.json?.ts_epoch_ms!==Number(stamp)||modelKeys.some((k,i)=>(p.json[k]!==null)!==Boolean(+mask&(1<<i)))){
+       p.json=null;log('Ignored inconsistent ACK data.');return
+     }
+     s='HC16P:'+[route,seq,mask,stamp].join(',');
+   }
+   const lamps=/^HC26L:(\d{1,2})(?:,([01]),([01]))?$/.exec(s);
    if(p.verified&&lamps&&+lamps[1]<=15){
-     p.build='20.6';panel={time:mono(),bits:+lamps[1],running:+lamps[2],complete:+lamps[3]};
+     const full=lamps[2]!==undefined;
+     if(full)p.build='20.6';
+     panel={time:mono(),bits:+lamps[1],running:full?+lamps[2]:1,complete:full?+lamps[3]:null};
      draw();return
    }
    const msg=/^HC16E:([0-9A-F]{8}),(WAIT|CAN|USB|MODE),(ARMED|LOCAL|PAUSED)$/.exec(s);
@@ -353,9 +413,11 @@ function line(p,s){
      if(reading.route==='USB')put('received',++accepted);
    }else if(p.verified&&/^HC16P:(CAN|USB|FAULT),\d{1,3},\d{1,3},\d{13}$/.test(s)){
      const [route,seq,mask,stamp]=s.slice(6).split(',');
+     if(stamp===p.lastReceipt)return; // v20.8 repeats each receipt without its payload.
+     p.lastReceipt=stamp;
      const match=p.json?.ts_epoch_ms===Number(stamp);
      put('packetTime',match?new Date(+stamp).toLocaleString('en-GB',{timeZone:'Asia/Kolkata',hour12:false})+' IST':'No matching JSON');
-     put('packet',match?JSON.stringify(p.json,null,2):'No matching v20.5 payload for this acknowledgement.');
+     put('packet',match?JSON.stringify(p.json,null,2):'No matching payload for this acknowledgement.');
      p.json=null;
      ack={time:mono(),route,seq,mask:+mask,stamp,clock:at()};put('acks',++acks);
      log(route==='FAULT'?'AWS acknowledged a fault report.':'AWS acknowledged '+route+' sample '+seq+'.');
@@ -368,7 +430,7 @@ function line(p,s){
 async function closePort(p){
  if(!p||p.closing)return;
  p.closing=true;stopRelay();if(p.key==='esp')panel=null;
- if(p.key==='esp'){put('packetTime','Waiting for v20.5');put('packet','No confirmed payload in this session.');put('clockNote','');put('indiaMsg','');delivery=level=beat=reading=ack=pressureBeat=applied=null}else raw=null;
+ if(p.key==='esp'){put('packetTime','Waiting for an acknowledgement');put('packet','No confirmed payload in this session.');put('clockNote','');put('indiaMsg','');delivery=level=beat=reading=ack=pressureBeat=applied=flowSeen=null}else raw=null;
  draw();
  try{await p.reader?.cancel()}catch{}
  try{await p.done}catch{}
@@ -441,7 +503,7 @@ function renderCloud(){
 }
 async function refreshCloud(){
  if(checking||document.hidden)return;
- if(location.origin!==CLOCK_ORIGIN){
+ if(![CLOCK_ORIGIN,TEST_ORIGIN].includes(location.origin)){
    chip('healthState','Unavailable');chip('storedState','Offline copy');chip('forecastState','Unavailable');
    put('storedInfo','Open the hosted bridge to check cloud data.');$('refreshCloud').disabled=true;return;
  }
@@ -467,14 +529,29 @@ function draw(){
  const connected=recent(pressureBeat,2600);
  pumpSim.disabled=filterSim.disabled=!connected;
  if(!connected)pumpSim.value=filterSim.value='0';
- const pressureConfirmed=recent(applied)&&recent(reading)&&reading.seq===applied.seq&&applied.f===selectedFilter()&&applied.w===pumpSim.value;
+ const pressureConfirmed=recent(applied)&&recent(reading)&&reading.seq===applied.seq&&applied.f===selectedFilter()&&applied.w===selectedPump();
  const capable=connected&&recent(ports.esp?.filterCap,2700);
  slider.disabled=$('custom').disabled=!capable;
  $('autoFilter').disabled=!connected;
  if(!capable&&filterSim.value==='pct')filterSim.value='0';
  const custom=filterSim.value==='pct';
+ const pumpCapable=connected&&recent(ports.esp?.pumpCap,2700);
+ pumpSlider.disabled=$('customPump').disabled=!pumpCapable;
+ $('autoPump').disabled=!connected;
+ if(!pumpCapable&&pumpSim.value==='pct')pumpSim.value='0';
+ const canFlow=connected&&flowCapable();
+ flowSlider.disabled=$('flowMode').disabled=!canFlow;
+ const simFlow=canFlow&&flowOn,flowConfirmed=simFlow&&recent(flowSeen)&&flowSeen.target===selectedFlow();
+ put('flowMode',flowOn?'Use flow sensor':'Use simulated flow');
+ put('flowTarget',simFlow?flowSlider.value+' L/min · simulated':'Flow sensor');
+ put('flowHelp',!canFlow?'Upload the r5 ESP32 program to unlock simulated flow.':flowOn?'The flow sensor only decides whether water is moving. Moving sends the slider value. Stopped sends 0.':'The measured flow is sent as it is. Fast or noisy pulses can jump or show a dash.');
+ put('flowStatus',!simFlow?'':!flowConfirmed?'Waiting for ESP32 confirmation…':flowSeen.flow?'Water moving · sending '+flowSeen.flow+' L/min · simulated':'No water movement · sending 0 L/min');
+ const customPump=pumpSim.value==='pct',pumpBar=pumpSlider.value*3.5;
+ put('pumpTarget',customPump?pumpSlider.value+'% · '+pumpBar.toFixed(1)+' bar':pumpSim.selectedOptions[0].textContent);
+ put('pumpHelp',!pumpCapable?'Upload the r4 ESP32 program to unlock the pump slider.':customPump&&(pumpBar<82||pumpBar>280)?'Forecasts pause here. They need about 82 to 280 bar with the pump running.':'Move the slider to simulate 0–350 bar. A lower pressure at the same flow looks like a worn pump.');
+ put('pumpStatus',!customPump?'':pressureConfirmed&&(reading.mask&64)?'ESP32 applied · '+Number(reading.values[6]).toFixed(1)+' bar · simulated':'Waiting for ESP32 confirmation…');
  put('target',custom?slider.value+'% · '+(slider.value*.06).toFixed(2)+' bar':filterSim.selectedOptions[0].textContent);
- put('pctHelp',capable?'Move the slider to simulate 0–6 bar. Flow and other sensors stay unchanged.':'Connect the v20.5 ESP32 in SENSORS mode to unlock 0–100%.');
+ put('pctHelp',capable?'Move the slider to simulate 0–6 bar. Flow and other sensors stay unchanged.':'Connect the v20.5 or later ESP32 in SENSORS mode to unlock 0–100%.');
  put('simStatus',custom?(pressureConfirmed&&(reading.mask&32)?'ESP32 applied · '+Number(reading.values[5]).toFixed(3)+' bar · simulated':'Waiting for ESP32 confirmation…'):recent(level)&&level.source==='idle'?'Zero pulses · idle defaults active':!connected?'Connect the v20 ESP32 in SENSORS mode.':!pressureConfirmed?'Waiting for the ESP32 sample…':(reading.mask&96)!==96?'Pressure inputs incomplete.':reading.route+' · Settings received by ESP32. See calibrated pressures below.');
  const ready=recent(raw)&&recent(beat,1800)&&ports.uno?.verified&&ports.esp?.verified;
  for(const [key,name] of Object.entries(boards)){
@@ -486,9 +563,10 @@ function draw(){
  }
  if(recent(panel,2000)&&recent(beat,1800)){
    const b=panel.bits;
-   const verdict=b&2?'Red · critical':b&8?'Yellow · warning':b&4?'Green · healthy':panel.complete?'Awaiting verdict':'Waiting for complete readings under load';
-   put('ledInfo',panel.running?'LED outputs · Blue '+(b&1?'on':'off')+' · '+verdict:'LED task unavailable. Restart gateway.');
- }else put('ledInfo',ports.esp?.build==='20.6'?'Waiting for LED status':'LED outputs available with v20.6');
+   const why=panel.complete===null?lampReason(b):'';
+   const verdict=b&2?'Red · critical':b&8?(panel.complete===null?'Yellow · caution':'Yellow · warning'):b&4?'Green · healthy':panel.complete===null?(b&1?'Waiting for AWS verdict':'No recent AWS acknowledgement'):panel.complete?'Awaiting verdict':'Waiting for complete readings under load';
+   put('ledInfo',panel.running?'LED outputs · Blue '+(b&1?'on':'off')+' · '+verdict+(why?' · '+why:''):'LED task unavailable. Restart gateway.');
+ }else put('ledInfo',!ports.esp||['20.6','20.7','20.8'].includes(ports.esp.build)?'Waiting for LED status':'LED status needs gateway v20.6 or later');
  $('all').disabled=!Object.keys(ports).length;
  $('relay').disabled=!enabled&&(!ready||beat.route==='MODE');
  $('relay').setAttribute('aria-pressed',String(enabled));put('relay',enabled?'Disable fallback':'Enable fallback');
@@ -539,8 +617,8 @@ function draw(){
  put('depth',gap==null?'No valid echo':'Gap '+gap.toFixed(2)+' cm'+(pair?.height!=null?' · Depth '+pair.height.toFixed(2)+' cm':''));
  put('basis',gap==null?'Waiting for echo':pct==null?'Outside tank marks':!pair?(fromCan?'Tank level returned over CAN':'Uno preview · estimated marks'):provisional?'Provisional · verify tank marks':'Using saved tank marks');
  put('guide',!pair?(ports.esp?.verified?(!recent(beat,1800)?'ESP32 data is stale. Check the USB port.':!enabled&&route==='WAIT'?'ESP32 connected. Enable fallback to receive tank readings.':'ESP32 connected. Waiting for a matching tank reading.'):'Connect the ESP32 to see its saved calibration.'):provisional||pct==null?'On the ESP32 serial monitor send PAUSE, then TEN at 10% and FULL at the full mark. Send AUTO to resume.':'Percentage measures height between the two marks.');
- put('sim',custom?'Custom filter simulation selected. Check the ESP32 confirmation above.':(pair?pair.source==='idle':recent(raw)&&raw.idle)?'No flow pulses · both pressure defaults are simulated at 0 bar.':pair?'Pressure values are simulated.':'');
- cells.forEach(([a,b],i)=>{showCell(a,live[i],units[i]??'bar · sim');showCell(b,current?reading.values[i]:null,calibrated[i])})
+ put('sim',custom||customPump?'Custom pressure simulation selected. Check the ESP32 confirmation above.':(pair?pair.source==='idle':recent(raw)&&raw.idle)?'No flow pulses · both pressure defaults are simulated at 0 bar.':pair?'Pressure values are simulated.':'');
+ cells.forEach(([a,b],i)=>{showCell(a,live[i],units[i]??'bar · sim');showCell(b,current?reading.values[i]:null,calibrated[i]+(i===1&&flowConfirmed?' · sim':''))})
 }
 
 const localPage=location.origin!==CLOCK_ORIGIN;
@@ -583,7 +661,7 @@ function prepareTime(force=false){
  displayClock();
  return pendingClock;
 }
-const upgradeNote='This ESP32 firmware cannot accept USB time. Upload WROOM_Gateway v20.5 to the ESP32, then reconnect.';
+const upgradeNote='This ESP32 firmware cannot accept USB time. Upload WROOM_Gateway v20.8 to the ESP32, then reconnect.';
 function waitingForTime(p){
  return p?.verified&&!p.closing&&recent(delivery,11000)&&delivery.state==='NTP_WAIT'&&delivery.wifi==='3'&&recent(beat,1800)&&beat.mode==='ARMED';
 }
@@ -609,7 +687,7 @@ function syncClock(){
  const now=mono();
  if(p.tries&&now-p.syncAt<3000)return;
  if(p.tries>=3){
-   put('clockNote','No CLOCK reply. Check the startup version on COM7. Versions through v20.1 need the v20.5 gateway sketch.');
+   put('clockNote','No CLOCK reply. Check the startup version on COM7. Versions through v20.1 need the v20.8 gateway sketch.');
    return;
  }
  if(!usableRef(serverRef)){
