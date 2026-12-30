@@ -17,14 +17,28 @@ CHANNELS = {'pump': (1, 4, 0), 'filter': (5, 2, 1), 'oil': (2, 0, 3)}
 MAX_GAP = 15000
 # Seconds of clean readings before an alarm may start to clear.
 CLEAR_S = 180
+# Pressure swing (bar) in one window that means a work cycle, not a steady load.
+CYCLE_BAR = 30
+# Reference horizon (running hours) for a loss of condition of unknown or sudden origin.
+REF_H = 250.
+# An idle or light-load pause this long does not discard a baseline being learned.
+PAUSE_MS = 300000
+LIGHT = 'Waiting for a warm, loaded window'
 
 
-def coordinates(values):
+def coordinates(values, cycles=False):
     t, q, c, level, vib, dp, p = values.astype(float).T
     load = p / P['relief']
+    warm = 10 * load
+    if cycles and np.ptp(p) > CYCLE_BAR:
+        # A tank of oil cannot follow each bucket. Correct the temperature by the
+        # average load unless it really does move with the pressure.
+        spread = lambda v: np.median(abs(v - np.median(v)))
+        if spread(t) < spread(t - warm):
+            warm = np.full(len(p), 10 * load.mean())
     loss = (1 - q / interp(p, P['expected_flow'])) / load
     restriction = dp * P['viscosity'][0] * P['flow_ref'] / (q * viscosity(t))
-    return np.column_stack((t - 10 * load, loss, c, level, vib - .5 * load, restriction, p))
+    return np.column_stack((t - warm, loss, c, level, vib - .5 * load, restriction, p))
 
 
 def align(z, center):
@@ -86,8 +100,13 @@ def observations(batch):
             r[2:] = vals.tolist()
     if mode == 'excavator' and any(check_pair(dict(zip(F, v))) for v in data):
         return None, 'Collecting consistent pressure and flow'
-    if np.any(data[:, 0] < 40) or np.any(data[:, 1] < 60) or np.any(data[:, 6] < 80):
-        return None, 'Waiting for a warm, loaded window'
+    usable = (data[:, 0] >= 40) & (data[:, 1] >= 60) & (data[:, 6] >= 80)
+    if not usable.all():
+        # One light-load reading inside a work cycle is a missing slot, as in window().
+        if last['asset_id'] == 'hicore-node-1' or (~usable).sum() > 1 or not usable[-1]:
+            return None, LIGHT
+        points = [r for r, ok in zip(points, usable) if ok]
+        data = data[usable]
     obs, reason = window([dict(last, window7=points)])
     if (reason == 'Collecting a 30-second window' and mode == 'excavator'
             and last['asset_id'] == 'hicore-node-1' and last['stream'] == 'real/compact-7-v1'
@@ -417,6 +436,10 @@ def assess(batch, folder, previous=None, *, live=False):
                         and 0 < ts - profile['through'] <= 90000):
                     report.update(accepted=len(profile['samples']), required=REQUIRED)
                     continue
+                if (not compact and reason in (LIGHT, 'Collecting a 30-second window')
+                        and profile.get('samples') and 0 < ts - profile['through'] <= PAUSE_MS):
+                    report.update(accepted=len(profile['samples']), required=REQUIRED)
+                    continue
                 profile.clear()
             else:
                 for track in profile.get('tracks', {}).values():
@@ -427,7 +450,7 @@ def assess(batch, folder, previous=None, *, live=False):
                     track.pop('watch_until', None)
         return state, dict(report, reason=reason)
     mode, times, values, data = obs
-    z = coordinates(values)
+    z = coordinates(values, cycles=asset != 'hicore-node-1')
     profile = state.setdefault('profiles', {}).setdefault(mode, {})
     report.update(mode=mode, required=REQUIRED)
     if 'center' not in profile:
@@ -723,36 +746,64 @@ def deterioration(track, ts, key, change, profile, candidate, sustained, critica
     return track['damage']
 
 
-def aged(candidate, key, asset, meter, reference):
+def aged(candidate, key, asset, meter, reference, since=0.):
     """Remaining life of a part that has already worked a known number of hours.
 
     Life is uniform over the configured range. Surviving so far rules out shorter lives.
-    A measured loss of condition shortens what is left. Never lengthens the learned estimate.
+    A measured loss of condition shortens what was left when the baseline was learned,
+    `since` running hours ago. Those hours are not counted twice. Never lengthens the
+    learned estimate.
     """
     prior = PART_HOURS.get(asset, {}).get(key)
     if prior is None:
         return candidate, None
     used = prior + meter['ms'] / 3600000
     low, high = P['operating'][key + '_life_h']
-    first = max(low, used)
-    # A part past the range is overdue, not certain to fail in the next hour.
-    width = max(high - first, .05 * high)
     keep = max(.001, min(1., candidate['rul']['q50'] / reference)) if reference else 1.
     raw = candidate['rul']
-    rul = {q: min(raw[q], (first - used + v * width) * keep)
-           for q, v in (('q10', .1), ('q50', .5), ('q90', .9))}
-    probs = {str(h): max(candidate['probabilities'][str(h)],
-                         min(1., max(0., (h / keep - (first - used)) / width)))
-             for h in P['horizons']}
+    rul = dict(raw)
+    probs = dict(candidate['probabilities'])
+    for hours, share in ((used - since, keep), (used, 1.)):
+        first = max(low, hours)
+        # A part past the range is overdue, not certain to fail in the next hour.
+        width = max(high - first, .05 * high)
+        rul = {q: min(rul[q], (first - hours + v * width) * share)
+               for q, v in (('q10', .1), ('q50', .5), ('q90', .9))}
+        probs = {str(h): max(probs[str(h)], min(1., max(0., (h / share - (first - hours)) / width)))
+                 for h in P['horizons']}
     return dict(candidate, rul=rul, probabilities=probs), used
 
 
-def horizon_curve(candidate, damage):
+def wear_hours(track, since, damage):
+    """Running hours over which this loss of condition built up, judged from the worst recent rate.
+
+    A slow loss keeps the average since the baseline. A sudden one, compared with any look
+    in the last REF_H running hours, stays short however long the machine was healthy before.
+    """
+    log = track.setdefault('wear_log', [[0., 0.]])
+    if since < log[-1][0]:
+        log[:] = [[0., 0.]]
+    if since - log[-1][0] >= 25:
+        log.append([round(since, 2), round(damage, 4)])
+    elif len(log) > 1:
+        log[-1][1] = max(log[-1][1], round(damage, 4))
+    # Keep the baseline, one look before the recent period and the recent period itself.
+    old = [e for e in log[1:] if since - e[0] > REF_H]
+    log[:] = log[:1] + old[-1:] + [e for e in log[1:] if since - e[0] <= REF_H]
+    if damage <= 0:
+        return since
+    rate = max([damage / max(since, 1.)] +
+               [(damage - d - .08) / max(since - h, 1.) for h, d in log[1:-1]])
+    return min(since, damage / rate)
+
+
+def horizon_curve(candidate, damage, since=0.):
     """Conservative CDF envelope of the trained and pattern-based lifetime models."""
     raw = candidate['rul']
     # Proportional odds at the reference horizon. T50 and all four probabilities
     # use the same scale. No service deadline or scheduled interval is a failure label.
-    ref = 250.
+    # Wear that took longer than that to appear also has longer left to run.
+    ref = max(REF_H, since)
     median = ref*(1.-damage)/damage if damage else float('inf')
     rul = {k: round(min(raw[k], median*factor), 4)
            for k, factor in [('q10',1/9), ('q50',1.), ('q90',9.)]}
@@ -795,6 +846,9 @@ def live_forecast(batch, folder, previous=None):
     out['events'] = {}
     evidence = np.array([report['deviations'][k] for k in NAMES])
     active = {k for k in PARTS if support(k, evidence) or report['components'][k]['trend']}
+    # Running hours since this machine's baseline was learned.
+    profile = state['profiles'][report['mode']]
+    since = max(0., meter['ms'] - profile.setdefault('baseline_ms', meter['ms'])) / 3600000
     for key, part in out['components'].items():
         candidate = report['components'][key]
         confirmed = candidate['pattern_confirmed']
@@ -854,9 +908,10 @@ def live_forecast(batch, folder, previous=None):
             rank = recovering(track, last['observed_ms'], rank)
             show(track, last['observed_ms'], rank, real)
         # Hours worked change the estimate, never the alarm. Alarms follow the readings.
-        older, used = aged(candidate, key, last['asset_id'], meter, track.get('initial_hours'))
-        if used is not None:
-            rul, probs = horizon_curve(older, damage)
+        older, used = aged(candidate, key, last['asset_id'], meter, track.get('initial_hours'), since)
+        over = wear_hours(track, since, damage)
+        if used is not None or over > REF_H:
+            rul, probs = horizon_curve(older, damage, 0. if rank == 2 else over)
         limit = min((v['hours'] for v in events.values()), default=250) if rank else max(P['horizons'])
         timing = ('inspect' if rank == 2 else 'withheld' if rul['q50'] > limit or
                   (rank and not confirmed and probs['50'] < .5) else 'estimate')
