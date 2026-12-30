@@ -869,7 +869,7 @@ def live_forecast(batch, folder, previous=None):
     if not report['ready']:
         reason = report['reason']
         if 'accepted' in report:
-            reason += ' (%d/%d)' % (report['accepted'], REQUIRED)
+            reason += ' (%d/%d)' % (report['accepted'], report['required'])
         out = infer(batch, folder, hold=reason)
         mismatch = check_pair(last)
         if last.get('sensor_ok',127)!=127:

@@ -8,7 +8,7 @@ import numpy as np
 
 from cloud.lambdas.seven import compact, pack7
 from config.core import A, F, P, interp, viscosity
-from hydraulic.adaptive import approaching, assess, baseline_limits, stabilize, REQUIRED, REQUIRED_NODE1, PARTS
+from hydraulic.adaptive import approaching, assess, baseline_limits, live_forecast, stabilize, REQUIRED, REQUIRED_NODE1, PARTS
 from hydraulic.runtime import boosted, model
 
 FOLDER = os.environ.get('HICORE_MODEL_PATH', 'hydraulic/weights')
@@ -101,6 +101,8 @@ class ModelReplay(unittest.TestCase):
         self.assertEqual(first, REQUIRED_NODE1-1)
         self.assertEqual(self.out[first]['observed_ms'], START + 60000)
         self.assertEqual(self.out[first-1]['accepted'], REQUIRED_NODE1-1)
+        shown = live_forecast(batch([frame(i) for i in range(7)]), FOLDER)[1]['reason']
+        self.assertTrue(shown.endswith('(1/%d)' % REQUIRED_NODE1), shown)
         # Every other machine still needs eight separate windows.
         _, other = run([frame(i, node=2) for i in range(56)])
         self.assertEqual(sum(v['ready'] for v in other), 1)
