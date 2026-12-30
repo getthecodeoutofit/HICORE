@@ -16,6 +16,7 @@
 .pf-estimates .pf-tile{display:flex;flex-direction:column;justify-content:space-between;min-height:74px}
 .pf-estimates dd{font-size:clamp(15px,4.9cqi,21px)}
 .pf-estimates .pf-hours{font-size:clamp(18px,6cqi,25px)}
+.pf-estimates .pf-rough{font-size:12.5px;color:var(--mut,#56697b);margin:3px 0 0}
 .pf-risk .pf-tile{padding:9px 3px;text-align:center}
 .pf-caption{font-weight:600;font-size:13px}
 .pf-caption+.pf-readings{margin-top:8px}

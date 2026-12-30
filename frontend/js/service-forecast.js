@@ -32,7 +32,7 @@ window.Hydraulics = (() => {
     const check=time?.planned?(urgent?'0 h':time.short):time?.rangeText||'—'
     const action=past?'':urgent?actionFor(key,true)+' · 0 h to inspection':rank>0?actionFor(key,false):'Continue routine checks'
     return '<div class="pf-card"><dl class="pf-estimates">'+
-      '<div class="pf-tile"><dt>Est. remaining life</dt><dd class="pf-hours">'+remaining+'</dd></div>'+
+      '<div class="pf-tile"><dt>Est. remaining life</dt><dd class="pf-hours">'+remaining+'</dd>'+(time?.rough?'<dd class="pf-rough">Likely '+time.rough+'</dd>':'')+'</div>'+
       '<div class="pf-tile"><dt>'+title+'</dt><dd>'+check+'</dd></div></dl>'+
       scores(c)+(action?'<div class="pf-action'+(rank===2?' urgent':'')+'">'+action+'</div>':'')+'</div>'
   }
@@ -375,10 +375,17 @@ window.Hydraulics = (() => {
     const unsure=!urgent&&!over&&(!valid(median)||timing==='withheld'||(c?.status==='warning'&&median>cap))
     const near=n=>n<100?n:Math.round(n/10)*10
     const life=urgent||unsure?null:over?cap:near(median)
-    const lifeText=urgent?'Inspect now':unsure?'Not certain yet':over?'Over '+hourNumber(cap)+' h':life===0?'0 h':fmt(life)
-    const lifeNote=urgent?'':unsure?'Remaining life is not certain yet.':'Estimated part life '+lifeText.replace(/^Over/,'over')+'.'
-    const bounds=life!==null&&!over&&valid(lo)&&valid(hi)&&lo<=median&&median<=hi&&near(lo)<near(hi)?[near(lo),near(hi)]:null
-    return {life,lifeText,lifeNote,over,bounds,mid,target,faultWindow,planned,basis:planned?plan.basis:null,range,rangeText,short,noDeadline:!planned&&noDeadline,when:!mid?'now':short==='Under 1 min'?'in under a minute':'in about '+estimate}
+    // Once wear shows, the model spreads its range nine times either way to stay safe. In simulated
+    // slow wear the true life was within half to twice the pump and filter estimate, and .7 to 3.5
+    // times the oil one. Show that likely range. Alarms and inspections keep the model's own numbers.
+    const [least,most]=key==='oil'?[.7,3.5]:[.5,2]
+    const ranged=valid(median)&&valid(lo)&&valid(hi)&&lo<=median&&median<=hi
+    const likely=ranged?[near(Math.max(lo,median*least)),near(Math.min(hi,median*most))]:null
+    const rough=unsure&&likely&&likely[0]<likely[1]?hourNumber(likely[0])+'–'+hourNumber(likely[1])+' h':''
+    const lifeText=urgent?'Inspect now':rough?'About '+fmt(near(median)):unsure?'Not certain yet':over?'Over '+hourNumber(cap)+' h':life===0?'0 h':fmt(life)
+    const lifeNote=urgent?'':rough?'Rough estimate, likely '+rough+'.':unsure?'Remaining life is not certain yet.':'Estimated part life '+lifeText.replace(/^Over/,'over')+'.'
+    const bounds=life!==null&&!over&&likely&&likely[0]<likely[1]?likely:null
+    return {life,lifeText,lifeNote,rough,over,bounds,mid,target,faultWindow,planned,basis:planned?plan.basis:null,range,rangeText,short,noDeadline:!planned&&noDeadline,when:!mid?'now':short==='Under 1 min'?'in under a minute':'in about '+estimate}
   }
   function recentRun(rows,time){
     if(!rows.length)return []
